@@ -29,6 +29,8 @@ The cleanup command checks ancestry against fresh `origin/master` and `origin/de
 
 ## Documentation
 
+The documentation job has ten minutes for the project tests, generated documents and archived benchmark checks. The 0.6.0 integration run took almost four minutes for the tests alone, before it finished checking the retained measurements.
+
 Project scripts require Python 3.11 or newer (including the standard-library `tomllib`).
 
 Update user-visible behavior, limitations and configuration in the relevant Markdown files in the same PR. Add notable changes under `CHANGELOG.md` / `Unreleased`, grouped as Added, Changed, Deprecated, Removed, Fixed or Security. Explain compatibility changes and migration steps. Do not paste a commit log or unverified performance claims into release notes.
