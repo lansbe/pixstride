@@ -4,6 +4,18 @@ Notable changes are recorded here for users, following [Keep a Changelog](https:
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-11-28
+
+### Changed
+
+- AWS credential resolution stops when a selected IAM Identity Center (SSO) profile fails. Deployments that relied on falling through to web identity, ECS or EC2 credentials must repair the SSO session or select the intended identity before upgrading. Named SSO sessions can refresh eligible tokens through the regional OIDC endpoint. See the [AWS migration notes](https://github.com/lansbe/pixstride/blob/v0.6.0/COMPATIBILITY.md#upgrading-from-050).
+- Scoped source-cookie forwarding recognizes 14 additional public suffix rules in psl 2.1.258, including `fastedge.app` and `gcorecdn.com`. Origins on these shared domains should issue host-only cookies.
+- Refresh the Ubuntu 26.04 and Rust 1.100.0 container index pins. The upstream changes concern RISC-V. The AMD64 and ARM64 base and toolchain manifests keep their previous digests.
+
+### Fixed
+
+- Update regex to 1.13.2 for upstream matching and search fixes, and bytes to 1.12.2 for buffer ordering, signed integer reads and memory retention. Pixstride uses these libraries for source URL rules and cloud HTTP bodies, respectively.
+
 ## [0.5.0] - 2026-11-21
 
 ### Added
@@ -178,7 +190,8 @@ Notable changes are recorded here for users, following [Keep a Changelog](https:
 - Linux AMD64/ARM64 Docker images, MIT licensing and deployment documentation.
 - Historical CPU, loopback HTTP and RAM comparisons with their quality and environment limitations. This is not full imgproxy compatibility.
 
-[Unreleased]: https://github.com/lansbe/pixstride/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/lansbe/pixstride/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/lansbe/pixstride/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/lansbe/pixstride/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/lansbe/pixstride/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/lansbe/pixstride/compare/v0.2.0...v0.3.0

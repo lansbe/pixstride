@@ -12,6 +12,8 @@ Use obviously fictitious credentials in synthetic tests, without real provider k
 
 ## Branches and pull requests
 
+Weekly Dependabot version updates for Cargo, Docker and GitHub Actions target `develop`. Dependabot security updates still target the default branch. Synchronize a security hotfix back into `develop` after release. [Dependabot target branch](https://docs.github.com/en/code-security/reference/supply-chain-security/dependabot-options-reference#target-branch).
+
 `master` is the default, stable branch. `develop` is the integration branch. Both are permanent and protected against deletion and force-pushes. Changes go through pull requests with the documentation check and both container checks passing. Merge commits preserve ancestry across these two lines and make branch cleanup verifiable. No extra permanent `beta` branch is needed.
 
 Create a short-lived descriptive branch from `develop` (for example `feature/png-option`, `fix/header-limit` or `codex/task-name`) and target `develop`. Hotfixes can start from `master`; merge them back into `develop` after release. Keep changes small and use [Conventional Commit](https://www.conventionalcommits.org/en/v1.0.0/) PR titles such as `fix(http): preserve the write deadline`. Include breaking changes and validation evidence in the PR description.
@@ -26,6 +28,8 @@ python3 scripts/cleanup_branches.py --apply  # delete only eligible local branch
 The cleanup command checks ancestry against fresh `origin/master` and `origin/develop`; `git branch -d` rechecks the chosen upstream and protects checked-out worktrees. It does not force-delete or remove files. Repository-local `git config fetch.prune true` also removes stale remote-tracking references during fetches.
 
 ## Documentation
+
+The documentation job has ten minutes for the project tests, generated documents and archived benchmark checks. The 0.6.0 integration run took almost four minutes for the tests alone, before it finished checking the retained measurements.
 
 Project scripts require Python 3.11 or newer (including the standard-library `tomllib`).
 
@@ -43,7 +47,11 @@ Generated blocks synchronize the stable Docker example, Rust requirement, config
 
 The builder and native CI use Rust 1.100.0; Cargo declares Rust 1.100 as the minimum. Install the matching toolchain with `rustup toolchain install 1.100.0 --profile minimal --component rustfmt,clippy`, then use `cargo +1.100.0` for local checks. Version 0.4.0 Docker builds copy the toolchain from the digest-pinned Rust slim-trixie image into the digest-pinned Ubuntu 26.04 build stage; the runtime also uses Ubuntu 26.04. Published 0.3.0 images retain Alpine 3.24.
 
+The Rust builder index refresh from `e9d95b74` to `6f14b2b4` adds a RISC-V manifest and attestation to `1.100.0-slim-trixie`. Both supported Linux platforms retain the same toolchain manifest, so the compiler version and local setup above still apply. [Upstream image manifests](https://github.com/docker-library/repo-info/blob/9df4f1576f77bd3bf6781ddb8a6e29b2765a27f9/repos/rust/remote/1.100.0-slim-trixie.md).
+
 The [Rust 1.99.1 and 1.100.0 release notes](https://doc.rust-lang.org/1.100.0/releases.html) and [Cargo 1.100 changelog](https://doc.rust-lang.org/cargo/CHANGELOG.html#cargo-1100-2026-11-12) were reviewed for this upgrade. Rust 1.99.1 fixes C-ABI boolean returns on x86-64, a missing `wcslen` fallback and macOS linker library discovery. Rust 1.100 changes never-type fallback on all editions, closure capture in `if let`, trait-object checks and allocator-related inference; compile and test every feature set rather than changing the edition or opting into new APIs. Cargo changes its internal build-cache layout: project scripts use the stable `target/debug/pixstride` and `target/release/pixstride` executables, not internal dependency/cache paths. Keep FFI probes, Clippy with warnings denied, both feature configurations and the native platform checks enabled when updating the compiler.
+
+The Ubuntu 26.04 index refresh from `065aa862` to `d66b366d` covers the codec build, libvips build and runtime stages. Only the RISC-V image and its attestation changed. The Linux AMD64 and ARM64 base manifests are identical across these pins. [Upstream image manifests](https://github.com/docker-library/repo-info/blob/0ec0237bbe89ea673969c536bdcfca58f103516a/repos/ubuntu/remote/26.04.md).
 
 ## Compatibility qualification
 
