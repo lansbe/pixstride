@@ -224,6 +224,12 @@ mod tests {
             .header("https://other.xn--55qx5d.cn/")
             .unwrap()
             .is_none());
+        let issuer = "https://images.fastedge.app/";
+        jar.response(issuer, "shared=x; Domain=fastedge.app")
+            .unwrap();
+        jar.response(issuer, "local=y").unwrap();
+        assert_eq!(jar.header(issuer).unwrap().as_deref(), Some("local=y"));
+        assert!(jar.header("https://other.fastedge.app/").unwrap().is_none());
         let clean = policy.jar("", "unused").unwrap().unwrap();
         assert!(clean
             .header("https://images.example.com/")

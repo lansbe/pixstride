@@ -63,6 +63,16 @@ The latest published gif remains 0.14.2 and requires color_quant 1.1.0 for its o
 
 ## Configuration and migration
 
+### Upgrading from 0.5.0
+
+With reqsign-aws-v4 3.4.0, reqsign-aws-core 3.3.0 and reqsign-core 3.3.3, an error in a selected AWS IAM Identity Center (SSO) profile stops the default credential chain. If your deployment uses a web identity, ECS task role or EC2 instance role, select the intended profile and remove stale SSO settings. If it uses SSO, make sure the service can read the selected AWS config and token cache, and renew the session with `aws sso login --profile <profile>` when required. [Upstream credential-chain changes](https://github.com/apache/reqsign/pull/903).
+
+Named `sso-session` profiles can refresh an eligible cached token in memory. Keep the AWS CLI cache current across process restarts. For AWS identity requests sent through Pixstride's source transport, add the regional host `portal.sso.<region>.amazonaws.com` to `PIXSTRIDE_ALLOWED_HOSTS`, and add `oidc.<region>.amazonaws.com` if using refresh. Use the SSO region and the exact hostnames. Legacy inline SSO profiles require a valid cached token.
+
+For scoped source-cookie forwarding, check origins on newly listed public suffixes such as `fastedge.app` or `gcorecdn.com`. Omit the `Domain` attribute to keep the cookie on its issuing host. A cookie scoped to the shared suffix is discarded. [Public suffix changes](https://github.com/addr-rs/psl/compare/v2.1.255...v2.1.258).
+
+The source URL matcher uses regex 1.13.2 and cloud HTTP buffering uses bytes 1.12.2. Existing source patterns, signed image URLs and image transformation options keep their syntax. [Regex changelog](https://github.com/rust-lang/regex/blob/1.13.2/CHANGELOG.md) · [Bytes changelog](https://github.com/tokio-rs/bytes/blob/v1.12.2/CHANGELOG.md).
+
 `IMGPROXY_*` variables are not silently imported. Configure the explicit equivalents below. A `default` preset supplies processing defaults without another duplicate configuration system, for example `PIXSTRIDE_PRESETS='default=q:85/maf:16;thumb=rs:fill:160:160/g:sm'`. Select `/pr:thumb/` in the signed URL; explicit later options override the preset. Preset definitions use `name=option/option`, separated by semicolons or newlines; this differs from imgproxy's configuration file syntax.
 
 | imgproxy setting/family | Pixstride equivalent |
