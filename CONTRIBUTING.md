@@ -12,6 +12,8 @@ Use obviously fictitious credentials in synthetic tests, without real provider k
 
 ## Branches and pull requests
 
+Weekly Dependabot version updates for Cargo, Docker and GitHub Actions target `develop`. Dependabot security updates still target the default branch. Synchronize a security hotfix back into `develop` after release. [Dependabot target branch](https://docs.github.com/en/code-security/reference/supply-chain-security/dependabot-options-reference#target-branch).
+
 `master` is the default, stable branch. `develop` is the integration branch. Both are permanent and protected against deletion and force-pushes. Changes go through pull requests with the documentation check and both container checks passing. Merge commits preserve ancestry across these two lines and make branch cleanup verifiable. No extra permanent `beta` branch is needed.
 
 Create a short-lived descriptive branch from `develop` (for example `feature/png-option`, `fix/header-limit` or `codex/task-name`) and target `develop`. Hotfixes can start from `master`; merge them back into `develop` after release. Keep changes small and use [Conventional Commit](https://www.conventionalcommits.org/en/v1.0.0/) PR titles such as `fix(http): preserve the write deadline`. Include breaking changes and validation evidence in the PR description.

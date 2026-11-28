@@ -12,7 +12,7 @@ docker run --rm --name pixstride -p 127.0.0.1:8080:8080 \
   --read-only --cap-drop=ALL --security-opt=no-new-privileges \
   --memory=512m --pids-limit=64 --cpus=2 \
   -e PIXSTRIDE_ALLOW_UNSAFE=1 -e PIXSTRIDE_ALLOWED_HOSTS=upload.wikimedia.org \
-  ghcr.io/lansbe/pixstride:0.5.0
+  ghcr.io/lansbe/pixstride:0.6.0
 ```
 <!-- generated:run:end -->
 
@@ -241,6 +241,8 @@ Outputs can differ in pixels, compression and size even at the same quality sett
 ## Versions
 
 `master` is the stable line; `develop` integrates upcoming work. Docker `latest` follows stable releases; `alpha`, `beta` and `rc` are separate testing channels, available after their first successful tagged release. Pin a version or digest for deployment. See the [changelog](CHANGELOG.md) and [release workflow](CONTRIBUTING.md#releases).
+
+Before upgrading from 0.5.0, check the selected AWS profile if your deployment uses the default credential chain. An invalid SSO session can now stop credential resolution. If your image origins set cookies on shared domains, check their cookie scope as well. [Upgrade details](COMPATIBILITY.md#upgrading-from-050).
 
 Version 0.5.0 writes native BMP transparency with a V5 alpha mask. Native codec and geometry changes can also change decoded pixels, output bytes and ETags. Invalidate cached transformations or change the signed cachebuster when upgrading from 0.4.0.
 

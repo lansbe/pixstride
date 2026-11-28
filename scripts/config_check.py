@@ -92,6 +92,13 @@ def check(binary):
 
         def do_GET(self):
             try:
+                if self.path == '/ecs':
+                    seen.append((self.path, {}))
+                    self.reply({'AccessKeyId': 'synthetic-bootstrap-access',
+                                'SecretAccessKey': 'synthetic-bootstrap-secret',
+                                'Token': 'synthetic-bootstrap-token',
+                                'Expiration': '2099-01-01T00:00:00Z'})
+                    return
                 assert self.headers['Authorization'] == 'Bearer synthetic-google-bootstrap'
                 assert self.path == '/gcp/v1/projects/synthetic-project/secrets/configuration/versions/latest:access'
                 seen.append((self.path, {}))
@@ -158,12 +165,28 @@ def check(binary):
             assert run({'PIXSTRIDE_ENV_LOCAL_FILE_PATH':str(local)}).returncode != 0
             fifo=root/'invalid-fifo';os.mkfifo(fifo)
             assert run({'PIXSTRIDE_ENV_LOCAL_FILE_PATH':str(fifo)}).returncode != 0
+
+            profile = root/'aws-config'
+            profile.write_text('[profile ecs]\nregion = us-west-1\n'
+                               '[profile broken-sso]\nsso_session = missing-session\n')
+            variables = {k: v for k, v in variables.items() if not k.startswith('AWS_')}
+            variables.update(HOME=str(root), AWS_CONFIG_FILE=str(profile), AWS_EC2_METADATA_DISABLED='true',
+                             AWS_CONTAINER_CREDENTIALS_FULL_URI=base+'/ecs')
+            start = len(seen)
+            result = run({'AWS_PROFILE': 'ecs'})
+            assert result.returncode == 0 and result.stdout.decode().strip() == expected('44'), result.stderr.decode()
+            assert any(endpoint == '/ecs' for endpoint, _ in seen[start:]), 'ECS credentials were not requested'
+
+            start = len(seen)
+            result = run({'AWS_PROFILE': 'broken-sso'})
+            assert result.returncode != 0 and b'AWS credentials unavailable' in result.stderr, result.stderr.decode()
+            assert seen[start:] == [], 'Broken SSO profile contacted a later credential provider or secret store'
             assert not errors, errors
     finally:
         origin.shutdown()
         origin.server_close()
         thread.join()
-    print('AWS Secrets Manager/SSM SigV4, pagination, GCP CRC32C, staged precedence, credential files and failure privacy passed')
+    print('AWS Secrets Manager/SSM SigV4, SSO failure isolation, pagination, GCP CRC32C, staged precedence, credential files and failure privacy passed')
 
 
 if __name__ == '__main__':
