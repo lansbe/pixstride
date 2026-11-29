@@ -4,6 +4,18 @@ Notable changes are recorded here for users, following [Keep a Changelog](https:
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-11-28
+
+### Changed
+
+- AWS role profiles now resolve `role_arn` / `source_profile` chains using static or IAM Identity Center credentials. A selected invalid role profile stops credential resolution. Check the selected profile, its STS region and any additional `PIXSTRIDE_S3_ASSUME_ROLE_ARN` before upgrading. Operators moving from 0.5.0 should also review the earlier SSO and source-cookie changes. [Migration guide](https://github.com/lansbe/pixstride/blob/v0.7.0/COMPATIBILITY.md#upgrading-from-060).
+- Google external-account credential files can omit the subject-token source format when the token is plain text. The AWS and Google updates use reqsign-core 3.3.4, which updates its time dependency to Jiff 1.0.
+- Update fast_image_resize to 6.2.0 for the optional native RGBA8 PNG-to-JPEG resize path. The upstream WebAssembly floating-point optimization applies to a different pixel type and target. Published Pixstride benchmarks still measure 0.5.0.
+
+### Security
+
+- Update url to 2.5.9 and form_urlencoded to 1.2.3. The URL update addresses [RUSTSEC-2026-0592](https://rustsec.org/advisories/RUSTSEC-2026-0592.html) and improves dot-segment parsing. Scoped source cookies continue to distinguish literal carets in HTTP paths from percent-encoded carets.
+
 ## [0.6.0] - 2026-11-28
 
 ### Changed
@@ -190,7 +202,8 @@ Notable changes are recorded here for users, following [Keep a Changelog](https:
 - Linux AMD64/ARM64 Docker images, MIT licensing and deployment documentation.
 - Historical CPU, loopback HTTP and RAM comparisons with their quality and environment limitations. This is not full imgproxy compatibility.
 
-[Unreleased]: https://github.com/lansbe/pixstride/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/lansbe/pixstride/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/lansbe/pixstride/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/lansbe/pixstride/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/lansbe/pixstride/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/lansbe/pixstride/compare/v0.3.0...v0.4.0

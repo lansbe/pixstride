@@ -63,6 +63,16 @@ The latest published gif remains 0.14.2 and requires color_quant 1.1.0 for its o
 
 ## Configuration and migration
 
+### Upgrading from 0.6.0
+
+With reqsign-aws-v4 3.5.0, the AWS default credential chain can assume the roles in a selected `role_arn` / `source_profile` chain. The source profile can supply static credentials or an SSO session. Set the STS region through `AWS_REGION`, `AWS_DEFAULT_REGION` or the selected profile. An invalid chain, including a missing source profile or an unsupported `credential_source`, stops resolution before later providers such as ECS or EC2. If you intend to use a task or instance role, select a profile appropriate to that identity. For S3, an explicit `PIXSTRIDE_S3_ASSUME_ROLE_ARN` adds a role assumption after resolving the source credentials. Check both settings to avoid assuming the same role twice. [Upstream AWS provider changes](https://github.com/apache/reqsign/pull/954).
+
+Google external-account files with a plain-text subject token may omit `credential_source.format` with reqsign-google 3.3.0. Keep the explicit JSON format and its field name for JSON token sources. [Upstream Google provider release](https://github.com/apache/reqsign/releases/tag/v0.20.8).
+
+The URL parser used by cloud and telemetry HTTP clients now serializes a literal caret in an HTTP path as `%5E`. If a custom endpoint depends on the request path spelling, verify the route accepts the encoded form. Scoped cookies for image sources retain the distinction between `^` and `%5E` on libcurl requests and redirects. The native RGBA8 resize continues to use premultiplied Lanczos3 with fast_image_resize 6.2.0. [Upstream URL changes](https://github.com/servo/rust-url/pull/1141) · [Resize release notes](https://github.com/Cykooz/fast_image_resize/releases/tag/v6.2.0).
+
+When upgrading directly from 0.5.0, also follow the [SSO and public-suffix migration](#upgrading-from-050).
+
 ### Upgrading from 0.5.0
 
 With reqsign-aws-v4 3.4.0, reqsign-aws-core 3.3.0 and reqsign-core 3.3.3, an error in a selected AWS IAM Identity Center (SSO) profile stops the default credential chain. If your deployment uses a web identity, ECS task role or EC2 instance role, select the intended profile and remove stale SSO settings. If it uses SSO, make sure the service can read the selected AWS config and token cache, and renew the session with `aws sso login --profile <profile>` when required. [Upstream credential-chain changes](https://github.com/apache/reqsign/pull/903).

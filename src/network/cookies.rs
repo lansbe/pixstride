@@ -66,8 +66,23 @@ impl Policy {
     }
 }
 #[cfg(feature = "source-cookies")]
+fn cookie_path_key(path: &str) -> Option<String> {
+    // libcurl sends raw carets on the wire. url 2.5.9 encodes them as %5E.
+    // Use a reversible spelling inside the jar, preserving RFC6265 path boundaries.
+    path.contains(['^', '|'])
+        .then(|| path.replace('|', "||").replace('^', "|c"))
+}
+#[cfg(feature = "source-cookies")]
 fn parse_url(value: &str) -> Result<url::Url, Error> {
-    let url = url::Url::parse(value).map_err(|_| "invalid cookie URL")?;
+    // Both characters are forbidden in HTTP(S) hosts, and we reject credentials.
+    // Before the query or fragment they can only belong to an accepted URL's path.
+    let end = value.find(['?', '#']).unwrap_or(value.len());
+    let encoded = cookie_path_key(&value[..end]).map(|mut key| {
+        key.push_str(&value[end..]);
+        key
+    });
+    let url =
+        url::Url::parse(encoded.as_deref().unwrap_or(value)).map_err(|_| "invalid cookie URL")?;
     if !matches!(url.scheme(), "http" | "https")
         || url.host_str().is_none()
         || !url.username().is_empty()
@@ -85,7 +100,11 @@ pub(crate) struct Jar {
 }
 #[cfg(feature = "source-cookies")]
 impl Jar {
-    fn insert(&mut self, cookie: cookie_store::RawCookie<'_>, url: &url::Url) -> Result<(), Error> {
+    fn insert(
+        &mut self,
+        mut cookie: cookie_store::RawCookie<'_>,
+        url: &url::Url,
+    ) -> Result<(), Error> {
         if cookie.name().len() + cookie.value().len() > 4096 {
             return Err("source cookie exceeds limit");
         }
@@ -108,6 +127,9 @@ impl Jar {
                 psl::suffix_str(&ascii) == Some(ascii.as_str())
             }) {
                 return Ok(());
+            }
+            if let Some(key) = cookie.path().and_then(cookie_path_key) {
+                cookie.set_path(key);
             }
             let _ = self.store.insert_raw(&cookie, url);
             if self.store.iter_any().count() > 64 {
@@ -235,6 +257,42 @@ mod tests {
             .header("https://images.example.com/")
             .unwrap()
             .is_none());
+    }
+    #[test]
+    fn redirects_match_cookie_paths_as_sent_by_libcurl() {
+        let origin = "https://images.example.com";
+        let policy = Policy {
+            enabled: true,
+            all: false,
+            base: Some(format!("{origin}/dir^one/start")),
+        };
+        let mut jar = policy.jar("base=fixture", "unused").unwrap().unwrap();
+        let paths = [
+            (
+                "/dir^one",
+                "raw",
+                "base=fixture; explicit=raw; implicit=raw",
+            ),
+            (
+                "/dir%5Eone",
+                "encoded",
+                "explicit=encoded; implicit=encoded",
+            ),
+            ("/dir|cone", "pipe", "explicit=pipe; implicit=pipe"),
+        ];
+        for (path, label, _) in paths {
+            let start = format!("{origin}{path}/start");
+            jar.response(&start, &format!("implicit={label}")).unwrap();
+            jar.response(&start, &format!("explicit={label}; Path={path}"))
+                .unwrap();
+        }
+        for (path, _, expected) in paths {
+            let next = format!("{origin}{path}/next?from=^");
+            let header = jar.header(&next).unwrap().unwrap();
+            let mut values = header.split("; ").collect::<Vec<_>>();
+            values.sort_unstable();
+            assert_eq!(values.join("; "), expected, "{path}");
+        }
     }
     #[test]
     fn unrestricted_mode_is_explicit_and_its_storage_is_bounded() {
