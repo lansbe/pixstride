@@ -33,6 +33,15 @@ def check(binary, root, server, request, capabilities):
                 self.send_header('Content-Length', '0')
                 self.end_headers()
                 return
+            if self.path in ('/to-raw', '/to-encoded'):
+                destination = '/dir^one/image' if self.path == '/to-raw' else '/dir%5Eone/image'
+                self.send_response(302)
+                self.send_header('Location', destination)
+                self.send_header('Set-Cookie', 'scope=raw; Path=/dir^one')
+                self.send_header('Set-Cookie', 'scope=encoded; Path=/dir%5Eone')
+                self.send_header('Content-Length', '0')
+                self.end_headers()
+                return
             if self.path == '/start':
                 self.send_response(302)
                 self.send_header('Location', '/dir/image')
@@ -128,6 +137,12 @@ def check(binary, root, server, request, capabilities):
                 cross = request(port, f'/unsafe/plain/{source}/cross@png', headers={'Cookie': 'session=synthetic'})
                 assert cross[0] == 200, (cross, captured)
                 assert 'Cookie' not in captured[-1][1], 'Cookie crossed its host scope'
+                for label, path in (('raw', '/dir^one/image'), ('encoded', '/dir%5Eone/image')):
+                    captured.clear()
+                    route = f'/to-{label}'
+                    assert request(port, f'/unsafe/plain/{source}{route}@png')[0] == 200
+                    assert [p for p, _ in captured] == [route, path], captured
+                    assert captured[-1][1].get('Cookie') == f'scope={label}', captured
     finally:
         origin.shutdown()
         origin.server_close()

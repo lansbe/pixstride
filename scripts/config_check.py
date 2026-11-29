@@ -168,7 +168,10 @@ def check(binary):
 
             profile = root/'aws-config'
             profile.write_text('[profile ecs]\nregion = us-west-1\n'
-                               '[profile broken-sso]\nsso_session = missing-session\n')
+                               '[profile broken-sso]\nsso_session = missing-session\n'
+                               '[profile broken-role]\nregion = us-west-1\n'
+                               'role_arn = arn:aws:iam::000000000000:role/bootstrap\n'
+                               'source_profile = missing-source\n')
             variables = {k: v for k, v in variables.items() if not k.startswith('AWS_')}
             variables.update(HOME=str(root), AWS_CONFIG_FILE=str(profile), AWS_EC2_METADATA_DISABLED='true',
                              AWS_CONTAINER_CREDENTIALS_FULL_URI=base+'/ecs')
@@ -177,16 +180,17 @@ def check(binary):
             assert result.returncode == 0 and result.stdout.decode().strip() == expected('44'), result.stderr.decode()
             assert any(endpoint == '/ecs' for endpoint, _ in seen[start:]), 'ECS credentials were not requested'
 
-            start = len(seen)
-            result = run({'AWS_PROFILE': 'broken-sso'})
-            assert result.returncode != 0 and b'AWS credentials unavailable' in result.stderr, result.stderr.decode()
-            assert seen[start:] == [], 'Broken SSO profile contacted a later credential provider or secret store'
+            for broken_profile in ('broken-sso', 'broken-role'):
+                start = len(seen)
+                result = run({'AWS_PROFILE': broken_profile})
+                assert result.returncode != 0 and b'AWS credentials unavailable' in result.stderr, (broken_profile, result.stderr.decode())
+                assert seen[start:] == [], f'{broken_profile} contacted a later credential provider or secret store'
             assert not errors, errors
     finally:
         origin.shutdown()
         origin.server_close()
         thread.join()
-    print('AWS Secrets Manager/SSM SigV4, SSO failure isolation, pagination, GCP CRC32C, staged precedence, credential files and failure privacy passed')
+    print('AWS Secrets Manager/SSM SigV4, SSO and role profile failure isolation, pagination, GCP CRC32C, staged precedence, credential files and failure privacy passed')
 
 
 if __name__ == '__main__':

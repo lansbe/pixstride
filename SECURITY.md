@@ -5,7 +5,7 @@
 Report vulnerabilities privately through [GitHub Security Advisories](https://github.com/lansbe/pixstride/security/advisories/new). Do not put secrets, private images, internal URLs, or exploit details in public issues.
 
 <!-- generated:support:start -->
-Only the latest stable release receives fixes (currently `0.6.0`). Alpha, beta and release-candidate builds are for testing; no response-time SLA is offered.
+Only the latest stable release receives fixes (currently `0.7.0`). Alpha, beta and release-candidate builds are for testing; no response-time SLA is offered.
 <!-- generated:support:end -->
 
 ## Deployment boundary
@@ -63,7 +63,7 @@ There is no exhaustive coverage-guided fuzzing claim, full imgproxy compatibilit
 
 Design references: [OWASP SSRF prevention](https://cheatsheetseries.owasp.org/cheatsheets/Server_Side_Request_Forgery_Prevention_Cheat_Sheet.html), [Docker build practices](https://docs.docker.com/build/building/best-practices/), [GitHub Actions security](https://docs.github.com/en/actions/reference/security/secure-use).
 
-Source cookie passthrough requires the optional `source-cookies` feature and explicit enablement. Its jar exists only for one source request and redirects, applies domain/path/Secure/expiry/public-suffix rules, and is never stored in pooled curl handles or child workers. The explicit all-destinations mode removes cookie scoping while retaining network allowlists. Cookie-dependent responses are private and no-store regardless of configured public TTL.
+Source cookie passthrough requires the optional `source-cookies` feature and explicit enablement. Its jar exists only for one source request and redirects, applies domain/path/Secure/expiry/public-suffix rules, and is never stored in pooled curl handles or child workers. In scoped mode a literal caret in the origin path and its percent-encoded spelling have distinct cookie scopes, including on redirects. The explicit all-destinations mode removes cookie scoping while retaining network allowlists. Cookie-dependent responses are private and no-store regardless of configured public TTL.
 
 Startup `cloud-config` stages administrator-selected secret documents and bounded regular file targets (mounted symlink rotations are supported; FIFOs/devices are refused without blocking), then installs at most 128 entries/64 KiB before server threads exist. AWS/Google identity libraries use a separate verified/no-proxy/no-redirect client, 1 MiB replies, 15-second requests and a 60-second bootstrap deadline. Bootstrap metadata has its own explicit opt-in. System/library environment overrides are refused, SDK command execution is disabled, and native children never run this loader. Errors exclude provider bodies and credentials. Treat the selected configuration/credential files and endpoints as trusted administrator input.
 
