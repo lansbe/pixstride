@@ -1,0 +1,174 @@
+name: Benchmark V3 (10,000 cases)
+run-name: Benchmark V3 ${{ inputs.mode || github.ref_name }}
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Measurement profile
+        type: choice
+        options: [pilot, measure, preflight]
+        default: pilot
+        required: true
+      candidate:
+        description: Build and measure the unreleased source at this commit
+        type: boolean
+        default: false
+  push:
+    tags: ['benchmark-v3-pilot-*', 'benchmark-v3-measure-*', 'benchmark-v3-candidate-pilot-*', 'benchmark-v3-candidate-measure-*']
+permissions:
+  contents: read
+
+jobs:
+  corpus:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+      repetitions: ${{ steps.plan.outputs.repetitions }}
+      mode: ${{ steps.plan.outputs.mode }}
+      candidate: ${{ steps.plan.outputs.candidate }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Freeze the worker matrix
+        id: plan
+        env:
+          MODE: ${{ inputs.mode || ((startsWith(github.ref_name, 'benchmark-v3-measure-') || startsWith(github.ref_name, 'benchmark-v3-candidate-measure-')) && 'measure') || 'pilot' }}
+          CANDIDATE: ${{ inputs.candidate || startsWith(github.ref_name, 'benchmark-v3-candidate-') }}
+        run: |
+          python3 - <<'PY'
+          import json, os, sys
+          sys.path.insert(0, 'scripts')
+          from benchmark_v3_catalog import SHARDS
+          mode = os.environ['MODE']
+          assert mode in ('pilot', 'preflight', 'measure')
+          matrix = dict(include=[
+              dict(arch=arch, runner=runner, shard=shard)
+              for arch, runner in [('amd64', 'ubuntu-24.04'), ('arm64', 'ubuntu-24.04-arm')]
+              for shard in range(1 if mode == 'pilot' else SHARDS)
+          ])
+          with open(os.environ['GITHUB_OUTPUT'], 'a') as out:
+              print('mode=' + mode, file=out)
+              print('candidate=' + os.environ['CANDIDATE'], file=out)
+              print('matrix=' + json.dumps(matrix, separators=(',', ':')), file=out)
+              print('repetitions=' + json.dumps([1, 2, 3] if mode == 'measure' else [1]), file=out)
+          PY
+      - name: Check the protocol and generate identical image files for all VMs
+        run: |
+          python3 -m venv "$RUNNER_TEMP/bench-env"
+          python="$RUNNER_TEMP/bench-env/bin/python"
+          "$python" -m pip install --disable-pip-version-check --only-binary=:all: Pillow==13.0.0
+          "$python" -m unittest discover -s .github/checks/project -p 'test_benchmark_v3*.py'
+          "$python" scripts/benchmark_v3_catalog.py --check
+          "$python" scripts/benchmark_v3_catalog.py --expand | gzip -n > "$RUNNER_TEMP/cases-v3.json.gz"
+          "$python" scripts/benchmark_v3_fixtures.py --output "$RUNNER_TEMP/corpus" --cache "$RUNNER_TEMP/source-cache"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: v3-corpus
+          path: ${{ runner.temp }}/corpus/
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: v3-catalog
+          path: ${{ runner.temp }}/cases-v3.json.gz
+          if-no-files-found: error
+          retention-days: 90
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: v3-corpus-manifest
+          path: ${{ runner.temp }}/corpus/manifest.json
+          if-no-files-found: error
+          retention-days: 90
+  reference:
+    if: needs.corpus.outputs.mode == 'pilot' && needs.corpus.outputs.candidate != 'true'
+    needs: corpus
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: v3-corpus
+          path: ${{ runner.temp }}/corpus
+      - name: Validate all reference requests using one warm server
+        run: |
+          python3 -m venv "$RUNNER_TEMP/bench-env"
+          python="$RUNNER_TEMP/bench-env/bin/python"
+          "$python" -m pip install --disable-pip-version-check --only-binary=:all: Pillow==13.0.0
+          "$python" scripts/benchmark_v3_reference.py --fixtures "$RUNNER_TEMP/corpus" --output "$RUNNER_TEMP/contracts.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: v3-reference-contracts
+          path: ${{ runner.temp }}/contracts.json
+          retention-days: 30
+  candidate-images:
+    needs: corpus
+    if: needs.corpus.outputs.candidate == 'true'
+    uses: ./.github/workflows/benchmark-v3-build.yml
+  native:
+    needs: [corpus, candidate-images]
+    if: ${{ !cancelled() && needs.corpus.result == 'success' && (needs.candidate-images.result == 'success' || needs.candidate-images.result == 'skipped') }}
+    strategy:
+      fail-fast: false
+      matrix:
+        repetition: ${{ fromJSON(needs.corpus.outputs.repetitions) }}
+    uses: ./.github/workflows/benchmark-v3-native.yml
+    with:
+      mode: ${{ needs.corpus.outputs.mode }}
+      repetition: ${{ matrix.repetition }}
+      candidate: ${{ needs.corpus.outputs.candidate == 'true' }}
+      matrix: ${{ needs.corpus.outputs.matrix }}
+  aggregate:
+    if: always() && needs.corpus.result == 'success'
+    needs: [corpus, native]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          pattern: v3-raw-*
+          path: ${{ runner.temp }}/reports
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: v3-corpus-manifest
+          path: ${{ runner.temp }}/shared-manifest
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        if: needs.corpus.outputs.candidate == 'true'
+        with:
+          name: v3-candidate-pins
+          path: ${{ runner.temp }}/pins
+      - name: Recompute quality, performance and complete coverage
+        env:
+          MODE: ${{ needs.corpus.outputs.mode }}
+          CANDIDATE: ${{ needs.corpus.outputs.candidate }}
+        run: |
+          args=()
+          case "$MODE" in
+            pilot) args=(--pilot);;
+            preflight) args=(--preflight);;
+          esac
+          if [[ "$CANDIDATE" == true ]]; then
+            args+=(--versions "$RUNNER_TEMP/pins/candidate-pins.json" --candidate-revision "$GITHUB_SHA")
+          fi
+          python3 scripts/benchmark_v3_report.py "${args[@]}" \
+            --fixtures-manifest "$RUNNER_TEMP/shared-manifest/manifest.json" \
+            --reports "$RUNNER_TEMP"/reports/v3-raw-*/report.json.gz \
+            --output "$RUNNER_TEMP/v3-result.json" --markdown "$RUNNER_TEMP/v3-result.md"
+          head -c 32000 "$RUNNER_TEMP/v3-result.md" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: v3-summary
+          overwrite: true
+          path: |
+            ${{ runner.temp }}/v3-result.json
+            ${{ runner.temp }}/v3-result.md
+          if-no-files-found: warn
+          retention-days: 90

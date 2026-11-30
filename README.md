@@ -62,7 +62,9 @@ Version 0.1.1 introduced work limits that can reject expensive valid inputs. The
 
 ## Benchmarks
 
-The current reusable suite is **benchmark v2: 1,000 distinct workloads**, ordered into ten nominal difficulty tiers. It covers 20 processing families, twelve static input representations/content types and five output codecs, with larger images, alpha, entropy-heavy textures, extreme aspect ratios and long geometry/filter chains. It compares default and forced-native Pixstride against imgproxy on native Linux x86_64 and ARM64. See [BENCHMARKS_V2.md](BENCHMARKS_V2.md) for coverage, resources, fixed quality budgets, complete-cohort rules and rerun commands.
+Benchmark V3 compares 10,000 workloads against imgproxy. A qualifying case uses at least 25% less peak memory and lowers CPU/request and both HTTP p50 and p95 across all measured modes, architectures and repetitions. The target is 9,001 qualifying cases. [V3 protocol and measurements](BENCHMARKS_V3.md).
+
+The V2 suite contains **1,000 distinct workloads**, ordered into ten nominal difficulty tiers. It covers 20 processing families, twelve static input representations/content types and five output codecs, with larger images, alpha, entropy-heavy textures, extreme aspect ratios and long geometry/filter chains. It compares default and forced-native Pixstride against imgproxy on native Linux x86_64 and ARM64. See [BENCHMARKS_V2.md](BENCHMARKS_V2.md) for coverage, resources, fixed quality budgets, complete-cohort rules and rerun commands.
 
 Version 0.5.0 corrects opaque-background and large identity-geometry rejections, mirrored pixelation, native BMP/JPEG alpha handling, inherited PNG palettes and WebP/SVG reduced decoding. Linux builds pin libvips 8.18.7, quantizr 1.4.3, libheif 1.23.7 and AOM 3.15.3. The [native candidate preflight](https://github.com/lansbe/pixstride/actions/runs/44029890033) passed all 1,000 cases in default and forced-native modes on both architectures. The candidate results below retain the complete three-repetition timings, including losses. The [candidate workflow](.github/workflows/benchmark-v2-candidate.yml) measures source builds separately from published images.
 
