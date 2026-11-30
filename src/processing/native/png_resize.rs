@@ -5,7 +5,7 @@ use crate::{
     request::{OutputFormat, Request},
     Error,
 };
-use fast_image_resize::{images::Image, PixelType, ResizeOptions, Resizer};
+use fast_image_resize::{images::Image, MulDiv, PixelType, ResizeOptions, Resizer};
 
 fn dimensions(source: [i32; 2], plan: &Plan) -> Result<Option<[i32; 2]>, Error> {
     if source.iter().any(|n| !(1..=100_000).contains(n)) {
@@ -22,8 +22,8 @@ fn dimensions(source: [i32; 2], plan: &Plan) -> Result<Option<[i32; 2]>, Error> 
     let [w, h] = source.map(|n| n as u64);
     let [tw, th] = target.map(|n| n as u64);
     let intermediate = (h * tw).max(w * th);
-    // Source, premultiplied source, destination and convolution scratch all fit
-    // this ceiling; no persistent resizer or thread pool retains them afterwards.
+    // Keep the existing conservative source, destination and scratch admission
+    // budget even though premultiplication now reuses the source allocation.
     if intermediate > 16_000_000
         || w * h + 2 * intermediate + tw * th > 100_000_000
         || (2 * w * h + intermediate + tw * th) * 4 + 128 * (w + h + tw + th) + 4096
@@ -43,14 +43,22 @@ pub(super) fn plan(source: [i32; 2], bands: i32, r: &Request) -> Result<Option<P
         || r.extra.enforce_thumbnail
         || !matches!(o.mode, ops::ResizeMode::Fit | ops::ResizeMode::Force)
         || o.crop.is_some()
-        || o.rotation != ops::Rotation::R0
-        || o.flip_horizontal
-        || o.flip_vertical
         || r.effects.trim.is_some()
     {
         return Ok(None);
     }
-    let plan = Plan::new(source[0], source[1], r, false)?;
+    let quarter_turn = matches!(o.rotation, ops::Rotation::R90 | ops::Rotation::R270);
+    let [w, h] = if quarter_turn {
+        [source[1], source[0]]
+    } else {
+        source
+    };
+    let mut plan = Plan::new(w, h, r, false)?;
+    if quarter_turn {
+        // Resize in source row order. Geometry then rotates the smaller raster
+        // and uses the original final-oriented crop target and DPR.
+        plan.scale.swap(0, 1);
+    }
     if plan.scale.iter().any(|s| *s > 1.0)
         || plan.scale == [1.0; 2]
         || dimensions(source, &plan)?.is_none()
@@ -69,7 +77,11 @@ pub(super) fn resize(
     if pixels.len() != source[0] as usize * source[1] as usize * 4 {
         return Err("invalid alpha resize raster");
     }
-    let input = Image::from_vec_u8(source[0] as u32, source[1] as u32, pixels, PixelType::U8x4)
+    if target == source {
+        plan.scale = [1.0; 2];
+        return Ok((target, pixels));
+    }
+    let mut input = Image::from_vec_u8(source[0] as u32, source[1] as u32, pixels, PixelType::U8x4)
         .map_err(|_| "invalid alpha resize input")?;
     let len = target[0] as usize * target[1] as usize * 4;
     let mut output = Vec::new();
@@ -80,9 +92,17 @@ pub(super) fn resize(
     let mut output =
         Image::from_vec_u8(target[0] as u32, target[1] as u32, output, PixelType::U8x4)
             .map_err(|_| "invalid alpha resize output")?;
+    let alpha = MulDiv::new();
+    alpha
+        .multiply_alpha_inplace(&mut input)
+        .map_err(|_| "alpha premultiplication failed")?;
     Resizer::new()
-        .resize(&input, &mut output, &ResizeOptions::new())
+        .resize(&input, &mut output, &ResizeOptions::new().use_alpha(false))
         .map_err(|_| "alpha Lanczos resize failed")?;
+    drop(input);
+    alpha
+        .divide_alpha_inplace(&mut output)
+        .map_err(|_| "alpha restoration failed")?;
     plan.scale = [1.0; 2];
     Ok((target, output.into_vec()))
 }
@@ -113,12 +133,7 @@ mod tests {
 
     #[test]
     fn identity_complex_geometry_precision_and_scratch_limits_keep_native_route() {
-        for options in [
-            "",
-            "c:1:1:ce/rs:fit:1:1",
-            "rot:90/rs:fit:1:1",
-            "rs:fit:1:1/trim:10",
-        ] {
+        for options in ["", "c:1:1:ce/rs:fit:1:1", "rs:fit:1:1/trim:10"] {
             assert!(super::plan([2, 1], 4, &request(options)).unwrap().is_none());
         }
         let mut r = request("rs:fit:1:1");
@@ -144,3 +159,7 @@ mod tests {
         assert_eq!(plan.dpr, dpr);
     }
 }
+
+#[cfg(test)]
+#[path = "png_resize_orientation_tests.rs"]
+mod orientation_tests;
