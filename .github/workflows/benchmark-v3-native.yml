@@ -67,7 +67,8 @@ jobs:
         run: |
           if [[ $(awk '/^SwapTotal:/ {print $2}' /proc/meminfo) -lt 1048576 ]]; then
             sudo install -m 600 /dev/null "$RUNNER_TEMP/v3-swap"
-            sudo dd if=/dev/zero of="$RUNNER_TEMP/v3-swap" bs=1M count=1024 status=none
+            # mkswap reserves its first page for the header.
+            sudo dd if=/dev/zero of="$RUNNER_TEMP/v3-swap" bs=1M count=1025 status=none
             sudo mkswap "$RUNNER_TEMP/v3-swap"
             sudo swapon "$RUNNER_TEMP/v3-swap"
           fi
