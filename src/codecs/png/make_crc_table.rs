@@ -388,4 +388,14 @@ mod checksum_tests {
         let first = crc32_update(!0, b"1234");
         assert_eq!(!crc32_update(first, b"56789"), 0xcbf4_3926);
     }
+
+    #[test]
+    fn ieee_crc_matches_reference_across_blocks_and_a_partial_tail() {
+        let mut data: Vec<u8> = (0..=255).cycle().take(1024).collect();
+        data.extend_from_slice(b"pixstride");
+        // IEEE CRC-32 from Python's binascii.crc32 for this byte sequence.
+        assert_eq!(crc32(&data), 0xb705_33b7);
+        let first = crc32_update(!0, &data[..511]);
+        assert_eq!(!crc32_update(first, &data[511..]), 0xb705_33b7);
+    }
 }
