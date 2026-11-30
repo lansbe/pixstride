@@ -21,6 +21,7 @@
 !/benchmarks/cases.json
 !/benchmarks/cases-v2.json
 !/benchmarks/cases-v3.json
+!/benchmarks/worker-pages-v3.json
 !/benchmarks/versions-v3.json
 !/benchmarks/versions-v2.json
 !/benchmarks/allocator_profile.c
@@ -63,6 +64,7 @@
 !/.github/workflows/benchmark-v3.yml
 !/.github/workflows/benchmark-v3-native.yml
 !/.github/workflows/benchmark-v3-build.yml
+!/.github/workflows/worker-pages-v3.yml
 !/.github/workflows/allocator-diagnostics.yml
 !/.github/dependabot.yml
 !/.github/checks/

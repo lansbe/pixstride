@@ -1,0 +1,68 @@
+name: Native worker page diagnostic (AMD64, nonqualifying)
+on:
+  push:
+    tags: ['worker-pages-v3-*']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  profile:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      BENCHMARK_RUNNER: ubuntu-24.04
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Check diagnostic protocol
+        run: python3 -m unittest discover -s .github/checks/project -p test_worker_pages_v3.py -v
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          run-id: '46353008145'
+          github-token: ${{ github.token }}
+          name: v3-candidate-image-amd64
+          path: ${{ runner.temp }}/image
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          run-id: '46353008145'
+          github-token: ${{ github.token }}
+          name: v3-candidate-pins
+          path: ${{ runner.temp }}/pins
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          run-id: '46353008145'
+          github-token: ${{ github.token }}
+          name: v3-raw-amd64-r1-s0-a1
+          path: ${{ runner.temp }}/raw
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          run-id: '46353008145'
+          github-token: ${{ github.token }}
+          name: v3-corpus
+          path: ${{ runner.temp }}/corpus
+      - name: Load exact candidate and compare persistent workers
+        run: |
+          gzip -dc "$RUNNER_TEMP/image/image.tar.gz" | docker load
+          python3 scripts/worker_pages_v3.py --fixtures "$RUNNER_TEMP/corpus" \
+            --raw "$RUNNER_TEMP/raw/report.json.gz" --pins "$RUNNER_TEMP/pins/candidate-pins.json" \
+            --output "$RUNNER_TEMP/worker-pages.json"
+      - name: Check container cleanup
+        if: always()
+        run: |
+          if test -f "$RUNNER_TEMP/worker-pages.json"; then
+            owner=$(jq -er .owner "$RUNNER_TEMP/worker-pages.json")
+            mapfile -t ids < <(docker ps -aq --filter "label=io.pixstride.benchmark.run=$owner")
+            if (( ${#ids[@]} )); then
+              docker rm -f "${ids[@]}"
+              exit 1
+            fi
+          fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: worker-pages-amd64
+          path: ${{ runner.temp }}/worker-pages.json
+          if-no-files-found: warn
+          retention-days: 30
