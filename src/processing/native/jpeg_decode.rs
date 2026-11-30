@@ -49,7 +49,7 @@ fn plan(width: i32, height: i32, r: &Request) -> Result<Option<Plan>, Error> {
     Plan::new(width, height, r, false).map(Some)
 }
 
-fn jpeg_shrink(largest_scale: f64) -> i32 {
+pub(super) fn jpeg_shrink(largest_scale: f64) -> i32 {
     [8, 4, 2]
         .into_iter()
         .find(|n| largest_scale <= 1.0 / f64::from(*n))
@@ -89,19 +89,21 @@ fn reads_all_rows(plan: &Plan, height: i32) -> bool {
     plan.target[1] == 0 || f64::from(height) * plan.scale[1] <= f64::from(plan.target[1])
 }
 
+pub(super) fn plain_pixels(head: &VipsImage) -> bool {
+    head.get_format().ok() == Some(BandFormat::Uchar)
+        && matches!(head.get_bands(), 1 | 3)
+        && matches!(
+            head.get_interpretation().ok(),
+            Some(Interpretation::Srgb | Interpretation::BW)
+        )
+}
+
 pub(super) fn crop_input(
     data: &std::sync::Arc<Vec<u8>>,
     head: &VipsImage,
     r: &Request,
 ) -> Result<Option<VipsImage>, Error> {
-    if r.options.crop.is_none()
-        || !super::shared::fits_memory(head)
-        || !matches!(head.get_bands(), 1 | 3)
-        || !matches!(
-            head.get_interpretation(),
-            Ok(Interpretation::Srgb | Interpretation::BW)
-        )
-    {
+    if r.options.crop.is_none() || !super::shared::fits_memory(head) || !plain_pixels(head) {
         return Ok(None);
     }
     let image = super::shared::load(
@@ -115,7 +117,11 @@ pub(super) fn crop_input(
     super::shared::materialize(image).map(Some)
 }
 
-fn load(data: &std::sync::Arc<Vec<u8>>, shrink: i32, access: Access) -> Result<VipsImage, Error> {
+pub(super) fn load(
+    data: &std::sync::Arc<Vec<u8>>,
+    shrink: i32,
+    access: Access,
+) -> Result<VipsImage, Error> {
     let image = super::shared::load(
         data,
         VOption::new()
@@ -188,13 +194,7 @@ pub(super) fn try_load(
     head: &VipsImage,
     r: &Request,
 ) -> Result<Option<(VipsImage, Plan)>, Error> {
-    if head.get_format().ok() != Some(BandFormat::Uchar)
-        || !matches!(
-            head.get_interpretation().ok(),
-            Some(Interpretation::Srgb | Interpretation::BW)
-        )
-        || !matches!(head.get_bands(), 1 | 3)
-    {
+    if !plain_pixels(head) {
         return Ok(None);
     }
     let exif = if r.auto_rotate {

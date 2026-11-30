@@ -350,3 +350,19 @@ fn absolute_fractional_crop_dimensions_truncate_before_decoder_planning() {
 
 #[path = "scaled_webp_orientation_tests.rs"]
 mod webp_orientation;
+
+#[test]
+fn cropped_jpeg_preserves_full_resolution_convolution_admission() {
+    super::super::engine::initialize().unwrap();
+    let head = VipsImage::black(4000, 10_000)
+        .unwrap()
+        .copy_with_opts(VOption::new().set("interpretation", Interpretation::BW as i32))
+        .unwrap();
+    let r = request("c:4000:9999/rs:force:1800:3000", "jpg");
+    // 1800 output columns × 9999 original rows exceeds the 16 MP work limit.
+    // A half-scale JPEG would fit; the original admission must win.
+    let unused_source = Arc::new(Vec::new());
+    assert!(try_load(&unused_source, &head, &r, OutputFormat::Jpeg)
+        .unwrap()
+        .is_none());
+}
