@@ -86,7 +86,7 @@ def shard(arch, cases):
                 workflow_url='https://github.com/example/pixstride/actions/runs/1234', harness_revision='f'*40,
                 harness_dirty=False, versions=versions, catalog_sha256=catalog_sha256(),
                 fixtures=fixtures, images=dict(pixstride=own, imgproxy=ref),
-                protocol=protocol('pilot'), host=dict(architecture=arch, selected_cpus=[0, 1],
+                protocol=protocol('pilot', '3.0'), host=dict(architecture=arch, selected_cpus=[0, 1],
                                                       client_cpus=[2], available_cpus=3),
                 repetition=1, shard_index=0, shard_count=100, started_at='2026-11-29T10:00:00+00:00',
                 finished_at='2026-11-29T10:01:00+00:00', case_order=[c['id'] for c in rows], cases=rows)
@@ -153,6 +153,38 @@ class V3EvidenceTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'catalog lock'):
             self.run_pilot([{**r, 'versions': bad_catalog} for r in self.shards], bad_catalog)
 
+    def test_resource_qualification_requires_each_metric_in_every_trial(self):
+        data = copy.deepcopy(self.shards)
+        for shard in data:
+            shard.update(protocol_version='3.1', protocol=protocol('pilot'))
+            shard['host']['swap_total_bytes'] = 2**30
+            for case in shard['cases']:
+                for engine, entry in case['engines'].items():
+                    value = 4 if engine == 'imgproxy' else 3
+                    entry['resources'] = dict(io_before={}, swap_peak_bytes=value,
+                        io_after={'8:0': dict(disk='8:0', read=value, write=value)})
+        engine = data[1]['cases'][0]['engines']
+        for entry in engine.values():
+            entry['resources']['swap_peak_bytes'] = 0
+        data[0]['cases'][1]['engines']['imgproxy']['resources']['io_before'] = None
+        entry = data[1]['cases'][2]['engines']['pixstride_native']
+        for batch in entry['batches']:
+            batch['cpu_usec'] = 3001
+        entry['summary'].update(summarize_batches(entry['batches']))
+        result = self.run_pilot(data)
+        self.assertEqual(result['passing_cases'], len(self.pilot) - 3)
+        card = result['resource_scorecard']
+        self.assertEqual(card['metrics']['swap_peak_bytes']['ties'], 1)
+        self.assertEqual(card['metrics']['disk_write_bytes']['unavailable'], 1)
+        self.assertEqual(card['metrics']['cpu_per_request']['quarter_wins'], len(self.pilot) - 1)
+        self.assertEqual(card['all_strict_wins'], len(self.pilot) - 2)
+        self.assertIn('Peak swap', report.markdown(result))
+        with self.assertRaisesRegex(ValueError, 'Mixed V3 protocol'):
+            self.run_pilot([data[0], self.shards[1]])
+        data[1]['host']['swap_total_bytes'] = 0
+        with self.assertRaisesRegex(ValueError, 'host swap'):
+            self.run_pilot(data)
+
     def test_historical_published_pins_replay_from_their_original_baseline(self):
         old = {k: v for k, v in self.shards[0]['versions'].items() if k not in ('catalog_sha256', 'corpus_sha256')}
         report.PINS.write_text(json.dumps(old))
@@ -217,7 +249,7 @@ class V3EvidenceTests(unittest.TestCase):
                     for raw in cases:
                         raw.update(status='complete', elapsed_seconds=3.75, preflight_order=list(preflight_order(raw)))
                     yield {**template, 'shard_count': 1, 'repetition': rep, 'cases': cases, 'mode': 'measure',
-                           'protocol': protocol('measure'), 'profile': 'complete-shard'}, hash_text(f'{arch}:{rep}')
+                           'protocol': protocol('measure', '3.0'), 'profile': 'complete-shard'}, hash_text(f'{arch}:{rep}')
         with patch.object(report, 'CASE_COUNT', len(self.pilot)), patch.object(report, 'SHARDS', 1), \
                 patch.object(report, 'verify_catalog', return_value=self.pilot), \
                 patch.object(report, 'select_shard', return_value=self.pilot):
@@ -319,7 +351,7 @@ class V3EvidenceTests(unittest.TestCase):
         def reports():
             for arch_idx, arch in enumerate(report.ARCHES):
                 template = {**self.shards[arch_idx], 'mode': 'measure', 'profile': 'complete-shard',
-                            'protocol': protocol('measure')}
+                            'protocol': protocol('measure', '3.0')}
                 for rep in (1, 2, 3):
                     for shard_idx in range(100):
                         definitions = self.catalog[shard_idx::100]
@@ -341,7 +373,7 @@ class V3EvidenceTests(unittest.TestCase):
 
     def test_performance_units_case_weighting_and_within_repetition_ratios(self):
         case = self.shards[0]['cases'][0]
-        settings = protocol('measure')
+        settings = protocol('measure', '3.0')
         def measured(template, value):
             e = copy.deepcopy(template)
             for b in e['batches']:
@@ -375,7 +407,7 @@ class V3EvidenceTests(unittest.TestCase):
         ref = c['engines']['imgproxy']
         def score():
             s = report.CaseScore()
-            report.score_observation(s, ('amd64', 'pixstride_default', 1), c, own, ref, protocol('measure'), Counter(),
+            report.score_observation(s, ('amd64', 'pixstride_default', 1), c, own, ref, protocol('measure', '3.0'), Counter(),
                                      report.raw_metrics(ref))
             return next(iter(s.trials.values())), s.stronger
         self.assertEqual(score()[0], 0)  # Memory equality at 75% is enough.

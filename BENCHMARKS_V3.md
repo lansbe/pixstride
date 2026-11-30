@@ -2,7 +2,20 @@
 
 V3 compares published Pixstride 0.8.0 and imgproxy 4.0.25 on 10,000 signed HTTP image requests. Both services receive the same fixture bytes and transformation options. The catalog and image identities are fixed before collection. [Catalog lock](benchmarks/cases-v3.json) · [OCI image pins](benchmarks/versions-v3.json)
 
-## What counts as a win
+## Resource qualification in protocol 3.1
+
+Each of the 10,000 cases gets one vote. Pixstride must return a valid image within the frozen pixel budgets in all 12 comparisons (two architectures, two routing modes, three repetitions). The target is more than 90%, or at least 9,001 cases, **for every metric and for the same cases across all metrics**.
+
+| Metric | Required result in every comparison |
+| --- | --- |
+| CPU time per request, peak cgroup RAM, peak swap, disk bytes read, disk bytes written | At least 25% lower, with a strict improvement even when the reference is zero |
+| End-to-end HTTP p50 and p95 | Both strictly faster |
+
+The report also counts strict wins and improvements of at least 25% for each metric, plus cases meeting each margin simultaneously. It shows regressions, equality, unavailable counters and invalid cases over the whole cohort. A reference value of zero precludes a strict win. Encoded HTTP response bytes are reported separately.
+
+Both services get two CPUs, 1 GiB of RAM and a 1 GiB swap allowance on a Linux host with swap enabled. Peak swap comes from the fresh service cgroup's lifetime `memory.swap.peak`. Disk reads and writes are the changes in `io.stat` block-device bytes from just before the first timed batch through the final batch, after warmup. Cache hits can yield zero physical reads. HTTP responses go to the client and the service root filesystem is read-only. The collector retains the before/after per-device counters, omits ambiguous stacked-device accounting and distinguishes an unavailable counter from a measured zero. [Linux cgroup v2](https://docs.kernel.org/admin-guide/cgroup-v2.html) · [Docker swap limits](https://docs.docker.com/engine/containers/resource_constraints/#--memory-swap-details)
+
+## Historical qualification in protocol 3.0
 
 One case wins if all the following hold on **both AMD64 and ARM64**, in **both default and forced-native Pixstride**, in **each of three independent runs** against the corresponding imgproxy observation.
 
@@ -15,9 +28,9 @@ One case wins if all the following hold on **both AMD64 and ARM64**, in **both d
 
 Each case casts one vote. The target is **at least 9,001 of 10,000**. A tie in latency or CPU, an error from either service, an exceeded pixel budget or a missing successful measurement earns no win. A missing shard prevents a complete score. A 25% memory reduction is measured per case against the reference; averaging savings across unrelated cases would give a different answer. Encoded output bytes and the stronger 25%-lower latency and CPU comparison are reported separately.
 
-## Full 10,000-case measurements
+## Historical 10,000-case measurements (3.0)
 
-Each campaign covers all 600 native shards. Architecture columns require both routing modes and three repetitions. A joint win also requires the same workload to pass on the other architecture.
+Protocol 3.0 disabled swap for both containers and recorded no disk counters. These results describe the original four metrics. Each campaign covers all 600 native shards. Architecture columns require both routing modes and three repetitions. A joint win also requires the same workload to pass on the other architecture.
 
 | Pixstride build versus imgproxy 4.0.25 | AMD64 wins | ARM64 wins | Joint wins | Joint win rate |
 | --- | ---: | ---: | ---: | ---: |

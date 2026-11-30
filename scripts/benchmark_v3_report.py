@@ -26,12 +26,14 @@ from benchmark_v3 import protocol, validate_imgproxy_image
 from benchmark_v3_candidate import validate_pins as validate_candidate_pins
 from benchmark_v3_catalog import CASE_COUNT, SHARDS, SUITE, catalog_sha256, select_shard, smoke_cases, verify_catalog
 from benchmark_v3_fixtures import verify_manifest
+import benchmark_v3_resources as resources
 
 ARCHES = ('amd64', 'arm64')
 MODES = ENGINES[:-1]
 REASONS = ('reference_error', 'engine_error', 'deadline', 'pixels',
-           'cpu_per_request', 'latency_p50', 'latency_p95', 'peak_memory')
-REFERENCE, ENGINE, DEADLINE, PIXELS, CPU, P50, P95, MEMORY = (1 << i for i in range(len(REASONS)))
+           *resources.METRICS, 'resource_unavailable')
+REFERENCE, ENGINE, DEADLINE, PIXELS, CPU, P50, P95, MEMORY, SWAP, READ, WRITE, UNAVAILABLE = (
+    1 << i for i in range(len(REASONS)))
 PERFORMANCE = CPU | P50 | P95 | MEMORY
 PINS = ROOT / 'benchmarks/versions-v3.json'
 METRIC_LABELS = {'cpu_ms_per_request': 'CPU (ms/request)', 'latency_p50_ms': 'Request p50 (ms)',
@@ -99,7 +101,7 @@ def require_cohort_keys(actual, mode):
 
 def validate_header(r, mode, pins, catalog_digest, settings, candidate_revision):
     arch, rep, shard = r['host']['architecture'], r['repetition'], r['shard_index']
-    if (type(r['schema_version']) is not int or r['schema_version'] != 3 or r['protocol_version'] != '3.0'
+    if (type(r['schema_version']) is not int or r['schema_version'] != 3 or r['protocol_version'] not in ('3.0', '3.1')
             or r['suite_id'] != SUITE or r['mode'] != mode or r['status'] != 'complete'
             or r['profile'] != ('pilot' if mode == 'pilot' else 'complete-shard')
             or r['harness_dirty'] is not False or not re.fullmatch(r'[0-9a-f]{40}', r['harness_revision'])):
@@ -110,6 +112,10 @@ def validate_header(r, mode, pins, catalog_digest, settings, candidate_revision)
         raise ValueError('Invalid V3 architecture, repetition or shard')
     if r['versions'] != pins or r['protocol'] != settings or r['catalog_sha256'] != catalog_digest:
         raise ValueError('Wrong V3 product pins, fixed protocol or catalog')
+    if 'swap_bytes' in settings:
+        capacity = r['host'].get('swap_total_bytes')
+        if type(capacity) is not int or capacity < settings['swap_bytes']:
+            raise ValueError('Insufficient host swap for V3.1')
     validate_client_affinity(r)
     images = r['images']
     for product in ('pixstride', 'imgproxy'):
@@ -190,6 +196,8 @@ def validate_case(case, definition, settings, mode, fingerprints, arch):
                 raise ValueError('Successful V3 trial has an engine error')
             if v2_mode == 'measure' and min(raw_metrics(entry)) <= 0:
                 raise ValueError('Invalid V3 CPU, latency or peak memory measurement')
+            if 'swap_bytes' in settings:
+                resources.extra_values(entry)
             if engine in MODES and reference_ok:
                 validate_pixels(entry, case['engines']['imgproxy'])
             for key in ('cpu_usec', 'user_usec', 'system_usec', 'nr_throttled', 'throttled_usec'):
@@ -205,6 +213,7 @@ class CaseScore:
     trials: dict = field(default_factory=dict)
     # Only eight raw integer metrics per eligible pair, independent of HTTP sample count.
     metric_pairs: dict = field(default_factory=dict)
+    resource_flags: dict = field(default_factory=dict)
     stronger: bool = True
     worst_ratio: float = 0
     bottleneck: tuple = ()
@@ -229,18 +238,33 @@ def score_observation(score, trial, case, own, ref, settings, bytes_count, ref_m
             own_metrics = raw_metrics(own)
             if not mask:
                 score.metric_pairs.setdefault(trial[:2], []).append((own_metrics, ref_metrics))
-            for idx, (actual, target_value, reason) in enumerate(zip(own_metrics, ref_metrics,
-                                                                      (CPU, P50, P95, MEMORY))):
-                if 4 * actual > 3 * target_value:
+            extended = 'swap_bytes' in settings
+            actuals, references = own_metrics, ref_metrics
+            names = resources.METRICS[:4]
+            if extended:
+                names = resources.METRICS
+                actuals += resources.extra_values(own)
+                references += resources.extra_values(ref)
+            resources.record_flags(score.resource_flags, (*names, resources.SIZE),
+                                   (*actuals, size), (*references, base))
+            for name, actual, target_value, reason in zip(names, actuals, references,
+                                                        (CPU, P50, P95, MEMORY, SWAP, READ, WRITE)):
+                flag = resources.comparison(actual, target_value)
+                if flag:
                     score.stronger = False
-                failed = 4 * actual > 3 * target_value if reason == MEMORY else actual >= target_value
-                if failed:
+                needs_margin = reason == MEMORY or (extended and name in resources.RESOURCE_METRICS)
+                if flag == resources.BELOW_MARGIN and not needs_margin:
+                    continue
+                if flag:
                     mask |= reason
-                    ratio = actual / target_value
-                    distance = ratio / .75 if reason == MEMORY else ratio
-                    if distance > score.worst_ratio:
-                        score.worst_ratio = distance
-                        score.bottleneck = (*trial, REASONS[4 + idx], ratio)
+                    if flag == resources.UNKNOWN:
+                        mask |= UNAVAILABLE
+                    elif target_value:
+                        ratio = actual / target_value
+                        distance = ratio / .75 if needs_margin else ratio
+                        if distance > score.worst_ratio:
+                            score.worst_ratio = distance
+                            score.bottleneck = (*trial, name, ratio)
     score.trials[trial] = mask
 
 
@@ -293,7 +317,7 @@ def summarize_cases(definitions, scores, mode):
             losses.append(dict(id=identifier, family=case['family'], failed_trials=[
                 dict(architecture=a, engine=e, repetition=r, reasons=reason_names(mask))
                 for (a, e, r), mask in sorted(score.trials.items()) if mask]))
-            if not (combined & ~PERFORMANCE):
+            if not (combined & ~PERFORMANCE) and score.bottleneck:
                 arch, engine, rep, metric, ratio = score.bottleneck
                 closest.append(dict(id=identifier, family=case['family'], architecture=arch, engine=engine,
                                     repetition=rep, metric=metric, pixstride_to_imgproxy=ratio,
@@ -347,7 +371,7 @@ def aggregate(reports, mode='measure', pins=None, actions=None, fixtures_manifes
         validate_candidate_pins(pins, canonical)
         if pins['pixstride']['candidate']['revision'] != candidate_revision:
             raise ValueError('Independent candidate build pins differ from the selected revision')
-    settings = protocol(mode)
+    version = settings = None
     catalog = verify_catalog()
     selected = smoke_cases(catalog) if mode == 'pilot' else catalog
     partitions = [selected] if mode == 'pilot' else [select_shard(catalog, i) for i in range(SHARDS)]
@@ -360,6 +384,11 @@ def aggregate(reports, mode='measure', pins=None, actions=None, fixtures_manifes
     retained = 0
     for report, raw_sha256 in reports:
         try:
+            if version is None:
+                version = report['protocol_version']
+                settings = protocol(mode, version)
+            elif version != report['protocol_version']:
+                raise ValueError('Mixed V3 protocol versions')
             key, seconds = validate_header(report, mode, pins, digest, settings, candidate_revision)
             arch, rep, shard = key
             if key in reports_index:
@@ -403,7 +432,7 @@ def aggregate(reports, mode='measure', pins=None, actions=None, fixtures_manifes
     if candidate_revision is not None:
         outcome.update(target_kind='unreleased-candidate', candidate_qualified=outcome['qualified'], qualified=None)
     attempts = sorted({r['workflow_run_attempt'] for r in reports_index.values() if r['workflow_run_attempt'] is not None})
-    result = dict(schema_version=1, suite_id=SUITE, protocol_version='3.0', mode=mode,
+    result = dict(schema_version=1, suite_id=SUITE, protocol_version=version, mode=mode,
                   coverage_complete=True, required_passing_cases=CASE_COUNT * 90 // 100 + 1,
                   report_count=len(reports_index), retained_timed_requests=retained,
                   campaign_id=campaign[0], workflow_run_id=campaign[1], workflow_run_attempts=attempts,
@@ -412,6 +441,7 @@ def aggregate(reports, mode='measure', pins=None, actions=None, fixtures_manifes
                   encoded_bytes=encoded_bytes, raw_reports=[reports_index[k] for k in sorted(reports_index)], **outcome)
     if mode != 'preflight':
         result['paired_performance'] = paired_performance(scores, settings)
+        result['resource_scorecard'] = resources.scorecard(scores, REFERENCE | ENGINE | DEADLINE | PIXELS, version)
     if mode == 'pilot':
         result['pilot_case_seconds'] = pilot_seconds
     return result
@@ -468,11 +498,25 @@ def markdown(r):
         lines.extend(['', f'[Collection run]({r["workflow_url"]}), attempts {", ".join(map(str, r["workflow_run_attempts"]))}, '
                       f'at harness revision `{r["harness_revision"]}`.'])
     if mode != 'preflight':
-        lines.extend(['', 'Each passing case met its pixel budgets, used less CPU per request, had lower '
-                      'p50 and p95 latency, and used at most 75% of the reference peak cgroup memory '
-                      'in every required trial.',
-                      '', f'{r["quarter_lower_all_metrics_cases"]:,}/{total:,} cases used at most 75% '
-                      'of the reference value for all four metrics.'])
+        expanded = r['protocol_version'] == '3.1'
+        rule = ('at least 25% lower CPU, RAM, peak swap, disk reads and disk writes, and strictly lower HTTP p50 and p95'
+                if expanded else 'at least 25% lower peak RAM and strictly lower CPU, HTTP p50 and p95')
+        lines.extend(['', f'Protocol {r["protocol_version"]} requires {rule} in every trial with valid pixels.',
+                      '', '## Per-metric case results', '',
+                      'All cases stay in the denominator. A tie includes a mix of improvements and equality '
+                      'with no regression. Both zero is a tie. Unknown counters and invalid outputs earn no win.',
+                      '', '| Metric | Strict wins | Win rate | ≥25% lower | Ties | Regressed | Unavailable | Invalid |',
+                      '|---|---:|---:|---:|---:|---:|---:|---:|'])
+        card = r['resource_scorecard']
+        for name, title in zip((*resources.METRICS, resources.SIZE), resources.LABELS):
+            row = card['metrics'][name]
+            lines.append(f'| {title} | {row["strict_wins"]:,} | {100 * row["strict_wins"] / total:.2f}% | '
+                         f'{row["quarter_wins"]:,} | {row["ties"]:,} | {row["regressions"]:,} | '
+                         f'{row["unavailable"]:,} | {row["invalid"]:,} |')
+        if expanded:
+            lines.append(f'\nAll seven strictly lower: {card["all_strict_wins"]:,}/{total:,}.')
+        lines.append(f'\nAll {"seven" if expanded else "four historical"} metrics at least 25% lower: '
+                     f'{r["quarter_lower_all_metrics_cases"]:,}/{total:,}.')
     lines.extend(['', '## Passing cases', '', '| Architecture | Pixstride mode | Cases |',
                   '|---|---|---:|'])
     for a in ARCHES:

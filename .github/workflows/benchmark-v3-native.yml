@@ -62,6 +62,15 @@ jobs:
           test "$(docker image inspect --format '{{.Id}}' "$image_id")" = "$image_id"
           echo "CANDIDATE_IMAGE_ID=$image_id" >> "$GITHUB_ENV"
           rm "$RUNNER_TEMP/image/image.tar.gz"
+      - name: Provide the same swap allowance on native workers
+        if: inputs.mode != 'preflight'
+        run: |
+          if [[ $(awk '/^SwapTotal:/ {print $2}' /proc/meminfo) -lt 1048576 ]]; then
+            sudo install -m 600 /dev/null "$RUNNER_TEMP/v3-swap"
+            sudo dd if=/dev/zero of="$RUNNER_TEMP/v3-swap" bs=1M count=1024 status=none
+            sudo mkswap "$RUNNER_TEMP/v3-swap"
+            sudo swapon "$RUNNER_TEMP/v3-swap"
+          fi
       - name: Run the pinned images on the native host
         id: collect
         run: |
@@ -80,6 +89,12 @@ jobs:
         if: always()
         run: |
           if test -f "$RUNNER_TEMP/report.json"; then gzip -n "$RUNNER_TEMP/report.json"; fi
+          if [[ -f "$RUNNER_TEMP/v3-swap" ]]; then
+            if swapon --noheadings --show=NAME | grep -Fxq "$RUNNER_TEMP/v3-swap"; then
+              sudo swapoff "$RUNNER_TEMP/v3-swap"
+            fi
+            sudo rm "$RUNNER_TEMP/v3-swap"
+          fi
           test -z "$(docker ps -aq --filter label=io.pixstride.benchmark.run)"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
