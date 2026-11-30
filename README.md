@@ -12,7 +12,7 @@ docker run --rm --name pixstride -p 127.0.0.1:8080:8080 \
   --read-only --cap-drop=ALL --security-opt=no-new-privileges \
   --memory=512m --pids-limit=64 --cpus=2 \
   -e PIXSTRIDE_ALLOW_UNSAFE=1 -e PIXSTRIDE_ALLOWED_HOSTS=upload.wikimedia.org \
-  ghcr.io/lansbe/pixstride:0.7.0
+  ghcr.io/lansbe/pixstride:0.8.0
 ```
 <!-- generated:run:end -->
 
@@ -241,6 +241,8 @@ Outputs can differ in pixels, compression and size even at the same quality sett
 ## Versions
 
 `master` is the stable line; `develop` integrates upcoming work. Docker `latest` follows stable releases; `alpha`, `beta` and `rc` are separate testing channels, available after their first successful tagged release. Pin a version or digest for deployment. See the [changelog](CHANGELOG.md) and [release workflow](CONTRIBUTING.md#releases).
+
+Before upgrading to 0.8.0 with scoped source cookies enabled, check any origin that sets cookies on a parent domain. Updated public suffix rules can change which hosts receive them during redirects. [0.8.0 migration guide](COMPATIBILITY.md#upgrading-from-070).
 
 Before upgrading to 0.7.0, check AWS profiles that use `role_arn` and `source_profile`. Pixstride now follows these role chains and stops on an invalid profile. Check custom cloud and telemetry endpoints if their paths contain literal carets. [0.7.0 migration guide](COMPATIBILITY.md#upgrading-from-060).
 

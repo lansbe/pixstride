@@ -1,6 +1,6 @@
 [package]
 name = "pixstride"
-version = "0.7.0"
+version = "0.8.0"
 edition = "2021"
 rust-version = "1.100"
 license = "MIT"
@@ -20,7 +20,7 @@ overflow-checks = true
 bytes = { version = "1.12.2", optional = true }
 color_quant = { version = "2.0.0", optional = true }
 cookie_store = { version = "0.22.1", default-features = false, optional = true }
-crc32fast = "=1.5.5"
+crc32fast = "=1.5.6"
 dotenvy = { version = "0.15.7", optional = true }
 fast_png = { version = "=0.18.1", package = "png", default-features = false, optional = true }
 fast_image_resize = { version = "=6.2.0", optional = true }
@@ -33,11 +33,11 @@ libdeflate-sys = "=1.26.1"
 libvips = { version = "=0.7.0", package = "rs-vips", optional = true }
 opendal = { version = "=0.59.5", default-features = false, features = ["services-s3", "services-gcs", "services-azblob", "services-swift", "executors-tokio"], optional = true }
 openssl = { version = "0.10.82", optional = true }
-psl = { version = "2.1.258", optional = true }
+psl = { version = "2.1.264", optional = true }
 regex = { version = "1.13.2", default-features = false, features = ["std", "perf", "unicode"] }
 reqsign-aws-v4 = { version = "3.5.0", optional = true }
 reqsign-core = { version = "3.3.4", optional = true }
-reqsign-google = { version = "3.3.0", optional = true }
+reqsign-google = { version = "3.4.0", optional = true }
 reqwest = { version = "0.13", default-features = false, features = ["native-tls", "stream"], optional = true }
 resvg = { version = "=0.50.0", default-features = false, optional = true }
 roxmltree = { version = "0.21.2", optional = true }
