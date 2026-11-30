@@ -366,3 +366,21 @@ fn cropped_jpeg_preserves_full_resolution_convolution_admission() {
         .unwrap()
         .is_none());
 }
+
+#[test]
+fn cropped_jpeg_defers_autorotation_when_only_the_exif_orientation_field_exists() {
+    super::super::engine::initialize().unwrap();
+    let mut head = VipsImage::black(156, 117)
+        .unwrap()
+        .copy_with_opts(VOption::new().set("interpretation", Interpretation::BW as i32))
+        .unwrap();
+    head.set_string("exif-ifd0-Orientation", "6 (Right-top)")
+        .unwrap();
+    assert!(head.get_int("orientation").is_err());
+    let r = request("c:0.625:0.5:noea/rs:force:34:21:1", "jpg");
+    assert!(
+        try_load(&Arc::new(Vec::new()), &head, &r, OutputFormat::Jpeg)
+            .unwrap()
+            .is_none()
+    );
+}

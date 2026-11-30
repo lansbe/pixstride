@@ -29,7 +29,12 @@ pub(super) fn try_load(
     let oriented_webp = format == OutputFormat::Webp && orientation_requested;
     let jpeg_crop = format == OutputFormat::Jpeg && r.options.crop.is_some();
     if !(jpeg_crop || matches!(format, OutputFormat::Webp | OutputFormat::Svg))
-        || (r.auto_rotate && head.get_int("orientation").unwrap_or(1) != 1)
+        || (r.auto_rotate
+            && if jpeg_crop {
+                super::jpeg_decode::source_orientation(head) != Some(1)
+            } else {
+                head.get_int("orientation").unwrap_or(1) != 1
+            })
         || (orientation_requested && r.options.crop.is_some())
         || (oriented_webp
             && (r.extra.preserve_hdr

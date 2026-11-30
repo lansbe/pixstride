@@ -90,8 +90,11 @@ fn reads_all_rows(plan: &Plan, height: i32) -> bool {
 }
 
 pub(super) fn plain_pixels(head: &VipsImage) -> bool {
-    head.get_format().ok() == Some(BandFormat::Uchar)
-        && matches!(head.get_bands(), 1 | 3)
+    head.get_format().ok() == Some(BandFormat::Uchar) && plain_color(head)
+}
+
+fn plain_color(head: &VipsImage) -> bool {
+    matches!(head.get_bands(), 1 | 3)
         && matches!(
             head.get_interpretation().ok(),
             Some(Interpretation::Srgb | Interpretation::BW)
@@ -103,7 +106,7 @@ pub(super) fn crop_input(
     head: &VipsImage,
     r: &Request,
 ) -> Result<Option<VipsImage>, Error> {
-    if r.options.crop.is_none() || !super::shared::fits_memory(head) || !plain_pixels(head) {
+    if r.options.crop.is_none() || !super::shared::fits_memory(head) || !plain_color(head) {
         return Ok(None);
     }
     let image = super::shared::load(
@@ -189,6 +192,14 @@ fn oriented_load(
     Ok(Some((image, p)))
 }
 
+pub(super) fn source_orientation(head: &VipsImage) -> Option<i32> {
+    match head.get_int("orientation") {
+        Ok(value) => (1..=8).contains(&value).then_some(value),
+        Err(_) if head.get_typeof("exif-ifd0-Orientation").unwrap_or(0) != 0 => None,
+        Err(_) => Some(1),
+    }
+}
+
 pub(super) fn try_load(
     data: &std::sync::Arc<Vec<u8>>,
     head: &VipsImage,
@@ -198,19 +209,13 @@ pub(super) fn try_load(
         return Ok(None);
     }
     let exif = if r.auto_rotate {
-        match head.get_int("orientation") {
-            Ok(value) => value,
-            Err(_) if head.get_typeof("exif-ifd0-Orientation").unwrap_or(0) != 0 => {
-                return Ok(None)
-            }
-            Err(_) => 1,
-        }
+        let Some(value) = source_orientation(head) else {
+            return Ok(None);
+        };
+        value
     } else {
         1
     };
-    if !(1..=8).contains(&exif) {
-        return Ok(None);
-    }
     let explicit =
         r.options.rotation != Rotation::R0 || r.options.flip_horizontal || r.options.flip_vertical;
     let oriented = exif != 1 || explicit;
