@@ -31,14 +31,14 @@ pub(super) fn resize(
     )
 }
 
-fn scaled_dimensions([w, h]: [i32; 2], [sx, sy]: [f64; 2]) -> Result<[i32; 2], Error> {
+pub(super) fn scaled_dimensions([w, h]: [i32; 2], [sx, sy]: [f64; 2]) -> Result<[i32; 2], Error> {
     let width = size(f64::from(w) * sx)?;
     let height = size(f64::from(h) * sy)?;
     checked(width, height)?;
     Ok([width, height])
 }
 
-fn resize_work_fits(source: [i32; 2], target: [i32; 2]) -> bool {
+pub(super) fn resize_work_fits(source: [i32; 2], target: [i32; 2]) -> bool {
     let [w, h] = source.map(i64::from);
     let [tw, th] = target.map(i64::from);
     let intermediate = h * tw;
