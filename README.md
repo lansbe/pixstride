@@ -44,6 +44,7 @@ Configuration names: `PIXSTRIDE_ABS_ALLOWED_CONTAINERS`, `PIXSTRIDE_ABS_DENIED_C
 
 The stable container includes the following features. Optional build features are enabled in the published image; source builds select them with Cargo features.
 
+- The container’s private libvips build loads JPEG, PNG, GIF, WebP, TIFF, HEIF, AVIF, JPEG XL and SVG through their format-specific loaders. Pixstride handles BMP, ICO and PPM through its bounded import paths.
 - Built-in input/output codecs and bounded transforms remain available without libvips.
 - Optional native engine: PNG/JPEG/WebP/GIF/TIFF/AVIF/HEIC/JPEG XL, BMP/ICO bridges, broader static SVG, 16-bit gray/RGB/alpha, ICC/metadata handling and bounded GIF/WebP animation.
 - OSS URL options include presets, expiration, key rotation, DPR/zoom/minimum dimensions, canvas extension, smart/fractional crop, repeated watermarks, quality per format and bounded size targeting.
@@ -74,13 +75,23 @@ Opaque eight-bit grayscale BMP output uses a lossless 256-entry gray palette whe
 
 Eligible opaque Indexed8 PNG rotations and flips retain the original 256-color palette and transform one-byte indices directly into lossless BMP8. This path requires an explicit BMP target, unchanged dimensions and no other processing or metadata retention. It validates the complete PNG stream and keeps the existing source, pixel, output and dimension limits. The native BMP8 reader accepts complete gray or RGB palettes for roundtrips; compressed and extended BMP headers keep their existing restrictions. Encoded bytes, output size and ETags can change without changing decoded samples.
 
+Native blur, sharpen and pixelation run on the cropped, resized content before canvas extension and padding. This keeps the added border out of the filter and can change edge pixels and ETags on filtered, extended images. [imgproxy 4.0.25 processing order](https://github.com/imgproxy/imgproxy/blob/v4.0.25/processing/processing.go#L19-L36)
+
 SmartCrop and native filters materialize eligible byte rasters once at their processing boundary to avoid repeated upstream rendering. Materialization uses the existing 64-MiB raster limit; higher-precision and larger images keep their typed processing route.
+
+For eligible eight-bit grayscale and RGB JPEGs with EXIF or requested orientation, the worker can decode at half, quarter or eighth resolution. It checks both target axes, reads all reduced scanlines, then applies the remaining resize, EXIF orientation and requested turns and flips. Embedded colour profiles and source crops use the existing colour and geometry paths. JPEG decoder sampling can change pixels and ETags.
+
+When downscaling a full-resolution source without a source crop, the native worker can resize before applying explicit rotation and flips. It applies EXIF autorotation first and plans dimensions and result gravity in the final orientation. Resampling in source order can change pixels and ETags. For eligible plain RGBA8 PNG-to-JPEG downscales, the worker premultiplies alpha in the decoded source allocation.
+
+For plain, non-interlaced 16-bit grayscale PNGs of at least 262,144 pixels requested at eight-bit precision, the native worker validates all PNG rows and checksums and converts directly into an eight-bit raster. It uses a 64 KiB table containing the linked libvips conversion for every grayscale value. HDR, transparency and embedded colour information use the full native loader.
 
 The native worker decodes plain RGB8 PNG rows directly into BMP output for eligible flips and half-turns. It also encodes plain eight-bit grayscale and grayscale-alpha PNGs with the lossless Rust encoder. The PNG encoding can change file sizes and ETags while preserving decoded pixels.
 
 Native SVG rendering plans the raster size in the final orientation. Eligible downscales can render fewer pixels before a turn or flip. The worker checks the rendered pixels for actual opacity before removing an unused alpha band.
 
 Native responses retain the worker's received encoded allocation through HTTP output, and RGB BMP encoding produces its owned output directly. This removes two payload copies while preserving raster alignment, frame validation and existing resource limits.
+
+For static output, the native GIF loader decodes the complete first frame. Crops and resizes that consume rows in order can stream that frame directly into the transform.
 
 Complete opaque 8-bit PNG palettes decode into owned RGB while retaining inherited palette encoding. Transparent, packed, interlaced and color-managed palettes use the native codec path; checksum and source-size validation still apply.
 

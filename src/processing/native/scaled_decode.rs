@@ -1,6 +1,6 @@
 //! Reduced raster decoding and direct vector rendering preserve reference samples.
 use crate::{
-    ops::{Rotation, TransformOptions},
+    ops::Rotation,
     request::{OutputFormat, Request},
     Error,
 };
@@ -17,63 +17,6 @@ pub(super) struct Loaded {
     pub request: Request,
 }
 
-fn selected_crop(source: [i32; 2], r: &Request) -> Result<[i32; 2], Error> {
-    let Some(crop) = r.options.crop else {
-        return Ok(source);
-    };
-    let values = r
-        .extra
-        .crop_size
-        .unwrap_or([crop.width as f64, crop.height as f64]);
-    let mut selected = source;
-    for axis in 0..2 {
-        let value = values[axis];
-        if !value.is_finite() || value < 0.0 {
-            return Err("invalid native source crop");
-        }
-        selected[axis] = if value == 0.0 {
-            source[axis]
-        } else if value < 1.0 {
-            (f64::from(source[axis]) * value).round().max(1.0) as i32
-        } else {
-            value.min(f64::from(source[axis])).trunc().max(1.0) as i32
-        };
-    }
-    Ok(selected)
-}
-
-// Native worker requests never carry a raster watermark (it is serde-skipped).
-// The caller retains its original request for preparation, effects and encoding.
-fn geometry_request(r: &Request) -> Request {
-    let o = &r.options;
-    Request {
-        source: r.source.clone(),
-        extra: r.extra.clone(),
-        options: TransformOptions {
-            width: o.width,
-            height: o.height,
-            mode: o.mode,
-            gravity: o.gravity,
-            enlarge: o.enlarge,
-            rotation: o.rotation,
-            flip_horizontal: o.flip_horizontal,
-            flip_vertical: o.flip_vertical,
-            padding: o.padding,
-            background: o.background,
-            watermark: None,
-            method: o.method,
-            crop: o.crop,
-        },
-        format: r.format,
-        quality: r.quality,
-        auto_rotate: r.auto_rotate,
-        strip_metadata: r.strip_metadata,
-        strip_color_profile: r.strip_color_profile,
-        effects: r.effects,
-        watermark: r.watermark,
-    }
-}
-
 pub(super) fn try_load(
     data: &Arc<Vec<u8>>,
     head: &VipsImage,
@@ -83,10 +26,21 @@ pub(super) fn try_load(
     let vector = format == OutputFormat::Svg;
     let orientation_requested =
         r.options.rotation != Rotation::R0 || r.options.flip_horizontal || r.options.flip_vertical;
-    let oriented_vector = vector && r.options.crop.is_none();
-    if !matches!(format, OutputFormat::Webp | OutputFormat::Svg)
-        || (r.auto_rotate && head.get_int("orientation").unwrap_or(1) != 1)
-        || (orientation_requested && !oriented_vector)
+    let oriented_webp = format == OutputFormat::Webp && orientation_requested;
+    let jpeg_crop = format == OutputFormat::Jpeg && r.options.crop.is_some();
+    if !(jpeg_crop || matches!(format, OutputFormat::Webp | OutputFormat::Svg))
+        || (r.auto_rotate
+            && if jpeg_crop {
+                super::jpeg_decode::source_orientation(head) != Some(1)
+            } else {
+                head.get_int("orientation").unwrap_or(1) != 1
+            })
+        || (orientation_requested && r.options.crop.is_some())
+        || (oriented_webp
+            && (r.extra.preserve_hdr
+                || ["icc-profile-data", "exif-data", "loop"]
+                    .iter()
+                    .any(|field| head.get_typeof(field).unwrap_or(0) != 0)))
         || r.options.watermark.is_some()
         || r.effects.trim.is_some()
         || r.extra.encoding.linear
@@ -95,15 +49,15 @@ pub(super) fn try_load(
     {
         return Ok(None);
     }
-    // Plan the requested geometry in its final orientation. The SVG loader
-    // uses one uniform scale and geometry still applies the turn and flips.
+    // The public plan and result gravity use final axes. The loaders take
+    // one uniform scale in the stored orientation.
     let oriented = |width, height| match r.options.rotation {
         Rotation::R90 | Rotation::R270 => [height, width],
         _ => [width, height],
     };
     let source = oriented(head.get_width(), head.get_height());
     super::engine::checked(source[0], source[1])?;
-    let selected = selected_crop(source, r)?;
+    let selected = super::geometry::selected_crop(source, r)?;
     let mut plan = super::scale::Plan::new(selected[0], selected[1], r, vector)?;
     // Rounded original dimensions matter: an arbitrary floating decoder scale
     // can otherwise miss the intended edge by one pixel.
@@ -116,7 +70,90 @@ pub(super) fn try_load(
     if preshrink == 1.0 || (!vector && preshrink < 1.0) {
         return Ok(None);
     }
-    let scale = 1.0 / preshrink;
+    if oriented_webp {
+        // Keep the original admission limits for final-axis and stored-row
+        // convolution, including very asymmetric force resizes.
+        let target = super::geometry::scaled_dimensions(source, plan.scale)?;
+        let stored = [head.get_width(), head.get_height()];
+        if !super::geometry::resize_work_fits(source, target)
+            || !super::geometry::resize_work_fits(stored, oriented(target[0], target[1]))
+        {
+            return Ok(None);
+        }
+    }
+    let image = if jpeg_crop {
+        let shrink = super::jpeg_decode::jpeg_shrink(1.0 / preshrink);
+        if shrink == 1
+            || !super::jpeg_decode::plain_pixels(head)
+            || head.get_typeof("icc-profile-data").unwrap_or(0) != 0
+        {
+            return Ok(None);
+        }
+        let target = super::geometry::scaled_dimensions(selected, plan.scale)?;
+        if !super::geometry::resize_work_fits(selected, target) {
+            return Ok(None);
+        }
+        let image = super::jpeg_decode::load(data, shrink, Access::Sequential)?;
+        // Finish every JPEG scanline before a crop can discard the tail.
+        if !super::shared::fits_memory(&image) {
+            return Ok(None);
+        }
+        super::shared::materialize(image)?
+    } else {
+        load_webp_or_svg(data, source, 1.0 / preshrink, vector)?
+    };
+    let decoded = oriented(image.get_width(), image.get_height());
+    super::engine::checked(decoded[0], decoded[1])?;
+    let axis_preshrink =
+        std::array::from_fn::<_, 2, _>(|axis| f64::from(source[axis]) / f64::from(decoded[axis]));
+    for axis in 0..2 {
+        plan.scale[axis] *= axis_preshrink[axis];
+        if (f64::from(decoded[axis]) * plan.scale[axis]).round() == f64::from(decoded[axis]) {
+            plan.scale[axis] = 1.0;
+        }
+    }
+    let image = if oriented_webp {
+        // Resolve the residual anisotropic resize on stored rows before the
+        // explicit turn/flips. Final cropping still uses the original plan.
+        let [sx, sy] = match r.options.rotation {
+            Rotation::R90 | Rotation::R270 => [plan.scale[1], plan.scale[0]],
+            _ => plan.scale,
+        };
+        let image = super::geometry::resize_scale(&image, sx, sy, false)?;
+        plan.scale = [1.0; 2];
+        image
+    } else {
+        image
+    };
+    let mut request = super::copy_worker_options(r, r.source.clone());
+    if let Some(crop) = &mut request.options.crop {
+        let adjusted = std::array::from_fn::<_, 2, _>(|axis| {
+            (f64::from(selected[axis]) / axis_preshrink[axis])
+                .round()
+                .max(1.0)
+        });
+        crop.width = adjusted[0] as usize;
+        crop.height = adjusted[1] as usize;
+        request.extra.crop_size = Some(adjusted);
+        for (offset, preshrink) in request.extra.crop_offsets.iter_mut().zip(axis_preshrink) {
+            if offset.abs() >= 1.0 {
+                *offset = (*offset / preshrink).round_ties_even();
+            }
+        }
+    }
+    Ok(Some(Loaded {
+        image,
+        plan,
+        request,
+    }))
+}
+
+fn load_webp_or_svg(
+    data: &Arc<Vec<u8>>,
+    source: [i32; 2],
+    scale: f64,
+    vector: bool,
+) -> Result<VipsImage, Error> {
     let mut expected = [0; 2];
     for axis in 0..2 {
         // Check the entire uniform vector render, including a potentially huge
@@ -139,38 +176,7 @@ pub(super) fn try_load(
     } else {
         options.set("scale", scale)
     };
-    let image = super::shared::load(data, options)?;
-    let decoded = oriented(image.get_width(), image.get_height());
-    super::engine::checked(decoded[0], decoded[1])?;
-    let axis_preshrink =
-        std::array::from_fn::<_, 2, _>(|axis| f64::from(source[axis]) / f64::from(decoded[axis]));
-    for axis in 0..2 {
-        plan.scale[axis] *= axis_preshrink[axis];
-        if (f64::from(decoded[axis]) * plan.scale[axis]).round() == f64::from(decoded[axis]) {
-            plan.scale[axis] = 1.0;
-        }
-    }
-    let mut request = geometry_request(r);
-    if let Some(crop) = &mut request.options.crop {
-        let adjusted = std::array::from_fn::<_, 2, _>(|axis| {
-            (f64::from(selected[axis]) / axis_preshrink[axis])
-                .round()
-                .max(1.0)
-        });
-        crop.width = adjusted[0] as usize;
-        crop.height = adjusted[1] as usize;
-        request.extra.crop_size = Some(adjusted);
-        for (offset, preshrink) in request.extra.crop_offsets.iter_mut().zip(axis_preshrink) {
-            if offset.abs() >= 1.0 {
-                *offset = (*offset / preshrink).round_ties_even();
-            }
-        }
-    }
-    Ok(Some(Loaded {
-        image,
-        plan,
-        request,
-    }))
+    super::shared::load(data, options)
 }
 
 #[cfg(test)]

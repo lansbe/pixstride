@@ -172,10 +172,10 @@ fn svg_renders_at_102_by_77_then_resamples_only_the_final_row_axis() {
     assert_eq!(loaded.plan.scale[0], 1.0);
     assert!((loaded.plan.scale[1] - 76.0 / 77.0).abs() < 1e-14);
     assert_eq!(loaded.plan.target, [102, 76]);
-    let (actual, dpr) =
+    let (actual, plan) =
         super::super::geometry::apply(loaded.image, &loaded.request, true, Some(loaded.plan))
             .unwrap();
-    assert_eq!(dpr, 2.0);
+    assert_eq!(plan.dpr, 2.0);
     let expected = VipsImage::new_from_buffer_with_opts(
         SVG,
         "",
@@ -231,8 +231,8 @@ fn unsupported_sources_and_geometry_keep_the_original_route() {
     for options in [
         "rs:force:512:256", // raster enlargement is disabled
         "rs:force:256:128", // identity
-        "rs:fit:64:64/rot:90",
-        "rs:fit:64:64/fl:1",
+        "c:120:60:ce/rs:fit:64:64/rot:90",
+        "c:120:60:ce/rs:fit:64:64/fl:1",
         "rs:fit:64:64/trim:10",
     ] {
         let r = request(options, "webp");
@@ -346,4 +346,41 @@ fn absolute_fractional_crop_dimensions_truncate_before_decoder_planning() {
         [168, 84]
     );
     assert_eq!(loaded.request.extra.crop_size, Some([84.0, 42.0]));
+}
+
+#[path = "scaled_webp_orientation_tests.rs"]
+mod webp_orientation;
+
+#[test]
+fn cropped_jpeg_preserves_full_resolution_convolution_admission() {
+    super::super::engine::initialize().unwrap();
+    let head = VipsImage::black(4000, 10_000)
+        .unwrap()
+        .copy_with_opts(VOption::new().set("interpretation", Interpretation::BW as i32))
+        .unwrap();
+    let r = request("c:4000:9999/rs:force:1800:3000", "jpg");
+    // 1800 output columns × 9999 original rows exceeds the 16 MP work limit.
+    // A half-scale JPEG would fit; the original admission must win.
+    let unused_source = Arc::new(Vec::new());
+    assert!(try_load(&unused_source, &head, &r, OutputFormat::Jpeg)
+        .unwrap()
+        .is_none());
+}
+
+#[test]
+fn cropped_jpeg_defers_autorotation_when_only_the_exif_orientation_field_exists() {
+    super::super::engine::initialize().unwrap();
+    let mut head = VipsImage::black(156, 117)
+        .unwrap()
+        .copy_with_opts(VOption::new().set("interpretation", Interpretation::BW as i32))
+        .unwrap();
+    head.set_string("exif-ifd0-Orientation", "6 (Right-top)")
+        .unwrap();
+    assert!(head.get_int("orientation").is_err());
+    let r = request("c:0.625:0.5:noea/rs:force:34:21:1", "jpg");
+    assert!(
+        try_load(&Arc::new(Vec::new()), &head, &r, OutputFormat::Jpeg)
+            .unwrap()
+            .is_none()
+    );
 }

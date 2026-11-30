@@ -55,6 +55,8 @@ flags="-D_FORTIFY_SOURCE=3 -fstack-protector-strong -ffile-prefix-map=$work=/usr
 meson setup vips-build vips --prefix="$prefix" --libdir=lib --buildtype=release \
     "-Dc_args=$flags" "-Dcpp_args=$flags" \
     -Dimagequant=disabled -Dquantizr=enabled -Dmodules=enabled \
+    -Dmagick=disabled -Dpdfium=disabled -Dpoppler=disabled \
+    -Dcfitsio=disabled -Dmatio=disabled -Dnifti=disabled -Dopenexr=disabled \
     -Dheif=enabled -Djpeg-xl=enabled -Dpng=enabled -Djpeg=enabled -Dwebp=enabled -Dtiff=enabled -Drsvg=enabled \
     -Dintrospection=disabled -Dexamples=false -Dcplusplus=false -Ddocs=false
 meson compile -C vips-build -j "$jobs"

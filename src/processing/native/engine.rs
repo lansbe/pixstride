@@ -235,12 +235,13 @@ pub(super) fn process(mut data: Vec<u8>, r: &Request, mark: &[u8]) -> Result<Nat
         },
     );
     let data = encoded.as_slice();
+    let source_format = sniff(data).unwrap_or(OutputFormat::Png);
     let head = load_with_owner(
         data,
         1,
         r.extra.enforce_thumbnail,
         Some(&encoded),
-        Access::Random,
+        super::jpeg_decode::first_page_access(source_format, r),
     )?;
     let frame_height = head.get_page_height().max(1);
     let origin = [head.get_width() as usize, frame_height as usize];
@@ -256,7 +257,6 @@ pub(super) fn process(mut data: Vec<u8>, r: &Request, mark: &[u8]) -> Result<Nat
     {
         return Err("native source pixel budget exceeded");
     }
-    let source_format = sniff(data).unwrap_or(OutputFormat::Png);
     let preferred = if r.extra.preferred.is_empty() {
         &[OutputFormat::Jpeg, OutputFormat::Png, OutputFormat::Gif][..]
     } else {
@@ -360,7 +360,9 @@ pub(super) fn process(mut data: Vec<u8>, r: &Request, mark: &[u8]) -> Result<Nat
             && head.get_typeof("icc-profile-data").unwrap_or(0) == 0
             && (!r.auto_rotate || head.get_int("orientation").unwrap_or(1) == 1)
         {
-            if let Some((image, plan)) = super::png_decode::try_load(data, r)? {
+            if let Some(image) = super::png_gray16::try_load(&encoded, &head, r)? {
+                image
+            } else if let Some((image, plan)) = super::png_decode::try_load(data, r)? {
                 decoded_plan = plan;
                 image
             } else {
@@ -391,20 +393,21 @@ pub(super) fn process(mut data: Vec<u8>, r: &Request, mark: &[u8]) -> Result<Nat
             input.clone()
         };
         let frame = prepare(frame, r)?;
-        let (frame, dpr) = geometry::apply(
+        let (frame, plan) = geometry::apply(
             frame,
             decoded_request.as_ref().unwrap_or(r),
             source_format == OutputFormat::Svg,
             decoded_plan.take(),
         )?;
         let frame = super::filters::effects(frame, r)?;
-        let frame = geometry::decorate(frame, r, dpr)?;
+        let frame = geometry::extend(frame, r, &plan)?;
+        let frame = geometry::decorate(frame, r, plan.dpr)?;
         let frame = if format == OutputFormat::Jpeg {
             geometry::background(frame, r.options.background.unwrap_or([255; 4]))?
         } else {
             frame
         };
-        let mut frame = super::composite::watermark(frame, mark, r, dpr)?;
+        let mut frame = super::composite::watermark(frame, mark, r, plan.dpr)?;
         let limit = match format {
             OutputFormat::Ico => 256,
             OutputFormat::Webp => 16383,
