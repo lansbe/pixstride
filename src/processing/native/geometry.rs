@@ -133,7 +133,7 @@ pub(super) fn apply(
     r: &Request,
     vector: bool,
     decoded_plan: Option<super::scale::Plan>,
-) -> Result<(VipsImage, f64), Error> {
+) -> Result<(VipsImage, super::scale::Plan), Error> {
     let o = &r.options;
     let e = &r.extra;
     image = match o.rotation {
@@ -231,14 +231,33 @@ pub(super) fn apply(
             e.smart,
         )?;
     }
+    if !e.extend && !e.extend_aspect {
+        image = limit_dimension(image, e.max_result_dimension)?;
+    }
+    Ok((image, p))
+}
+
+/// Extend filtered content using the target and DPR from its resize plan.
+pub(super) fn extend(
+    mut image: VipsImage,
+    r: &Request,
+    plan: &super::scale::Plan,
+) -> Result<VipsImage, Error> {
+    let e = &r.extra;
+    if !e.extend && !e.extend_aspect {
+        return Ok(image);
+    }
+    let o = &r.options;
+    let dpr = plan.dpr;
+    let [target_w, target_h] = plan.target;
     for aspect in [false, true] {
         if !(if aspect { e.extend_aspect } else { e.extend }) {
             continue;
         }
         let mut w = image.get_width();
         let mut h = image.get_height();
-        let tw = if o.width == 0 { w } else { p.target[0].max(1) };
-        let th = if o.height == 0 { h } else { p.target[1].max(1) };
+        let tw = if o.width == 0 { w } else { target_w.max(1) };
+        let th = if o.height == 0 { h } else { target_h.max(1) };
         if !aspect {
             w = w.max(tw);
             h = h.max(th);
@@ -296,9 +315,13 @@ pub(super) fn apply(
             )
             .map_err(|_| "native extend failed")?;
     }
-    if image.get_width().max(image.get_height()) as usize > e.max_result_dimension {
-        let factor =
-            e.max_result_dimension as f64 / f64::from(image.get_width().max(image.get_height()));
+    limit_dimension(image, e.max_result_dimension)
+}
+
+fn limit_dimension(mut image: VipsImage, limit: usize) -> Result<VipsImage, Error> {
+    let edge = image.get_width().max(image.get_height());
+    if edge as usize > limit {
+        let factor = limit as f64 / f64::from(edge);
         image = resize(
             &image,
             size(f64::from(image.get_width()) * factor)?,
@@ -306,7 +329,7 @@ pub(super) fn apply(
             false,
         )?;
     }
-    Ok((image, dpr))
+    Ok(image)
 }
 
 pub(super) fn decorate(mut image: VipsImage, r: &Request, d: f64) -> Result<VipsImage, Error> {

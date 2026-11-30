@@ -18,6 +18,8 @@ mod encode;
 mod engine;
 #[cfg(feature = "native-codecs")]
 mod fast_svg;
+#[cfg(all(test, feature = "native-codecs"))]
+mod filter_canvas_tests;
 #[cfg(feature = "native-codecs")]
 mod filters;
 #[cfg(feature = "native-codecs")]

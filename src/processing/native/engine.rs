@@ -391,20 +391,21 @@ pub(super) fn process(mut data: Vec<u8>, r: &Request, mark: &[u8]) -> Result<Nat
             input.clone()
         };
         let frame = prepare(frame, r)?;
-        let (frame, dpr) = geometry::apply(
+        let (frame, plan) = geometry::apply(
             frame,
             decoded_request.as_ref().unwrap_or(r),
             source_format == OutputFormat::Svg,
             decoded_plan.take(),
         )?;
         let frame = super::filters::effects(frame, r)?;
-        let frame = geometry::decorate(frame, r, dpr)?;
+        let frame = geometry::extend(frame, r, &plan)?;
+        let frame = geometry::decorate(frame, r, plan.dpr)?;
         let frame = if format == OutputFormat::Jpeg {
             geometry::background(frame, r.options.background.unwrap_or([255; 4]))?
         } else {
             frame
         };
-        let mut frame = super::composite::watermark(frame, mark, r, dpr)?;
+        let mut frame = super::composite::watermark(frame, mark, r, plan.dpr)?;
         let limit = match format {
             OutputFormat::Ico => 256,
             OutputFormat::Webp => 16383,

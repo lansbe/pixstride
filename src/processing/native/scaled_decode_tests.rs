@@ -172,10 +172,10 @@ fn svg_renders_at_102_by_77_then_resamples_only_the_final_row_axis() {
     assert_eq!(loaded.plan.scale[0], 1.0);
     assert!((loaded.plan.scale[1] - 76.0 / 77.0).abs() < 1e-14);
     assert_eq!(loaded.plan.target, [102, 76]);
-    let (actual, dpr) =
+    let (actual, plan) =
         super::super::geometry::apply(loaded.image, &loaded.request, true, Some(loaded.plan))
             .unwrap();
-    assert_eq!(dpr, 2.0);
+    assert_eq!(plan.dpr, 2.0);
     let expected = VipsImage::new_from_buffer_with_opts(
         SVG,
         "",

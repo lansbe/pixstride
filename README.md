@@ -74,6 +74,8 @@ Opaque eight-bit grayscale BMP output uses a lossless 256-entry gray palette whe
 
 Eligible opaque Indexed8 PNG rotations and flips retain the original 256-color palette and transform one-byte indices directly into lossless BMP8. This path requires an explicit BMP target, unchanged dimensions and no other processing or metadata retention. It validates the complete PNG stream and keeps the existing source, pixel, output and dimension limits. The native BMP8 reader accepts complete gray or RGB palettes for roundtrips; compressed and extended BMP headers keep their existing restrictions. Encoded bytes, output size and ETags can change without changing decoded samples.
 
+Native blur, sharpen and pixelation run on the cropped, resized content before canvas extension and padding. This keeps the added border out of the filter and can change edge pixels and ETags on filtered, extended images. [imgproxy 4.0.25 processing order](https://github.com/imgproxy/imgproxy/blob/v4.0.25/processing/processing.go#L19-L36)
+
 SmartCrop and native filters materialize eligible byte rasters once at their processing boundary to avoid repeated upstream rendering. Materialization uses the existing 64-MiB raster limit; higher-precision and larger images keep their typed processing route.
 
 For eligible plain RGBA8 PNG-to-JPEG downscales, the native worker premultiplies alpha in the decoded source allocation and resizes before applying rotation and flips. The worker plans the requested dimensions in the final orientation. The change in resampling order can affect JPEG pixels and ETags.
