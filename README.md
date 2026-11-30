@@ -44,6 +44,7 @@ Configuration names: `PIXSTRIDE_ABS_ALLOWED_CONTAINERS`, `PIXSTRIDE_ABS_DENIED_C
 
 The stable container includes the following features. Optional build features are enabled in the published image; source builds select them with Cargo features.
 
+- The container’s private libvips build loads JPEG, PNG, GIF, WebP, TIFF, HEIF, AVIF, JPEG XL and SVG through their format-specific loaders. Pixstride handles BMP, ICO and PPM through its bounded import paths.
 - Built-in input/output codecs and bounded transforms remain available without libvips.
 - Optional native engine: PNG/JPEG/WebP/GIF/TIFF/AVIF/HEIC/JPEG XL, BMP/ICO bridges, broader static SVG, 16-bit gray/RGB/alpha, ICC/metadata handling and bounded GIF/WebP animation.
 - OSS URL options include presets, expiration, key rotation, DPR/zoom/minimum dimensions, canvas extension, smart/fractional crop, repeated watermarks, quality per format and bounded size targeting.

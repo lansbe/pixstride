@@ -87,6 +87,14 @@ def check(prefix):
         raise ValueError(f'loaded versions {versions}, expected {expected}')
     if function(vips, 'vips_init', c.c_int, c.c_char_p)(b'pixstride-codec-check'):
         raise ValueError('libvips initialization failed')
+    operation = function(vips, 'vips_type_find', c.c_size_t, c.c_char_p, c.c_char_p)
+    for loader in (b'jpegload_buffer', b'pngload_buffer', b'webpload_buffer', b'gifload_buffer',
+                   b'tiffload_buffer', b'heifload_buffer', b'jxlload_buffer', b'svgload_buffer'):
+        if not operation(b'VipsOperation', loader):
+            raise ValueError(f'Missing required native loader {loader.decode()}')
+    for loader in (b'magickload', b'pdfload', b'fitsload', b'matload', b'niftiload', b'openexrload'):
+        if operation(b'VipsOperation', loader):
+            raise ValueError(f'Unexpected native loader {loader.decode()}')
     function(vips, 'vips_concurrency_set', None, c.c_int)(1)
     function(vips, 'vips_cache_set_max', None, c.c_int)(0)
     descriptors = function(heif, 'heif_get_encoder_descriptors', c.c_int,
