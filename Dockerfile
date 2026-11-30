@@ -1,10 +1,15 @@
 FROM rust:1.100.0-slim-trixie@sha256:6f14b2b4b278ec0d50aa1d69541c304ce0f95e0f6268487aa9924af1c2e9aebe AS toolchain
 FROM ubuntu:26.04@sha256:d66b366dac61b575bee2aef07e9c26e8070096fbe84a3d4d3eb0da069b5d76db AS codecs-build
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    build-essential ca-certificates cmake curl git libde265-dev libsharpyuv-dev libx265-dev ninja-build nasm pkg-config \
+    build-essential ca-certificates cmake curl git libdav1d-dev libde265-dev libsharpyuv-dev libx265-dev ninja-build nasm pkg-config \
     && rm -rf /var/lib/apt/lists/*
 COPY scripts/build_native_codecs.sh /usr/local/bin/build-native-codecs
+COPY scripts/libheif-dav1d-threads.patch /usr/local/bin/
 RUN sh /usr/local/bin/build-native-codecs /opt/pixstride-codecs
+COPY .github/checks/abi/avif_decoder.c /tmp/avif_decoder.c
+RUN --network=none export PKG_CONFIG_PATH=/opt/pixstride-codecs/lib/pkgconfig LD_LIBRARY_PATH=/opt/pixstride-codecs/lib \
+    && cc -std=c11 -Wall -Wextra -Werror /tmp/avif_decoder.c $(pkg-config --cflags --libs libheif) -o /tmp/avif_decoder \
+    && /tmp/avif_decoder /tmp/decoder-probe.avif && rm /tmp/avif_decoder /tmp/decoder-probe.avif
 
 FROM ubuntu:26.04@sha256:d66b366dac61b575bee2aef07e9c26e8070096fbe84a3d4d3eb0da069b5d76db AS vips-build
 COPY --from=toolchain /usr/local/cargo /usr/local/cargo
@@ -12,12 +17,12 @@ COPY --from=toolchain /usr/local/rustup /usr/local/rustup
 ENV CARGO_HOME=/usr/local/cargo RUSTUP_HOME=/usr/local/rustup PATH=/usr/local/cargo/bin:$PATH
 RUN apt-get update && apt-get install -y --no-install-recommends \
     build-essential ca-certificates libcurl4-openssl-dev libssl-dev openssl pkg-config libvips-dev libjxl-dev \
-    libde265-0 libx265-215 libsharpyuv0 python3 fonts-dejavu-core \
+    libdav1d7 libde265-0 libx265-215 libsharpyuv0 python3 fonts-dejavu-core \
     && rm -rf /var/lib/apt/lists/* && rustup component add rustfmt clippy
 COPY --from=codecs-build /opt/pixstride-codecs/ /opt/pixstride-codecs/
 ENV LD_LIBRARY_PATH=/opt/pixstride-codecs/lib PKG_CONFIG_PATH=/opt/pixstride-codecs/lib/pkgconfig
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    meson ninja-build cbindgen git curl libde265-dev libx265-dev libsharpyuv-dev \
+    meson ninja-build cbindgen git curl libdav1d-dev libde265-dev libx265-dev libsharpyuv-dev \
     && rm -rf /var/lib/apt/lists/*
 COPY scripts/build_native_vips.sh /usr/local/bin/build-native-vips
 RUN sh /usr/local/bin/build-native-vips /opt/pixstride-codecs
@@ -26,7 +31,8 @@ ENV VIPS_PLUGIN_PATH=/opt/pixstride-codecs/lib/vips-modules-8.18
 FROM ubuntu:26.04@sha256:d66b366dac61b575bee2aef07e9c26e8070096fbe84a3d4d3eb0da069b5d76db AS codec-runtime
 # The base image includes Pebble, while Pixstride is the runtime entry point.
 RUN apt-get update && apt-get upgrade -y && apt-get install -y --no-install-recommends \
-    libcurl4t64 ca-certificates libvips42t64 libde265-0 libx265-215 libsharpyuv0 fonts-dejavu-core \
+    libcurl4t64 ca-certificates libvips42t64 libdav1d7 libde265-0 libx265-215 libsharpyuv0 fonts-dejavu-core \
+    && test -s /usr/share/doc/libdav1d7/copyright \
     && rm -f /usr/bin/pebble \
     && rm -rf /var/lib/apt/lists/*
 COPY --from=codecs-build /runtime/lib/ /opt/pixstride-codecs/lib/

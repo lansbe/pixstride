@@ -1,9 +1,10 @@
 #!/bin/sh
-# Rebuild unmodified, checksum-pinned upstream codecs; no SDK is shipped at runtime.
+# Rebuild checksum-pinned codecs and retain the downstream thread-default patch.
 set -eu
 prefix=${1:-/opt/pixstride-codecs}
 jobs=${PIXSTRIDE_CODEC_BUILD_JOBS:-2}
 case "$jobs" in 1|2) ;; *) echo 'codec build jobs must be 1 or 2' >&2; exit 1 ;; esac
+patch_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT HUP INT TERM
 cd "$work"
@@ -19,10 +20,12 @@ git -C aom-git fsck --strict --no-reflogs
 git -C aom-git archive --format=tar "$aom_commit" | gzip -n > aom.tar.gz
 curl --fail --location --retry 3 --proto '=https' --tlsv1.2 "$heif_url" -o libheif.tar.gz
 printf '%s  %s\n' f7483e818503ea6224c8863e4a56ac02c7089021a98472c811c12aa19faf2475 libheif.tar.gz | sha256sum --check
-sha256sum aom.tar.gz libheif.tar.gz > SHA256SUMS
+cp "$patch_dir/libheif-dav1d-threads.patch" .
+sha256sum aom.tar.gz libheif.tar.gz libheif-dav1d-threads.patch > SHA256SUMS
 mkdir aom
 tar -xzf aom.tar.gz -C aom
 tar -xzf libheif.tar.gz
+(cd libheif-1.23.7 && git apply ../libheif-dav1d-threads.patch)
 cmake -S aom -B aom-build -G Ninja -DCMAKE_BUILD_TYPE=Release \
     -DCMAKE_INSTALL_PREFIX="$prefix" -DCMAKE_INSTALL_LIBDIR=lib \
     -DBUILD_SHARED_LIBS=ON -DCONFIG_PIC=1 \
@@ -34,9 +37,9 @@ cmake -S libheif-1.23.7 -B heif-build -G Ninja -DCMAKE_BUILD_TYPE=Release \
     -DCMAKE_INSTALL_PREFIX="$prefix" -DCMAKE_INSTALL_LIBDIR=lib \
     -DCMAKE_PREFIX_PATH="$prefix" '-DCMAKE_INSTALL_RPATH=$ORIGIN' \
     -DBUILD_SHARED_LIBS=ON -DENABLE_PLUGIN_LOADING=OFF \
-    -DWITH_AOM_ENCODER=ON -DWITH_AOM_DECODER=ON -DWITH_X265=ON -DWITH_LIBDE265=ON \
+    -DWITH_DAV1D=ON -DWITH_AOM_ENCODER=ON -DWITH_AOM_DECODER=ON -DWITH_X265=ON -DWITH_LIBDE265=ON \
     -DWITH_LIBSHARPYUV=ON -DWITH_LIBSHARPYUV_INTERNAL=OFF \
-    -DWITH_X264=OFF -DWITH_OpenH264_DECODER=OFF -DWITH_DAV1D=OFF -DWITH_KVAZAAR=OFF \
+    -DWITH_X264=OFF -DWITH_OpenH264_DECODER=OFF -DWITH_KVAZAAR=OFF \
     -DWITH_EXAMPLES=OFF -DWITH_GDK_PIXBUF=OFF -DBUILD_TESTING=OFF -DBUILD_DOCUMENTATION=OFF
 cmake --build heif-build --parallel "$jobs"
 cmake --install heif-build
@@ -50,6 +53,6 @@ cp libheif-1.23.7/COPYING "$doc/libheif-COPYING"
 cp /usr/share/common-licenses/GPL-3 "$doc/GPL-3"
 # Include the exact source archives and their hashes with the dynamically linked
 # libraries, so their corresponding source remains available with every image.
-cp aom.tar.gz libheif.tar.gz SHA256SUMS "$doc/"
+cp aom.tar.gz libheif.tar.gz libheif-dav1d-threads.patch SHA256SUMS "$doc/"
 printf 'AOM commit: %s\nAOM source: %s\nlibheif source: %s\n' \
     "$aom_commit" "$aom_url" "$heif_url" > "$doc/SOURCES"
