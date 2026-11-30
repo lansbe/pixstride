@@ -27,6 +27,8 @@ The suite combines source representations, geometry, encoder settings and transf
 
 The matrix crosses 16 input representations, six source scales, 26 operation families and four variants, giving 9,984 requests. The other 16 test specific limits. Of the 10,000 cases, 2,395 have inputs of at least four megapixels and 939 have inputs of at least ten megapixels. Outputs include 20 QHD and 21 4K requests. The corpus covers EXIF orientation, 16-bit grayscale, a two-frame GIF, alpha, photographic content, high-entropy textures and SVG curves. JPEG, WebP and AVIF quality sweeps include 1 and 100. Output dimensions and codecs are fixed before either image service runs.
 
+The quality-100 WebP cases exercise a difference between the engines. Pixstride 0.8.0 enables lossless WebP at this setting. imgproxy 4.0.25 passes quality 100 to libvips in its default lossy mode. The same URL can therefore produce different pixels, file sizes and encoding times. These cases keep their original pixel budgets and count toward the same 10,000-case total. [Pixstride WebP options](https://github.com/lansbe/pixstride/blob/v0.8.0/src/processing/native/encode.rs#L113-L126) · [imgproxy WebP options](https://github.com/imgproxy/imgproxy/blob/v4.0.25/vips/vips.c#L1300-L1308)
+
 ## Collection
 
 Run `python3 scripts/benchmark_v3_catalog.py --expand` to list all 10,000 ranked requests and their expected outputs. The workflow also uploads that list as `v3-catalog`. The pilot checks all 10,000 reference requests on one warm imgproxy server and retains any contract failures in `v3-reference-contracts`. Only the separate native workers collect performance evidence.
