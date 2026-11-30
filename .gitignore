@@ -33,6 +33,10 @@
 !/benchmarks/results/v2/
 !/benchmarks/results/v2/*.json
 !/benchmarks/results/v2/*.json.gz
+!/benchmarks/results/v3/
+!/benchmarks/results/v3/*/
+!/benchmarks/results/v3/*/*.json
+!/benchmarks/results/v3/*/*.json.gz
 !/scripts/
 !/scripts/*.py
 !/scripts/build_native_codecs.sh
