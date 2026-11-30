@@ -14,6 +14,7 @@ Notable changes are recorded here for users, following [Keep a Changelog](https:
 - Build the container’s libvips without PDF, ImageMagick and scientific image importers. Pixstride uses its format-specific loaders for supported image requests.
 - Send native worker transform settings directly as JSON and group input frames into vectored pipe writes. The HTTP server releases its input buffer after upload so it can reclaim that memory while the worker processes the image.
 - Downscale eligible RGBA8 PNGs before quarter-turns and flips for JPEG output. The native worker reuses the decoded source allocation for alpha multiplication. Resampling in source orientation can change JPEG pixels and encoded bytes.
+- Decode eligible oriented JPEG downscales at a reduced JPEG resolution before applying EXIF and requested transforms. The decoder validates all rows before result cropping. JPEG decoder resampling can change pixels and ETags.
 - Downscale eligible native images in source orientation before applying explicit rotation and flips. This changes resampling near edges and can change encoded bytes and ETags.
 - Apply native blur, sharpen and pixelation before extending the output canvas, matching imgproxy. This reduces the area processed by filters and can change pixels at the content boundary.
 
