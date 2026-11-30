@@ -178,6 +178,8 @@ class V3EvidenceTests(unittest.TestCase):
         self.assertEqual(card['metrics']['disk_write_bytes']['unavailable'], 1)
         self.assertEqual(card['metrics']['cpu_per_request']['quarter_wins'], len(self.pilot) - 1)
         self.assertEqual(card['all_strict_wins'], len(self.pilot) - 2)
+        self.assertEqual(card['joint_win_ceiling'], len(self.pilot) - 1)
+        self.assertEqual(card['reference_zero_cases']['swap_peak_bytes'], 1)
         self.assertIn('Peak swap', report.markdown(result))
         with self.assertRaisesRegex(ValueError, 'Mixed V3 protocol'):
             self.run_pilot([data[0], self.shards[1]])

@@ -214,6 +214,7 @@ class CaseScore:
     # Only eight raw integer metrics per eligible pair, independent of HTTP sample count.
     metric_pairs: dict = field(default_factory=dict)
     resource_flags: dict = field(default_factory=dict)
+    reference_zero: set = field(default_factory=set)
     stronger: bool = True
     worst_ratio: float = 0
     bottleneck: tuple = ()
@@ -418,8 +419,12 @@ def aggregate(reports, mode='measure', pins=None, actions=None, fixtures_manifes
                 ref = case['engines']['imgproxy']
                 measured = mode != 'preflight'
                 ref_metrics = raw_metrics(ref) if measured and ref['status'] == 'success' else None
+                score = scores[case['id']]
+                if ref_metrics is not None and 'swap_bytes' in settings:
+                    score.reference_zero.update(name for name, value in zip(resources.EXTRA, resources.extra_values(ref))
+                                                if value == 0)
                 for engine in MODES:
-                    score_observation(scores[case['id']], (arch, engine, rep), case, case['engines'][engine],
+                    score_observation(score, (arch, engine, rep), case, case['engines'][engine],
                                       ref, settings, encoded_bytes[arch][engine], ref_metrics)
             if mode == 'pilot':
                 pilot_seconds[arch] = {c['id']: c['elapsed_seconds'] for c in report['cases']}
@@ -517,7 +522,11 @@ def markdown(r):
             lines.append(f'| {title} | {strict} | {quarter} | {row["ties"]:,} | {row["regressions"]:,} | '
                          f'{row["unavailable"]:,} | {row["invalid"]:,} |')
         if expanded:
-            lines.append(f'\nAll seven strictly lower: {card["all_strict_wins"]:,}/{total:,}.')
+            lines.append(f'\nAll seven strictly lower: {card["all_strict_wins"]:,}/{total:,}. '
+                         f'The reference used zero swap, disk reads or disk writes in at least one trial '
+                         f'for {card["cases_with_reference_zero"]:,} distinct cases. Even if Pixstride '
+                         f'used zero of each resource, at most {card["joint_win_ceiling"]:,}/{total:,} '
+                         'could strictly improve all seven on these reference observations.')
         lines.append(f'\nAll {"seven" if expanded else "four historical"} metrics at least 25% lower: '
                      f'{r["quarter_lower_all_metrics_cases"]:,}/{total:,}.')
     lines.extend(['', '## Passing cases', '', '| Architecture | Pixstride mode | Cases |',

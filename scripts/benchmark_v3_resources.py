@@ -117,7 +117,7 @@ def record_flags(flags, names, actual, reference):
 
 
 def scorecard(scores, invalid_mask, version, mode):
-    rows = {key: Counter(strict_wins=0, quarter_wins=0, ties=0, regressions=0,
+    rows = {key: dict(strict_wins=0, quarter_wins=0, ties=0, regressions=0,
                          unavailable=0, invalid=0) for key in (*METRICS, SIZE)}
     joint_strict = 0
     for score in scores.values():
@@ -153,4 +153,10 @@ def scorecard(scores, invalid_mask, version, mode):
             required = row['quarter_wins'] if name in RESOURCE_METRICS else row['strict_wins']
             row.update(required_wins=required, required_percent=100 * required / total,
                        qualified=required * 100 > total * 90 if mode == 'measure' else None)
-    return dict(metrics=rows, all_strict_wins=joint_strict if version == '3.1' else None)
+    result = dict(metrics=rows, all_strict_wins=joint_strict if version == '3.1' else None)
+    if version == '3.1':
+        reference_floors = Counter(name for score in scores.values() for name in score.reference_zero)
+        cases_at_floor = sum(bool(score.reference_zero) for score in scores.values())
+        result.update(reference_zero_cases={name: reference_floors[name] for name in EXTRA},
+                      cases_with_reference_zero=cases_at_floor, joint_win_ceiling=total - cases_at_floor)
+    return result
