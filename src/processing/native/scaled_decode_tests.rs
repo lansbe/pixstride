@@ -172,10 +172,10 @@ fn svg_renders_at_102_by_77_then_resamples_only_the_final_row_axis() {
     assert_eq!(loaded.plan.scale[0], 1.0);
     assert!((loaded.plan.scale[1] - 76.0 / 77.0).abs() < 1e-14);
     assert_eq!(loaded.plan.target, [102, 76]);
-    let (actual, dpr) =
+    let (actual, plan) =
         super::super::geometry::apply(loaded.image, &loaded.request, true, Some(loaded.plan))
             .unwrap();
-    assert_eq!(dpr, 2.0);
+    assert_eq!(plan.dpr, 2.0);
     let expected = VipsImage::new_from_buffer_with_opts(
         SVG,
         "",
@@ -231,8 +231,8 @@ fn unsupported_sources_and_geometry_keep_the_original_route() {
     for options in [
         "rs:force:512:256", // raster enlargement is disabled
         "rs:force:256:128", // identity
-        "rs:fit:64:64/rot:90",
-        "rs:fit:64:64/fl:1",
+        "c:120:60:ce/rs:fit:64:64/rot:90",
+        "c:120:60:ce/rs:fit:64:64/fl:1",
         "rs:fit:64:64/trim:10",
     ] {
         let r = request(options, "webp");
@@ -347,3 +347,6 @@ fn absolute_fractional_crop_dimensions_truncate_before_decoder_planning() {
     );
     assert_eq!(loaded.request.extra.crop_size, Some([84.0, 42.0]));
 }
+
+#[path = "scaled_webp_orientation_tests.rs"]
+mod webp_orientation;

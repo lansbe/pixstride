@@ -8,6 +8,20 @@ Notable changes are recorded here for users, following [Keep a Changelog](https:
 
 - Add benchmark V3 for 10,000 frozen image workloads, including small images and admission-limit cases. A joint win requires correct output, at least 25% less peak memory, and lower CPU/request, p50 and p95 on both architectures in both modes across three repetitions. [Benchmark protocol](BENCHMARKS_V3.md).
 
+### Changed
+
+- Match imgproxy source crop dimensions on native paths. Relative half-pixel lengths round up and absolute decimal lengths truncate. Affected crops can change pixels and ETags.
+- Decode AVIF inputs with dav1d in the Linux native worker. AOM continues to encode AVIF output.
+- Stream the decoded first GIF frame through eligible native crops and resizes to avoid a full-frame copy.
+- Downscale eligible static WebPs in the decoder before explicit rotations and flips. The change can affect resampled pixels, encoded bytes and ETags.
+- Build the container’s libvips without PDF, ImageMagick and scientific image importers. Pixstride uses its format-specific loaders for supported image requests.
+- Decode eligible 16-bit grayscale PNGs one row at a time directly into the requested eight-bit grayscale raster. The worker uses the linked libvips grayscale conversion and verifies the complete PNG stream.
+- Send native worker transform settings directly as JSON and group input frames into vectored pipe writes. The HTTP server releases its input buffer after upload so it can reclaim that memory while the worker processes the image.
+- Downscale eligible RGBA8 PNGs before quarter-turns and flips for JPEG output. The native worker reuses the decoded source allocation for alpha multiplication. Resampling in source orientation can change JPEG pixels and encoded bytes.
+- Decode eligible oriented JPEG downscales at a reduced JPEG resolution before applying EXIF and requested transforms. The decoder validates all rows before result cropping. JPEG decoder resampling can change pixels and ETags.
+- Downscale eligible native images in source orientation before applying explicit rotation and flips. This changes resampling near edges and can change encoded bytes and ETags.
+- Apply native blur, sharpen and pixelation before extending the output canvas, matching imgproxy. This reduces the area processed by filters and can change pixels at the content boundary.
+
 ## [0.8.0] - 2026-11-29
 
 ### Changed

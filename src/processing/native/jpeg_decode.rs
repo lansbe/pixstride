@@ -7,12 +7,26 @@ use libvips::{
     VipsImage,
 };
 
+pub(super) fn first_page_access(format: crate::request::OutputFormat, r: &Request) -> Access {
+    // libnsgif scans the container in the header and decodes the complete
+    // selected frame before emitting its first row, even for a vertical crop.
+    if format == crate::request::OutputFormat::Gif
+        && sequential(r)
+        && !r.extra.encoding.png_interlaced
+    {
+        Access::Sequential
+    } else {
+        Access::Random
+    }
+}
+
 pub(super) fn source_access(
     format: Option<crate::request::OutputFormat>,
     head: &VipsImage,
     r: &Request,
 ) -> Access {
     if format == Some(crate::request::OutputFormat::Tiff)
+        && r.options.crop.is_none()
         && sequential(r)
         && Plan::new(head.get_width(), head.get_height(), r, false)
             .is_ok_and(|p| reads_all_rows(&p, head.get_height()))
@@ -24,24 +38,22 @@ pub(super) fn source_access(
     }
 }
 
-fn plan(width: i32, height: i32, r: &Request) -> Result<Option<(i32, Plan)>, Error> {
+fn plan(width: i32, height: i32, r: &Request) -> Result<Option<Plan>, Error> {
     if r.options.crop.is_some()
-        || r.options.rotation != Rotation::R0
-        || r.options.flip_horizontal
-        || r.options.flip_vertical
         || r.effects.trim.is_some()
         || r.extra.encoding.linear
         || r.extra.enforce_thumbnail
     {
         return Ok(None);
     }
-    let p = Plan::new(width, height, r, false)?;
-    let largest = p.scale[0].max(p.scale[1]);
-    let shrink = [8, 4, 2]
+    Plan::new(width, height, r, false).map(Some)
+}
+
+fn jpeg_shrink(largest_scale: f64) -> i32 {
+    [8, 4, 2]
         .into_iter()
-        .find(|n| largest <= 1.0 / f64::from(*n))
-        .unwrap_or(1);
-    Ok(Some((shrink, p)))
+        .find(|n| largest_scale <= 1.0 / f64::from(*n))
+        .unwrap_or(1)
 }
 
 fn adjust(mut p: Plan, original: [i32; 2], decoded: [i32; 2]) -> Plan {
@@ -55,7 +67,7 @@ fn sequential(r: &Request) -> bool {
     r.extra.max_bytes == 0
         && !r.extra.encoding.png_quantize
         && !r.extra.smart
-        && r.options.crop.is_none()
+        && !r.extra.crop_smart
         && r.options.rotation == Rotation::R0
         && !r.options.flip_vertical
         && r.options.padding == Default::default()
@@ -103,6 +115,74 @@ pub(super) fn crop_input(
     super::shared::materialize(image).map(Some)
 }
 
+fn load(data: &std::sync::Arc<Vec<u8>>, shrink: i32, access: Access) -> Result<VipsImage, Error> {
+    let image = super::shared::load(
+        data,
+        VOption::new()
+            .set("shrink", shrink)
+            .set("access", access as i32)
+            .set("fail_on", FailOn::Error as i32),
+    )
+    .map_err(|_| "native JPEG reduced decode failed")?;
+    super::engine::checked(image.get_width(), image.get_height())?;
+    Ok(image)
+}
+
+fn axes<T>([x, y]: [T; 2], swap: bool) -> [T; 2] {
+    if swap {
+        [y, x]
+    } else {
+        [x, y]
+    }
+}
+
+fn oriented_load(
+    data: &std::sync::Arc<Vec<u8>>,
+    head: &VipsImage,
+    p: Plan,
+    source: [i32; 2],
+    swap: bool,
+) -> Result<Option<(VipsImage, Plan)>, Error> {
+    // Prepare normally applies the embedded profile before resampling.
+    if head.get_typeof("icc-profile-data").unwrap_or(0) != 0 {
+        return Ok(None);
+    }
+    // Match the decoder factor to both rounded output edges. In particular,
+    // a fractional fit on the short edge must not select too few samples.
+    let largest = (0..2)
+        .map(|i| (f64::from(source[i]) * p.scale[i]).round().max(1.0) / f64::from(source[i]))
+        .fold(0.0, f64::max);
+    let shrink = jpeg_shrink(largest);
+    if shrink == 1 {
+        return Ok(None);
+    }
+    let target = super::geometry::scaled_dimensions(source, p.scale)?;
+    if !super::geometry::resize_work_fits(source, target) {
+        return Ok(None);
+    }
+    let image = load(data, shrink, Access::Sequential)?;
+    if !super::shared::fits_memory(&image) {
+        return Ok(None);
+    }
+    // Consume every scanline before an oriented result crop can discard it.
+    let image = super::shared::materialize(image)?;
+    let decoded = axes([image.get_width(), image.get_height()], swap);
+    let mut p = adjust(p, source, decoded);
+    // Shrink-on-load rounds each stored axis separately. Avoid a second
+    // convolution on any axis that already contains exactly the output span.
+    for i in 0..2 {
+        if target[i] == decoded[i] {
+            p.scale[i] = 1.0;
+        }
+    }
+    let [sx, sy] = axes(p.scale, swap);
+    let image = super::geometry::resize_scale(&image, sx, sy, false)?;
+    // Prepare still consumes the EXIF tag once. Geometry then applies the
+    // explicit turn/flips and crops in the original final-axis plan.
+    p.scale = [1.0; 2];
+    Ok(Some((image, p)))
+}
+
 pub(super) fn try_load(
     data: &std::sync::Arc<Vec<u8>>,
     head: &VipsImage,
@@ -114,13 +194,36 @@ pub(super) fn try_load(
             Some(Interpretation::Srgb | Interpretation::BW)
         )
         || !matches!(head.get_bands(), 1 | 3)
-        || (r.auto_rotate && head.get_int("orientation").unwrap_or(1) != 1)
     {
         return Ok(None);
     }
-    let Some((shrink, p)) = plan(head.get_width(), head.get_height(), r)? else {
+    let exif = if r.auto_rotate {
+        match head.get_int("orientation") {
+            Ok(value) => value,
+            Err(_) if head.get_typeof("exif-ifd0-Orientation").unwrap_or(0) != 0 => {
+                return Ok(None)
+            }
+            Err(_) => 1,
+        }
+    } else {
+        1
+    };
+    if !(1..=8).contains(&exif) {
+        return Ok(None);
+    }
+    let explicit =
+        r.options.rotation != Rotation::R0 || r.options.flip_horizontal || r.options.flip_vertical;
+    let oriented = exif != 1 || explicit;
+    let quarter_turn = matches!(r.options.rotation, Rotation::R90 | Rotation::R270);
+    let swap = (exif >= 5) != quarter_turn;
+    let source = axes([head.get_width(), head.get_height()], swap);
+    let Some(p) = plan(source[0], source[1], r)? else {
         return Ok(None);
     };
+    if oriented {
+        return oriented_load(data, head, p, source, swap);
+    }
+    let shrink = jpeg_shrink(p.scale[0].max(p.scale[1]));
     let access = if sequential(r) && reads_all_rows(&p, head.get_height()) {
         Access::Sequential
     } else {
@@ -129,15 +232,7 @@ pub(super) fn try_load(
     if shrink == 1 && access == Access::Random {
         return Ok(None);
     }
-    let image = super::shared::load(
-        data,
-        VOption::new()
-            .set("shrink", shrink)
-            .set("access", access as i32)
-            .set("fail_on", FailOn::Error as i32),
-    )
-    .map_err(|_| "native JPEG reduced decode failed")?;
-    super::engine::checked(image.get_width(), image.get_height())?;
+    let image = load(data, shrink, access)?;
     let p = adjust(
         p,
         [head.get_width(), head.get_height()],
@@ -145,6 +240,10 @@ pub(super) fn try_load(
     );
     Ok(Some((image, p)))
 }
+
+#[cfg(test)]
+#[path = "jpeg_orientation_tests.rs"]
+mod orientation_tests;
 
 #[cfg(test)]
 mod tests {
@@ -162,12 +261,16 @@ mod tests {
     #[test]
     fn shrinks_only_when_both_axes_have_enough_source_samples() {
         let fit = request("rs:fit:320:320");
-        assert_eq!(plan(2048, 920, &fit).unwrap().unwrap().0, 4);
+        let shrink = |w, h, r| {
+            let p = plan(w, h, r).unwrap().unwrap();
+            jpeg_shrink(p.scale[0].max(p.scale[1]))
+        };
+        assert_eq!(shrink(2048, 920, &fit), 4);
         let fill = request("rs:fill:256:256");
-        assert_eq!(plan(2048, 920, &fill).unwrap().unwrap().0, 2);
-        assert_eq!(plan(320, 144, &fit).unwrap().unwrap().0, 1);
+        assert_eq!(shrink(2048, 920, &fill), 2);
+        assert_eq!(shrink(320, 144, &fit), 1);
         assert!(plan(2048, 920, &request("c:800:600:ce")).unwrap().is_none());
-        assert!(plan(2048, 920, &request("rot:90")).unwrap().is_none());
+        assert_eq!(shrink(2048, 920, &request("rot:90")), 1);
         assert!(plan(2048, 920, &request("rs:fit:320:320/trim:10"))
             .unwrap()
             .is_none());
@@ -176,8 +279,8 @@ mod tests {
     #[test]
     fn odd_jpeg_sizes_keep_the_unrounded_resize_plan() {
         let r = request("rs:fit:25:25");
-        let (shrink, p) = plan(101, 71, &r).unwrap().unwrap();
-        assert_eq!(shrink, 4);
+        let p = plan(101, 71, &r).unwrap().unwrap();
+        assert_eq!(jpeg_shrink(p.scale[0].max(p.scale[1])), 4);
         let p = adjust(p, [101, 71], [26, 18]);
         assert_eq!((26.0 * p.scale[0]).round_ties_even(), 25.0);
         assert_eq!((18.0 * p.scale[1]).round_ties_even(), 18.0);
@@ -228,6 +331,82 @@ mod tests {
             source_access(Some(Tiff), &head, &request("ar:0/rs:fit:640:640")),
             Access::Sequential
         );
+    }
+
+    #[test]
+    fn gif_first_page_streams_only_for_monotonic_consumers() {
+        use crate::request::OutputFormat::{Gif, Tiff};
+        for options in ["rs:fit:24:12", "rs:fill:16:2/g:so", "c:4:3:so"] {
+            assert_eq!(
+                first_page_access(Gif, &request(options)),
+                Access::Sequential
+            );
+            assert_eq!(first_page_access(Tiff, &request(options)), Access::Random);
+        }
+        for options in [
+            "rot:90",
+            "fl:0:1",
+            "trim:10",
+            "rs:fit:4:3/mb:128",
+            "c:4:3:sm",
+        ] {
+            assert_eq!(first_page_access(Gif, &request(options)), Access::Random);
+        }
+    }
+
+    #[test]
+    fn static_gif_preserves_first_frame_composition_and_container_limits() {
+        use crate::request::OutputFormat::{Bmp, Gif};
+        use gif::{DisposalMethod, Encoder, Frame};
+        use std::borrow::Cow;
+        let mut source = Vec::new();
+        {
+            let mut encoder = Encoder::new(&mut source, 5, 4, &[0, 0, 0, 255, 0, 0]).unwrap();
+            let first = Frame {
+                left: 1,
+                top: 1,
+                width: 2,
+                height: 2,
+                palette: Some(vec![0, 0, 0, 20, 180, 60]),
+                transparent: Some(0),
+                dispose: DisposalMethod::Previous,
+                buffer: Cow::Borrowed(&[1, 0, 0, 1]),
+                ..Default::default()
+            };
+            let second = Frame {
+                width: 5,
+                height: 4,
+                dispose: DisposalMethod::Background,
+                buffer: Cow::Owned(vec![1; 20]),
+                ..Default::default()
+            };
+            encoder.write_frame(&first).unwrap();
+            encoder.write_frame(&second).unwrap();
+        }
+        super::super::engine::initialize().unwrap();
+        let baseline = super::super::engine::load(&source, 1, false).unwrap();
+        let expected = super::super::raster::export(&baseline).unwrap();
+        assert_eq!(&expected[(5 + 1) * 4..(5 + 2) * 4], &[20, 180, 60, 255]);
+        assert_eq!(expected[(5 + 2) * 4 + 3], 0);
+        let mut r = request("maf:2");
+        r.format = Some(Bmp);
+        let output = super::super::engine::process(source.clone(), &r, &[]).unwrap();
+        let (w, h, bands, pixels) = crate::image::BmpView::parse(&output.body)
+            .unwrap()
+            .decode_native()
+            .unwrap();
+        assert_eq!((w, h, bands), (5, 4, 4));
+        assert_eq!(pixels.as_slice(), &*expected);
+        assert!(
+            super::super::engine::process(source[..source.len() / 2].to_vec(), &r, &[]).is_err()
+        );
+        r.format = Some(Gif);
+        let animation = super::super::engine::process(source.clone(), &r, &[]).unwrap();
+        let pages = super::super::engine::load(&animation.body, 2, false).unwrap();
+        assert_eq!((pages.get_n_pages(), pages.get_height()), (2, 8));
+        r.format = Some(Bmp);
+        r.extra.max_source_pixels = 39;
+        assert!(super::super::engine::process(source, &r, &[]).is_err());
     }
 
     #[test]

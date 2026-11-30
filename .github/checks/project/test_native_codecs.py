@@ -55,7 +55,11 @@ class NativeCodecsTests(unittest.TestCase):
         report = json.loads(result.stdout)
         self.assertEqual(report['versions'], {'libvips': '8.18.7', 'libheif': '1.23.7', 'aom': 'v3.15.3', 'quantizr': '1.4.3'})
         self.assertEqual(report['roundtrips'], ['avif', 'heic'])
-        self.assertIn('aom', report['encoders']['avif'])
+        self.assertEqual(report['encoders']['avif'][0], 'aom')
+        self.assertEqual(report['avif_decoders'][0], 'dav1d')
+        self.assertIn('aom', report['avif_decoders'])
+        self.assertTrue(report['system_packages']['libdav1d7'])
+        self.assertTrue(any(Path(p).name.startswith('libdav1d.so.7') for p in report['libraries']))
         self.assertIn('x265', report['encoders']['heic'])
 
 

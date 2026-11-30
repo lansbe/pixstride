@@ -1,7 +1,7 @@
 //! Owned nonblocking native-worker pipes share one absolute exchange deadline.
 use crate::Error;
 use std::{
-    io::{ErrorKind, Read, Write},
+    io::{ErrorKind, IoSlice, Read, Write},
     os::fd::AsRawFd,
     time::Instant,
 };
@@ -60,14 +60,15 @@ fn wait(pipe: &impl AsRawFd, events: i16, deadline: Instant) -> Result<(), Error
 
 pub(super) fn write_all(
     pipe: &mut (impl Write + AsRawFd),
-    mut bytes: &[u8],
+    mut parts: &mut [IoSlice<'_>],
     deadline: Instant,
 ) -> Result<(), Error> {
-    while !bytes.is_empty() {
+    IoSlice::advance_slices(&mut parts, 0);
+    while !parts.is_empty() {
         remaining(deadline)?;
-        match pipe.write(bytes) {
+        match pipe.write_vectored(parts) {
             Ok(0) => return Err("native input rejected"),
-            Ok(n) => bytes = &bytes[n..],
+            Ok(n) => IoSlice::advance_slices(&mut parts, n),
             Err(e) if e.kind() == ErrorKind::Interrupted => continue,
             Err(e) if e.kind() == ErrorKind::WouldBlock => wait(pipe, libc::POLLOUT, deadline)?,
             Err(_) => return Err("native input rejected"),
@@ -114,6 +115,30 @@ pub(super) fn frame(
     Ok(bytes)
 }
 
+pub(super) fn exchange(
+    input: &mut (impl Write + AsRawFd),
+    output: &mut (impl Read + AsRawFd),
+    options: &[u8],
+    source: impl AsRef<[u8]>,
+    mark: &[u8],
+    deadline: Instant,
+) -> Result<Vec<u8>, Error> {
+    let bytes = source.as_ref();
+    let sizes = [options, bytes, mark].map(|part| (part.len() as u64).to_le_bytes());
+    let mut frames = [
+        IoSlice::new(&sizes[0]),
+        IoSlice::new(options),
+        IoSlice::new(&sizes[1]),
+        IoSlice::new(bytes),
+        IoSlice::new(&sizes[2]),
+        IoSlice::new(mark),
+    ];
+    write_all(input, &mut frames, deadline)?;
+    // The pipe owns the uploaded bytes. Release any parent snapshot before awaiting the result.
+    drop(source);
+    frame(output, super::worker::OUTPUT_LIMIT, deadline)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -123,6 +148,52 @@ mod tests {
         os::unix::net::UnixStream,
         time::{Duration, Instant},
     };
+
+    #[test]
+    fn uploaded_source_is_released_before_worker_response() {
+        use std::sync::mpsc;
+
+        struct Source(Vec<u8>, mpsc::Sender<()>);
+        impl AsRef<[u8]> for Source {
+            fn as_ref(&self) -> &[u8] {
+                &self.0
+            }
+        }
+        impl Drop for Source {
+            fn drop(&mut self) {
+                let _ = self.1.send(());
+            }
+        }
+
+        let (mut client, mut peer) = UnixStream::pair().unwrap();
+        let mut output = client.try_clone().unwrap();
+        nonblocking(&client).unwrap();
+        let (released, received) = mpsc::channel();
+        let source = Source(vec![0x53; 4096], released);
+        let worker = std::thread::spawn(move || {
+            for expected in [&b"options"[..], &[0x53; 4096], b"mark"] {
+                let bytes = super::super::worker::frame(&mut peer, 4096)
+                    .unwrap()
+                    .unwrap();
+                assert_eq!(bytes, expected);
+            }
+            // A parent retaining the source while reading the response would deadlock here.
+            received.recv_timeout(Duration::from_secs(3)).unwrap();
+            peer.write_all(&4u64.to_le_bytes()).unwrap();
+            peer.write_all(b"done").unwrap();
+        });
+        let result = exchange(
+            &mut client,
+            &mut output,
+            b"options",
+            source,
+            b"mark",
+            Instant::now() + Duration::from_secs(5),
+        );
+        drop((client, output));
+        worker.join().unwrap();
+        assert_eq!(result.unwrap(), b"done");
+    }
 
     #[cfg(target_os = "linux")]
     #[test]
@@ -158,7 +229,18 @@ mod tests {
             read_exact(&mut receiver, &mut actual, deadline).unwrap();
             actual
         });
-        write_all(&mut sender, &expected, deadline).unwrap();
+        let (first, second) = expected.split_at(333_333);
+        write_all(
+            &mut sender,
+            &mut [
+                IoSlice::new(&[]),
+                IoSlice::new(first),
+                IoSlice::new(second),
+                IoSlice::new(&[]),
+            ],
+            deadline,
+        )
+        .unwrap();
         assert_eq!(reader.join().unwrap(), expected);
     }
 
@@ -176,7 +258,7 @@ mod tests {
         assert_eq!(
             write_all(
                 &mut sender,
-                &vec![1; 4 * 1024 * 1024],
+                &mut [IoSlice::new(&vec![1; 4 * 1024 * 1024])],
                 start + Duration::from_millis(30)
             ),
             Err("native processing deadline exceeded")

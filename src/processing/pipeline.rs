@@ -203,15 +203,16 @@ fn stream_png_x4(data: &[u8], width: usize, height: usize) -> Result<Option<Imag
 }
 
 pub fn process(
-    data: &mut [u8],
+    mut source: impl AsRef<[u8]> + AsMut<[u8]>,
     request: &Request,
     watermark: &crate::watermark::Config,
 ) -> Result<Processed, Error> {
+    let data = source.as_mut();
     if request.extra.native
         || crate::processing::native::needs(data)
         || std::env::var("PIXSTRIDE_ENGINE").as_deref() == Ok("native")
     {
-        return crate::processing::native::process(data, request, watermark);
+        return crate::processing::native::process(source, request, watermark);
     }
     if !request.strip_metadata {
         return Err("retaining all source metadata is not yet supported");
@@ -323,7 +324,7 @@ pub fn process(
     }
     #[cfg(feature = "native-codecs")]
     if request.extra.accelerated {
-        return crate::processing::native::process(data, request, watermark);
+        return crate::processing::native::process(source, request, watermark);
     }
     // The compressed output path must use full Lanczos arithmetic, not the
     // different x4 BMP prehalve shortcut. Keep eligibility intentionally
