@@ -117,6 +117,25 @@ fn fill_result_gravity_is_applied_after_rotation_and_final_axis_flip() {
 }
 
 #[test]
+fn source_crop_rounds_relative_half_pixels_up_and_truncates_absolute_lengths() {
+    let input = source().extract_area(0, 0, 66, 37).unwrap();
+    for (lengths, w, h) in [("0.25:0.5", 17, 19), ("16.9:18.9", 16, 18)] {
+        let area = input.extract_area(0, 37 - h, w, h).unwrap();
+        let (actual, _) = apply(
+            input.clone(),
+            &request(&format!("c:{lengths}:sowe/rs:force:11:9")),
+            false,
+            None,
+        )
+        .unwrap();
+        same(
+            &actual,
+            &reference_resize(&area, 11.0 / f64::from(w), 9.0 / f64::from(h)),
+        );
+    }
+}
+
+#[test]
 fn explicit_source_crop_mixed_scale_and_decoder_plan_keep_existing_sample_order() {
     let input = source();
     let turned = input.rot(Angle::D90).unwrap();

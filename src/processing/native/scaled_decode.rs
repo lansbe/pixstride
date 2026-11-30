@@ -17,31 +17,6 @@ pub(super) struct Loaded {
     pub request: Request,
 }
 
-fn selected_crop(source: [i32; 2], r: &Request) -> Result<[i32; 2], Error> {
-    let Some(crop) = r.options.crop else {
-        return Ok(source);
-    };
-    let values = r
-        .extra
-        .crop_size
-        .unwrap_or([crop.width as f64, crop.height as f64]);
-    let mut selected = source;
-    for axis in 0..2 {
-        let value = values[axis];
-        if !value.is_finite() || value < 0.0 {
-            return Err("invalid native source crop");
-        }
-        selected[axis] = if value == 0.0 {
-            source[axis]
-        } else if value < 1.0 {
-            (f64::from(source[axis]) * value).round().max(1.0) as i32
-        } else {
-            value.min(f64::from(source[axis])).trunc().max(1.0) as i32
-        };
-    }
-    Ok(selected)
-}
-
 pub(super) fn try_load(
     data: &Arc<Vec<u8>>,
     head: &VipsImage,
@@ -76,7 +51,7 @@ pub(super) fn try_load(
     };
     let source = oriented(head.get_width(), head.get_height());
     super::engine::checked(source[0], source[1])?;
-    let selected = selected_crop(source, r)?;
+    let selected = super::geometry::selected_crop(source, r)?;
     let mut plan = super::scale::Plan::new(selected[0], selected[1], r, vector)?;
     // Rounded original dimensions matter: an arbitrary floating decoder scale
     // can otherwise miss the intended edge by one pixel.
