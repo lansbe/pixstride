@@ -98,7 +98,11 @@ pub fn needs(data: &[u8]) -> bool {
 }
 
 #[cfg(not(feature = "native-codecs"))]
-pub fn process(_: &[u8], _: &Request, _: &watermark::Config) -> Result<Processed, Error> {
+pub fn process(
+    _: impl AsRef<[u8]>,
+    _: &Request,
+    _: &watermark::Config,
+) -> Result<Processed, Error> {
     Err("this operation requires a build with native-codecs")
 }
 
@@ -136,11 +140,11 @@ fn copy_worker_options(r: &Request, source: String) -> Request {
 
 #[cfg(feature = "native-codecs")]
 pub fn process(
-    source: &[u8],
+    source: impl AsRef<[u8]>,
     request: &Request,
     watermark: &watermark::Config,
 ) -> Result<Processed, Error> {
-    if source.len() > request.extra.max_source_bytes.min(crate::MAX_FILE) {
+    if source.as_ref().len() > request.extra.max_source_bytes.min(crate::MAX_FILE) {
         return Err("source exceeds byte limit");
     }
     // Send only transform settings to the worker. Building a JSON value tree here

@@ -115,6 +115,30 @@ pub(super) fn frame(
     Ok(bytes)
 }
 
+pub(super) fn exchange(
+    input: &mut (impl Write + AsRawFd),
+    output: &mut (impl Read + AsRawFd),
+    options: &[u8],
+    source: impl AsRef<[u8]>,
+    mark: &[u8],
+    deadline: Instant,
+) -> Result<Vec<u8>, Error> {
+    let bytes = source.as_ref();
+    let sizes = [options, bytes, mark].map(|part| (part.len() as u64).to_le_bytes());
+    let mut frames = [
+        IoSlice::new(&sizes[0]),
+        IoSlice::new(options),
+        IoSlice::new(&sizes[1]),
+        IoSlice::new(bytes),
+        IoSlice::new(&sizes[2]),
+        IoSlice::new(mark),
+    ];
+    write_all(input, &mut frames, deadline)?;
+    // The pipe owns the uploaded bytes. Release any parent snapshot before awaiting the result.
+    drop(source);
+    frame(output, super::worker::OUTPUT_LIMIT, deadline)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -124,6 +148,52 @@ mod tests {
         os::unix::net::UnixStream,
         time::{Duration, Instant},
     };
+
+    #[test]
+    fn uploaded_source_is_released_before_worker_response() {
+        use std::sync::mpsc;
+
+        struct Source(Vec<u8>, mpsc::Sender<()>);
+        impl AsRef<[u8]> for Source {
+            fn as_ref(&self) -> &[u8] {
+                &self.0
+            }
+        }
+        impl Drop for Source {
+            fn drop(&mut self) {
+                let _ = self.1.send(());
+            }
+        }
+
+        let (mut client, mut peer) = UnixStream::pair().unwrap();
+        let mut output = client.try_clone().unwrap();
+        nonblocking(&client).unwrap();
+        let (released, received) = mpsc::channel();
+        let source = Source(vec![0x53; 4096], released);
+        let worker = std::thread::spawn(move || {
+            for expected in [&b"options"[..], &[0x53; 4096], b"mark"] {
+                let bytes = super::super::worker::frame(&mut peer, 4096)
+                    .unwrap()
+                    .unwrap();
+                assert_eq!(bytes, expected);
+            }
+            // A parent retaining the source while reading the response would deadlock here.
+            received.recv_timeout(Duration::from_secs(3)).unwrap();
+            peer.write_all(&4u64.to_le_bytes()).unwrap();
+            peer.write_all(b"done").unwrap();
+        });
+        let result = exchange(
+            &mut client,
+            &mut output,
+            b"options",
+            source,
+            b"mark",
+            Instant::now() + Duration::from_secs(5),
+        );
+        drop((client, output));
+        worker.join().unwrap();
+        assert_eq!(result.unwrap(), b"done");
+    }
 
     #[cfg(target_os = "linux")]
     #[test]

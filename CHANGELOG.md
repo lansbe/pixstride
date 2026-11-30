@@ -10,7 +10,7 @@ Notable changes are recorded here for users, following [Keep a Changelog](https:
 
 ### Changed
 
-- Send native worker transform settings directly as JSON and group input frames into vectored pipe writes.
+- Send native worker transform settings directly as JSON and group input frames into vectored pipe writes. The HTTP server releases its input buffer after upload so it can reclaim that memory while the worker processes the image.
 
 ## [0.8.0] - 2026-11-29
 

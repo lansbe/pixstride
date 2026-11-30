@@ -1,5 +1,5 @@
 //! Bounded, recyclable native processes; pixels and operations are never cached.
-use super::{parse_output, pipe, timeout, worker};
+use super::{parse_output, pipe, timeout};
 use crate::{pipeline::Processed, Error};
 use std::{
     process::{Child, ChildStdin, ChildStdout, Command, Stdio},
@@ -71,23 +71,22 @@ impl Worker {
         Ok(worker)
     }
 
-    fn exchange(&mut self, options: &[u8], source: &[u8], mark: &[u8]) -> Result<Processed, Error> {
+    fn exchange(
+        &mut self,
+        options: &[u8],
+        source: impl AsRef<[u8]>,
+        mark: &[u8],
+    ) -> Result<Processed, Error> {
         let deadline = Instant::now() + Duration::from_secs(self.timeout);
-        let result = (|| {
-            let sizes = [options, source, mark].map(|part| (part.len() as u64).to_le_bytes());
-            use std::io::IoSlice;
-            let mut frames = [
-                IoSlice::new(&sizes[0]),
-                IoSlice::new(options),
-                IoSlice::new(&sizes[1]),
-                IoSlice::new(source),
-                IoSlice::new(&sizes[2]),
-                IoSlice::new(mark),
-            ];
-            pipe::write_all(&mut self.input, &mut frames, deadline)?;
-            let bytes = pipe::frame(&mut self.output, worker::OUTPUT_LIMIT, deadline)?;
-            parse_output(bytes)
-        })();
+        let result = pipe::exchange(
+            &mut self.input,
+            &mut self.output,
+            options,
+            source,
+            mark,
+            deadline,
+        )
+        .and_then(parse_output);
         if result.is_err() {
             use std::os::unix::process::ExitStatusExt;
             let status = match self.child.try_wait() {
@@ -181,7 +180,11 @@ impl Drop for Lease<'_> {
     }
 }
 
-pub(super) fn process(options: &[u8], source: &[u8], mark: &[u8]) -> Result<Processed, Error> {
+pub(super) fn process(
+    options: &[u8],
+    source: impl AsRef<[u8]>,
+    mark: &[u8],
+) -> Result<Processed, Error> {
     let timeout = timeout()?;
     let pool = POOL.get_or_init(|| Pool {
         state: Mutex::new(State {

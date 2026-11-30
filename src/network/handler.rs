@@ -7,8 +7,16 @@ pub(crate) enum Source {
     Local(crate::Buffer),
     Remote(Vec<u8>),
 }
-impl Source {
-    fn bytes_mut(&mut self) -> &mut [u8] {
+impl AsRef<[u8]> for Source {
+    fn as_ref(&self) -> &[u8] {
+        match self {
+            Self::Local(b) => b.as_slice(),
+            Self::Remote(b) => b,
+        }
+    }
+}
+impl AsMut<[u8]> for Source {
+    fn as_mut(&mut self) -> &mut [u8] {
         match self {
             Self::Local(b) => b.as_mut_slice(),
             Self::Remote(b) => b,
@@ -153,7 +161,7 @@ pub(super) fn handle(
         );
     }
     let started = Instant::now();
-    let (mut source, transfers, upstream, new_connections, modified, origin_cache) =
+    let (source, transfers, upstream, new_connections, modified, origin_cache) =
         if request.source.starts_with("local:///") {
             match root
                 .as_ref()
@@ -229,7 +237,8 @@ pub(super) fn handle(
                 }
             }
         };
-    if source.bytes_mut().len() > request.extra.max_source_bytes {
+    let origin_length = source.as_ref().len();
+    if origin_length > request.extra.max_source_bytes {
         return failure(
             socket,
             context.head,
@@ -247,11 +256,9 @@ pub(super) fn handle(
     };
     let queue_ms = queued.elapsed().as_secs_f64() * 1000.0;
     let processing = Instant::now();
-    let origin_length = source.bytes_mut().len();
-    let output = pipeline::process(source.bytes_mut(), &request, watermark);
+    let output = pipeline::process(source, &request, watermark);
     let process_ms = processing.elapsed().as_secs_f64() * 1000.0;
     drop(lock);
-    drop(source);
     match output {
         Ok(out) => {
             let mut extra=format!("Server-Timing: fetch;dur={fetch_ms:.3}, queue;dur={queue_ms:.3}, engine;dur={process_ms:.3}\r\nX-Image-Engine: pixstride\r\nX-Upstream-Transfers: {transfers}\r\nX-Upstream-Bytes: {upstream}\r\nX-Image-Width: {}\r\nX-Image-Height: {}\r\n",out.width,out.height);
