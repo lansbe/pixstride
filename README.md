@@ -76,6 +76,8 @@ Eligible opaque Indexed8 PNG rotations and flips retain the original 256-color p
 
 SmartCrop and native filters materialize eligible byte rasters once at their processing boundary to avoid repeated upstream rendering. Materialization uses the existing 64-MiB raster limit; higher-precision and larger images keep their typed processing route.
 
+For eligible plain RGBA8 PNG-to-JPEG downscales, the native worker premultiplies alpha in the decoded source allocation and resizes before applying rotation and flips. The worker plans the requested dimensions in the final orientation. The change in resampling order can affect JPEG pixels and ETags.
+
 The native worker decodes plain RGB8 PNG rows directly into BMP output for eligible flips and half-turns. It also encodes plain eight-bit grayscale and grayscale-alpha PNGs with the lossless Rust encoder. The PNG encoding can change file sizes and ETags while preserving decoded pixels.
 
 Native SVG rendering plans the raster size in the final orientation. Eligible downscales can render fewer pixels before a turn or flip. The worker checks the rendered pixels for actual opacity before removing an unused alpha band.
