@@ -37,6 +37,16 @@ Protocol 3.0 disabled swap for both containers and recorded no disk counters. Th
 | Published 0.8.0 | 3,855 | 6,121 | **3,529** | **35.29%** |
 | Candidate `4bcba68` | 7,189 | 7,409 | **6,710** | **67.10%** |
 
+A replay of all 1,200 archived shards gives these per-metric counts. All 10,000 workloads stay in each denominator. Each win requires valid pixels and improvement in all 12 comparisons.
+
+| Metric | Published strict wins | Published ≥25% lower | Candidate strict wins | Candidate ≥25% lower |
+| --- | ---: | ---: | ---: | ---: |
+| CPU/request | 7,120 | 1,668 | 8,368 | 2,148 |
+| HTTP p50 | 6,669 | 867 | 7,870 | 1,177 |
+| HTTP p95 | 6,363 | 737 | 7,610 | 1,037 |
+| Peak RAM | 8,866 | 4,561 | 9,609 | 8,344 |
+| Encoded response bytes (descriptive) | 2,995 | 210 | 2,931 | 211 |
+
 The candidate gained 3,408 joint wins on workloads that 0.8.0 lost. It lost 227 workloads that 0.8.0 won. The target is 9,001. Runner timing variation can affect individual wins across campaigns. [Individual gains, losses and independent comparison](benchmarks/results/v3/candidate-4bcba68/comparison.json.gz)
 
 | Default routing, Linux | Quality-valid cases | CPU ms/request, Pixstride / imgproxy | HTTP p50 ms, Pixstride / imgproxy | HTTP p95 ms, Pixstride / imgproxy | Peak MiB, Pixstride / imgproxy |

@@ -441,7 +441,7 @@ def aggregate(reports, mode='measure', pins=None, actions=None, fixtures_manifes
                   encoded_bytes=encoded_bytes, raw_reports=[reports_index[k] for k in sorted(reports_index)], **outcome)
     if mode != 'preflight':
         result['paired_performance'] = paired_performance(scores, settings)
-        result['resource_scorecard'] = resources.scorecard(scores, REFERENCE | ENGINE | DEADLINE | PIXELS, version)
+        result['resource_scorecard'] = resources.scorecard(scores, REFERENCE | ENGINE | DEADLINE | PIXELS, version, mode)
     if mode == 'pilot':
         result['pilot_case_seconds'] = pilot_seconds
     return result
@@ -505,13 +505,16 @@ def markdown(r):
                       '', '## Per-metric case results', '',
                       'All cases stay in the denominator. A tie includes a mix of improvements and equality '
                       'with no regression. Both zero is a tie. Unknown counters and invalid outputs earn no win.',
-                      '', '| Metric | Strict wins | Win rate | ≥25% lower | Ties | Regressed | Unavailable | Invalid |',
-                      '|---|---:|---:|---:|---:|---:|---:|---:|'])
+                      '', '| Metric | Strict wins (%) | ≥25% lower (%) | Ties | Regressed | Unavailable | Invalid |',
+                      '|---|---:|---:|---:|---:|---:|---:|'])
         card = r['resource_scorecard']
         for name, title in zip((*resources.METRICS, resources.SIZE), resources.LABELS):
             row = card['metrics'][name]
-            lines.append(f'| {title} | {row["strict_wins"]:,} | {100 * row["strict_wins"] / total:.2f}% | '
-                         f'{row["quarter_wins"]:,} | {row["ties"]:,} | {row["regressions"]:,} | '
+            strict, quarter = '—', '—'
+            if row['strict_percent'] is not None:
+                strict = f'{row["strict_wins"]:,} ({row["strict_percent"]:.2f}%)'
+                quarter = f'{row["quarter_wins"]:,} ({row["quarter_percent"]:.2f}%)'
+            lines.append(f'| {title} | {strict} | {quarter} | {row["ties"]:,} | {row["regressions"]:,} | '
                          f'{row["unavailable"]:,} | {row["invalid"]:,} |')
         if expanded:
             lines.append(f'\nAll seven strictly lower: {card["all_strict_wins"]:,}/{total:,}.')

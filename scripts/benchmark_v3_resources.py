@@ -116,7 +116,7 @@ def record_flags(flags, names, actual, reference):
         flags[name] = flags.get(name, 0) | comparison(a, b)
 
 
-def scorecard(scores, invalid_mask, version):
+def scorecard(scores, invalid_mask, version, mode):
     rows = {key: Counter(strict_wins=0, quarter_wins=0, ties=0, regressions=0,
                          unavailable=0, invalid=0) for key in (*METRICS, SIZE)}
     joint_strict = 0
@@ -142,4 +142,15 @@ def scorecard(scores, invalid_mask, version):
             if name != SIZE and bucket != 'strict_wins':
                 strict = False
         joint_strict += strict
+    total = len(scores)
+    for name, row in rows.items():
+        if row['unavailable'] == total:
+            row.update(strict_percent=None, quarter_percent=None)
+        else:
+            row.update(strict_percent=100 * row['strict_wins'] / total,
+                       quarter_percent=100 * row['quarter_wins'] / total)
+        if version == '3.1' and name != SIZE:
+            required = row['quarter_wins'] if name in RESOURCE_METRICS else row['strict_wins']
+            row.update(required_wins=required, required_percent=100 * required / total,
+                       qualified=required * 100 > total * 90 if mode == 'measure' else None)
     return dict(metrics=rows, all_strict_wins=joint_strict if version == '3.1' else None)
