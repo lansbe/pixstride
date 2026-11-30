@@ -27,6 +27,8 @@ The first unreleased candidate, `177785a`, had **1,068 distinct confirmed losses
 
 Two subsequent diagnostic runs measured the same 200 cases in both Pixstride modes on both native architectures for one repetition. After the GIF, grayscale16 PNG and WebP changes, 147 of 200 cases met all four performance thresholds and their pixel budgets, up from 134. AMD64 moved from 148 to 162 joint passes and ARM64 from 141 to 152. On each architecture and mode, 196 of 200 met the pixel budgets in both runs. In the grayscale16 subset six more cases passed out of eight, and both eligible oriented WebPs became joint wins. Five net gains occurred outside the targeted cases. [First diagnostic](https://github.com/lansbe/pixstride/actions/runs/46355558457) · [Second diagnostic](https://github.com/lansbe/pixstride/actions/runs/46362720665)
 
+The repository retains all four raw shards and independently built image pins for each diagnostic. Both used the same fixture manifest as the released-image pilot. [First diagnostic archive](benchmarks/results/v3/diagnostic-6c7ece4) · [Second diagnostic archive](benchmarks/results/v3/diagnostic-b497571)
+
 The full candidate campaign includes the additional source-crop rounding correction. [Full candidate run for `4bcba68`](https://github.com/lansbe/pixstride/actions/runs/46366877154)
 
 ## Coverage
