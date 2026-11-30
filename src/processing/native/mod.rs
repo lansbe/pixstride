@@ -39,6 +39,8 @@ mod pipe;
 #[cfg(feature = "native-codecs")]
 mod png_decode;
 #[cfg(feature = "native-codecs")]
+mod png_gray16;
+#[cfg(feature = "native-codecs")]
 mod png_identity;
 #[cfg(feature = "native-codecs")]
 mod png_resize;

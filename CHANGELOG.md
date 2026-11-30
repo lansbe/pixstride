@@ -13,6 +13,7 @@ Notable changes are recorded here for users, following [Keep a Changelog](https:
 - Decode AVIF inputs with dav1d in the Linux native worker. AOM continues to encode AVIF output.
 - Stream the decoded first GIF frame through eligible native crops and resizes to avoid a full-frame copy.
 - Build the container’s libvips without PDF, ImageMagick and scientific image importers. Pixstride uses its format-specific loaders for supported image requests.
+- Decode eligible 16-bit grayscale PNGs one row at a time directly into the requested eight-bit grayscale raster. The worker uses the linked libvips grayscale conversion and verifies the complete PNG stream.
 - Send native worker transform settings directly as JSON and group input frames into vectored pipe writes. The HTTP server releases its input buffer after upload so it can reclaim that memory while the worker processes the image.
 - Downscale eligible RGBA8 PNGs before quarter-turns and flips for JPEG output. The native worker reuses the decoded source allocation for alpha multiplication. Resampling in source orientation can change JPEG pixels and encoded bytes.
 - Decode eligible oriented JPEG downscales at a reduced JPEG resolution before applying EXIF and requested transforms. The decoder validates all rows before result cropping. JPEG decoder resampling can change pixels and ETags.

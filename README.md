@@ -83,6 +83,8 @@ For eligible eight-bit grayscale and RGB JPEGs with EXIF or requested orientatio
 
 When downscaling a full-resolution source without a source crop, the native worker can resize before applying explicit rotation and flips. It applies EXIF autorotation first and plans dimensions and result gravity in the final orientation. Resampling in source order can change pixels and ETags. For eligible plain RGBA8 PNG-to-JPEG downscales, the worker premultiplies alpha in the decoded source allocation.
 
+For plain, non-interlaced 16-bit grayscale PNGs of at least 262,144 pixels requested at eight-bit precision, the native worker validates all PNG rows and checksums and converts directly into an eight-bit raster. It uses a 64 KiB table containing the linked libvips conversion for every grayscale value. HDR, transparency and embedded colour information use the full native loader.
+
 The native worker decodes plain RGB8 PNG rows directly into BMP output for eligible flips and half-turns. It also encodes plain eight-bit grayscale and grayscale-alpha PNGs with the lossless Rust encoder. The PNG encoding can change file sizes and ETags while preserving decoded pixels.
 
 Native SVG rendering plans the raster size in the final orientation. Eligible downscales can render fewer pixels before a turn or flip. The worker checks the rendered pixels for actual opacity before removing an unused alpha band.
