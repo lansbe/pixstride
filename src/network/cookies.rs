@@ -259,6 +259,36 @@ mod tests {
             .is_none());
     }
     #[test]
+    fn updated_suffix_rules_apply_to_cookies_during_redirects() {
+        let policy = Policy {
+            enabled: true,
+            ..Default::default()
+        };
+        for suffix in ["shipstatic.com", "tenant.host.cloud"] {
+            let origin = format!("https://images.{suffix}/");
+            let sibling = format!("https://cdn.{suffix}/");
+            let mut jar = policy.jar("", "localhost").unwrap().unwrap();
+            jar.response(&origin, &format!("parent=fixture; Domain={suffix}"))
+                .unwrap();
+            jar.response(&origin, "local=fixture").unwrap();
+            assert_eq!(
+                jar.header(&origin).unwrap().as_deref(),
+                Some("local=fixture")
+            );
+            assert!(jar.header(&sibling).unwrap().is_none());
+        }
+
+        let mut jar = policy.jar("", "localhost").unwrap().unwrap();
+        let origin = "https://images.leapcell.app/";
+        jar.response(origin, "parent=fixture; Domain=leapcell.app")
+            .unwrap();
+        jar.response(origin, "local=fixture").unwrap();
+        assert_eq!(
+            jar.header("https://cdn.leapcell.app/").unwrap().as_deref(),
+            Some("parent=fixture")
+        );
+    }
+    #[test]
     fn redirects_match_cookie_paths_as_sent_by_libcurl() {
         let origin = "https://images.example.com";
         let policy = Policy {

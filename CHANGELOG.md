@@ -4,6 +4,14 @@ Notable changes are recorded here for users, following [Keep a Changelog](https:
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-11-29
+
+### Changed
+
+- Scoped source-cookie forwarding uses the public suffix rules from psl 2.1.264. The update adds 39 rules and removes 8. Origins that use a shared parent domain for cookies should review their `Domain` attributes before upgrading. [Cookie migration guide](https://github.com/lansbe/pixstride/blob/v0.8.0/COMPATIBILITY.md#upgrading-from-070).
+- Google Cloud Storage can reuse a service-account OAuth token for the metadata and data requests of one image fetch. reqsign-google 3.4.0 keeps eligible tokens in memory for the lifetime of the signer. [Upstream change](https://github.com/apache/reqsign/pull/932).
+- PNG checksum processing uses crc32fast 1.5.6. It caches CPU kernel selection on x86 and only builds the ARM64 PMULL kernel when NEON is enabled. The checksum format is unchanged. [Upstream changes](https://github.com/srijs/rust-crc32fast/compare/v1.5.5...v1.5.6).
+
 ## [0.7.0] - 2026-11-28
 
 ### Changed
@@ -202,7 +210,8 @@ Notable changes are recorded here for users, following [Keep a Changelog](https:
 - Linux AMD64/ARM64 Docker images, MIT licensing and deployment documentation.
 - Historical CPU, loopback HTTP and RAM comparisons with their quality and environment limitations. This is not full imgproxy compatibility.
 
-[Unreleased]: https://github.com/lansbe/pixstride/compare/v0.7.0...HEAD
+[Unreleased]: https://github.com/lansbe/pixstride/compare/v0.8.0...HEAD
+[0.8.0]: https://github.com/lansbe/pixstride/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/lansbe/pixstride/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/lansbe/pixstride/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/lansbe/pixstride/compare/v0.4.0...v0.5.0
