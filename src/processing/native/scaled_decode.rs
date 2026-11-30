@@ -1,6 +1,6 @@
 //! Reduced raster decoding and direct vector rendering preserve reference samples.
 use crate::{
-    ops::{Rotation, TransformOptions},
+    ops::Rotation,
     request::{OutputFormat, Request},
     Error,
 };
@@ -40,38 +40,6 @@ fn selected_crop(source: [i32; 2], r: &Request) -> Result<[i32; 2], Error> {
         };
     }
     Ok(selected)
-}
-
-// Native worker requests never carry a raster watermark (it is serde-skipped).
-// The caller retains its original request for preparation, effects and encoding.
-fn geometry_request(r: &Request) -> Request {
-    let o = &r.options;
-    Request {
-        source: r.source.clone(),
-        extra: r.extra.clone(),
-        options: TransformOptions {
-            width: o.width,
-            height: o.height,
-            mode: o.mode,
-            gravity: o.gravity,
-            enlarge: o.enlarge,
-            rotation: o.rotation,
-            flip_horizontal: o.flip_horizontal,
-            flip_vertical: o.flip_vertical,
-            padding: o.padding,
-            background: o.background,
-            watermark: None,
-            method: o.method,
-            crop: o.crop,
-        },
-        format: r.format,
-        quality: r.quality,
-        auto_rotate: r.auto_rotate,
-        strip_metadata: r.strip_metadata,
-        strip_color_profile: r.strip_color_profile,
-        effects: r.effects,
-        watermark: r.watermark,
-    }
 }
 
 pub(super) fn try_load(
@@ -150,7 +118,7 @@ pub(super) fn try_load(
             plan.scale[axis] = 1.0;
         }
     }
-    let mut request = geometry_request(r);
+    let mut request = super::copy_worker_options(r, r.source.clone());
     if let Some(crop) = &mut request.options.crop {
         let adjusted = std::array::from_fn::<_, 2, _>(|axis| {
             (f64::from(selected[axis]) / axis_preshrink[axis])

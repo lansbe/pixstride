@@ -1,7 +1,7 @@
 //! Owned nonblocking native-worker pipes share one absolute exchange deadline.
 use crate::Error;
 use std::{
-    io::{ErrorKind, Read, Write},
+    io::{ErrorKind, IoSlice, Read, Write},
     os::fd::AsRawFd,
     time::Instant,
 };
@@ -60,14 +60,15 @@ fn wait(pipe: &impl AsRawFd, events: i16, deadline: Instant) -> Result<(), Error
 
 pub(super) fn write_all(
     pipe: &mut (impl Write + AsRawFd),
-    mut bytes: &[u8],
+    mut parts: &mut [IoSlice<'_>],
     deadline: Instant,
 ) -> Result<(), Error> {
-    while !bytes.is_empty() {
+    IoSlice::advance_slices(&mut parts, 0);
+    while !parts.is_empty() {
         remaining(deadline)?;
-        match pipe.write(bytes) {
+        match pipe.write_vectored(parts) {
             Ok(0) => return Err("native input rejected"),
-            Ok(n) => bytes = &bytes[n..],
+            Ok(n) => IoSlice::advance_slices(&mut parts, n),
             Err(e) if e.kind() == ErrorKind::Interrupted => continue,
             Err(e) if e.kind() == ErrorKind::WouldBlock => wait(pipe, libc::POLLOUT, deadline)?,
             Err(_) => return Err("native input rejected"),
@@ -158,7 +159,18 @@ mod tests {
             read_exact(&mut receiver, &mut actual, deadline).unwrap();
             actual
         });
-        write_all(&mut sender, &expected, deadline).unwrap();
+        let (first, second) = expected.split_at(333_333);
+        write_all(
+            &mut sender,
+            &mut [
+                IoSlice::new(&[]),
+                IoSlice::new(first),
+                IoSlice::new(second),
+                IoSlice::new(&[]),
+            ],
+            deadline,
+        )
+        .unwrap();
         assert_eq!(reader.join().unwrap(), expected);
     }
 
@@ -176,7 +188,7 @@ mod tests {
         assert_eq!(
             write_all(
                 &mut sender,
-                &vec![1; 4 * 1024 * 1024],
+                &mut [IoSlice::new(&vec![1; 4 * 1024 * 1024])],
                 start + Duration::from_millis(30)
             ),
             Err("native processing deadline exceeded")

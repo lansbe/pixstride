@@ -74,14 +74,17 @@ impl Worker {
     fn exchange(&mut self, options: &[u8], source: &[u8], mark: &[u8]) -> Result<Processed, Error> {
         let deadline = Instant::now() + Duration::from_secs(self.timeout);
         let result = (|| {
-            for bytes in [options, source, mark] {
-                pipe::write_all(
-                    &mut self.input,
-                    &(bytes.len() as u64).to_le_bytes(),
-                    deadline,
-                )?;
-                pipe::write_all(&mut self.input, bytes, deadline)?;
-            }
+            let sizes = [options, source, mark].map(|part| (part.len() as u64).to_le_bytes());
+            use std::io::IoSlice;
+            let mut frames = [
+                IoSlice::new(&sizes[0]),
+                IoSlice::new(options),
+                IoSlice::new(&sizes[1]),
+                IoSlice::new(source),
+                IoSlice::new(&sizes[2]),
+                IoSlice::new(mark),
+            ];
+            pipe::write_all(&mut self.input, &mut frames, deadline)?;
             let bytes = pipe::frame(&mut self.output, worker::OUTPUT_LIMIT, deadline)?;
             parse_output(bytes)
         })();

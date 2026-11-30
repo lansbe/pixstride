@@ -102,6 +102,38 @@ pub fn process(_: &[u8], _: &Request, _: &watermark::Config) -> Result<Processed
     Err("this operation requires a build with native-codecs")
 }
 
+// The raster watermark is supplied separately and is skipped by serde.
+#[cfg(feature = "native-codecs")]
+fn copy_worker_options(r: &Request, source: String) -> Request {
+    let o = &r.options;
+    Request {
+        source,
+        extra: r.extra.clone(),
+        options: crate::ops::TransformOptions {
+            width: o.width,
+            height: o.height,
+            mode: o.mode,
+            gravity: o.gravity,
+            enlarge: o.enlarge,
+            rotation: o.rotation,
+            flip_horizontal: o.flip_horizontal,
+            flip_vertical: o.flip_vertical,
+            padding: o.padding,
+            background: o.background,
+            watermark: None,
+            method: o.method,
+            crop: o.crop,
+        },
+        format: r.format,
+        quality: r.quality,
+        auto_rotate: r.auto_rotate,
+        strip_metadata: r.strip_metadata,
+        strip_color_profile: r.strip_color_profile,
+        effects: r.effects,
+        watermark: r.watermark,
+    }
+}
+
 #[cfg(feature = "native-codecs")]
 pub fn process(
     source: &[u8],
@@ -111,12 +143,11 @@ pub fn process(
     if source.len() > request.extra.max_source_bytes.min(crate::MAX_FILE) {
         return Err("source exceeds byte limit");
     }
-    let mut document =
-        serde_json::to_value(request).map_err(|_| "cannot serialize native request")?;
-    // Decoding needs bytes and transforms, never the authenticated source URL.
-    document["source"] = serde_json::json!("");
-    document["extra"]["base_opacity"] = serde_json::json!(watermark.base_opacity());
-    let options = serde_json::to_vec(&document).map_err(|_| "cannot serialize native request")?;
+    // Send only transform settings to the worker. Building a JSON value tree here
+    // used to allocate a separate map entry for every option on every request.
+    let mut settings = copy_worker_options(request, String::new());
+    settings.extra.base_opacity = watermark.base_opacity();
+    let options = serde_json::to_vec(&settings).map_err(|_| "cannot serialize native request")?;
     if options.len() > 65536 {
         return Err("native request exceeds limit");
     }
