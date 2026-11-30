@@ -224,6 +224,8 @@ class V3EvidenceTests(unittest.TestCase):
             result = report.aggregate(reports(), 'measure', pins, candidate_revision=revision)
         self.assertTrue(result['candidate_qualified'])
         self.assertIsNone(result['qualified'])
+        native = result['paired_performance']['by_architecture_mode']['arm64']['pixstride_native']
+        self.assertEqual(native['used_trial_pairs'], 3 * len(self.pilot))
         self.assertIn('The unreleased candidate met the threshold', report.markdown(result))
 
     def test_strict_threshold_and_intersection_across_all_twelve_observations(self):
@@ -267,6 +269,11 @@ class V3EvidenceTests(unittest.TestCase):
         # Every comparable Pixstride object is larger, independent of qualification.
         self.assertEqual(result['encoded_bytes']['arm64']['pixstride_native']['larger'], len(self.pilot))
         self.assertIn('Pilot only', report.markdown(result))
+        self.assertIn('Paired CPU, latency and peak memory', report.markdown(result))
+        sample = result['paired_performance']['by_architecture_mode']['amd64']['pixstride_default']
+        self.assertEqual((sample['included_cases'], sample['used_trial_pairs']), (len(self.pilot), len(self.pilot)))
+        self.assertEqual(sample['metrics']['cpu_ms_per_request']['pixstride']['p50'], .5)
+        self.assertEqual(sample['metrics']['cgroup_peak_mib']['pixstride']['p50'], 3000 / 2**20)
 
     def test_errors_pixel_budgets_deadlines_and_single_mode_losses_remain_in_denominator(self):
         data = copy.deepcopy(self.shards)
@@ -284,6 +291,10 @@ class V3EvidenceTests(unittest.TestCase):
         self.assertEqual(result['loss_reasons'], dict(reference_error=1, engine_error=1, pixels=1, deadline=1,
                                                       peak_memory=1))
         self.assertEqual(result['closest_performance_losses'][0]['id'], self.pilot[4]['id'])
+        sample = result['paired_performance']['by_architecture_mode']
+        # Reference, deadline and pixel failures exclude three amd64 native cases. Memory losses remain measurable.
+        self.assertEqual(sample['amd64']['pixstride_native']['excluded_cases'], 3)
+        self.assertEqual(sample['arm64']['pixstride_native']['excluded_cases'], 0)
         self.assertEqual(result['by_architecture_mode']['arm64']['pixstride_default']['failed_cases'], 0)
 
     def test_recover_failed_jobs_across_attempts_within_one_run(self):
@@ -324,6 +335,39 @@ class V3EvidenceTests(unittest.TestCase):
         self.assertEqual(result['loss_reasons'], {'reference_error': 10000, 'engine_error': 10000})
         self.assertEqual(len(result['failed_cases_detail'][9999]['failed_trials']), 12)
         self.assertFalse(result['qualified'])
+        sample = result['paired_performance']['by_architecture_mode']['arm64']['pixstride_native']
+        self.assertEqual((sample['included_cases'], sample['total_trial_pairs']), (0, 30000))
+        self.assertIsNone(sample['metrics']['latency_p95_ms']['pixstride_to_imgproxy']['p90'])
+
+    def test_performance_units_case_weighting_and_within_repetition_ratios(self):
+        case = self.shards[0]['cases'][0]
+        settings = protocol('measure')
+        def measured(template, value):
+            e = copy.deepcopy(template)
+            for b in e['batches']:
+                b['cpu_usec'] = value * 4000
+                b['latencies_ns'] = [value * 1_000_000] * 3 + [value * 2_000_000]
+            e['final_counters']['memory_peak_bytes'] = value * 2**20
+            return e
+        scores = {}
+        for i, samples in enumerate([[(2, 2), (4, 100), (100, 10)],
+                                     [(12, 6), (12, 6), (12, 6)],
+                                     [(500, 1), (500, 1), (None, 1)]]):
+            scores[i] = report.CaseScore()
+            for rep, (a, b) in enumerate(samples, 1):
+                own = measured(case['engines']['pixstride_default'], a) if a else failure()
+                ref = measured(case['engines']['imgproxy'], b)
+                report.score_observation(scores[i], ('amd64', 'pixstride_default', rep), case, own, ref, settings,
+                                         Counter(), report.raw_metrics(ref))
+        row = report.paired_performance(scores, settings)['by_architecture_mode']['amd64']['pixstride_default']
+        self.assertEqual((row['used_trial_pairs'], row['usable_trial_pairs'], row['total_trial_pairs']), (6, 8, 9))
+        self.assertEqual((row['included_cases'], row['excluded_cases']), (2, 1))
+        for metric, values in row['metrics'].items():
+            scale = 2 if metric == 'latency_p95_ms' else 1
+            self.assertEqual(values['pixstride'], {'p50': 4 * scale, 'p90': 12 * scale})
+            self.assertEqual(values['imgproxy'], {'p50': 6 * scale, 'p90': 10 * scale})
+            # The median of the first case's individual ratios is 1, while its ratio of medians would be 0.4.
+            self.assertEqual(values['pixstride_to_imgproxy'], {'p50': 1, 'p90': 2})
 
     def test_raw_sample_thresholds_for_cpu_p50_p95_and_peak(self):
         c = self.shards[0]['cases'][0]

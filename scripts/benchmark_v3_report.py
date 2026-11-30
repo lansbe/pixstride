@@ -12,8 +12,10 @@ import math
 import os
 from pathlib import Path
 import re
+from statistics import median
 
 from benchmark_fixtures import ROOT
+from benchmark_metrics import percentile
 from benchmark_release import validate_release_image
 from benchmark_report import validate_client_affinity
 from benchmark_runtime import ENGINES, require_native_image
@@ -32,6 +34,14 @@ REASONS = ('reference_error', 'engine_error', 'deadline', 'pixels',
 REFERENCE, ENGINE, DEADLINE, PIXELS, CPU, P50, P95, MEMORY = (1 << i for i in range(len(REASONS)))
 PERFORMANCE = CPU | P50 | P95 | MEMORY
 PINS = ROOT / 'benchmarks/versions-v3.json'
+METRIC_LABELS = {'cpu_ms_per_request': 'CPU (ms/request)', 'latency_p50_ms': 'Request p50 (ms)',
+                 'latency_p95_ms': 'Request p95 (ms)', 'cgroup_peak_mib': 'Peak cgroup memory (MiB)'}
+PAIR_POLICY = ('A usable trial pair requires both engines to succeed, the case to meet its deadline and '
+               'the decoded output to meet its pixel budgets. For each architecture and mode, the summary '
+               'uses pairs from cases with a usable pair in every repetition, including performance losses. '
+               'Each case contributes the median across repetitions for each engine '
+               'and the median of its within-repetition Pixstride/imgproxy ratios. Across cases, p50 and p90 '
+               'use nearest rank with equal weight per case. Ratios below 1 favor Pixstride.')
 
 
 def qualified(passing_cases):
@@ -193,6 +203,8 @@ def validate_case(case, definition, settings, mode, fingerprints, arch):
 class CaseScore:
     # One reason mask for each architecture, Pixstride mode and repetition.
     trials: dict = field(default_factory=dict)
+    # Only eight raw integer metrics per eligible pair, independent of HTTP sample count.
+    metric_pairs: dict = field(default_factory=dict)
     stronger: bool = True
     worst_ratio: float = 0
     bottleneck: tuple = ()
@@ -214,7 +226,10 @@ def score_observation(score, trial, case, own, ref, settings, bytes_count, ref_m
         bytes_count['imgproxy_bytes'] += base
         bytes_count['smaller' if size < base else 'larger' if size > base else 'same'] += 1
         if settings['batches']:
-            for idx, (actual, target_value, reason) in enumerate(zip(raw_metrics(own), ref_metrics,
+            own_metrics = raw_metrics(own)
+            if not mask:
+                score.metric_pairs.setdefault(trial[:2], []).append((own_metrics, ref_metrics))
+            for idx, (actual, target_value, reason) in enumerate(zip(own_metrics, ref_metrics,
                                                                       (CPU, P50, P95, MEMORY))):
                 if 4 * actual > 3 * target_value:
                     score.stronger = False
@@ -290,6 +305,30 @@ def summarize_cases(definitions, scores, mode):
                   quarter_lower_all_metrics_cases=stronger if mode != 'preflight' else None,
                   qualified=qualified(result['passing_cases']) if mode == 'measure' else None)
     return result
+
+
+def paired_performance(scores, settings):
+    repetitions = settings['repetitions']
+    # raw_metrics returns twice the median batch CPU in microseconds, latency nanoseconds and cgroup bytes.
+    divisors = (2 * settings['requests_per_batch'] * 1000, 1_000_000, 1_000_000, 1024**2)
+    groups = {arch: {} for arch in ARCHES}
+    for arch in ARCHES:
+        for engine in MODES:
+            pairs = [score.metric_pairs.get((arch, engine), ()) for score in scores.values()]
+            complete = [case_pairs for case_pairs in pairs if len(case_pairs) == repetitions]
+            metrics = {}
+            for i, (name, divisor) in enumerate(zip(METRIC_LABELS, divisors)):
+                values = {'pixstride': [], 'imgproxy': [], 'pixstride_to_imgproxy': []}
+                for case_pairs in complete:
+                    values['pixstride'].append(median(own[i] for own, _ in case_pairs) / divisor)
+                    values['imgproxy'].append(median(ref[i] for _, ref in case_pairs) / divisor)
+                    values['pixstride_to_imgproxy'].append(median(own[i] / ref[i] for own, ref in case_pairs))
+                metrics[name] = {side: {'p50': percentile(v, .5), 'p90': percentile(v, .9)} if v else
+                                       {'p50': None, 'p90': None} for side, v in values.items()}
+            groups[arch][engine] = dict(included_cases=len(complete), excluded_cases=len(scores) - len(complete),
+                                        usable_trial_pairs=sum(map(len, pairs)), used_trial_pairs=len(complete) * repetitions,
+                                        total_trial_pairs=len(scores) * repetitions, metrics=metrics)
+    return dict(policy=PAIR_POLICY, by_architecture_mode=groups)
 
 
 def aggregate(reports, mode='measure', pins=None, actions=None, fixtures_manifest=None, *, candidate_revision=None):
@@ -371,9 +410,32 @@ def aggregate(reports, mode='measure', pins=None, actions=None, fixtures_manifes
                   workflow_url=campaign[2], harness_revision=revision, versions=pins, images=images,
                   catalog_sha256=digest, corpus_sha256=manifest['corpus_sha256'], protocol=settings,
                   encoded_bytes=encoded_bytes, raw_reports=[reports_index[k] for k in sorted(reports_index)], **outcome)
+    if mode != 'preflight':
+        result['paired_performance'] = paired_performance(scores, settings)
     if mode == 'pilot':
         result['pilot_case_seconds'] = pilot_seconds
     return result
+
+
+def performance_table(diagnostics):
+    lines = ['', '## Paired CPU, latency and peak memory', '', diagnostics['policy'], '',
+             '| Architecture | Mode | Cases included / total | Trial pairs used / usable / total |',
+             '|---|---|---:|---:|']
+    values = ['', '| Architecture | Mode | Metric | Pixstride p50 / p90 | imgproxy p50 / p90 | Paired ratio p50 / p90 |',
+              '|---|---|---|---:|---:|---:|']
+    for a in ARCHES:
+        for m in MODES:
+            row = diagnostics['by_architecture_mode'][a][m]
+            cases = row['included_cases']
+            lines.append(f'| {a} | {m} | {cases:,} / {cases + row["excluded_cases"]:,} | '
+                         f'{row["used_trial_pairs"]:,} / {row["usable_trial_pairs"]:,} / {row["total_trial_pairs"]:,} |')
+            for metric, label in METRIC_LABELS.items():
+                columns = []
+                for side in ('pixstride', 'imgproxy', 'pixstride_to_imgproxy'):
+                    v = row['metrics'][metric][side]
+                    columns.append(f'{v["p50"]:.4g} / {v["p90"]:.4g}' if cases else '—')
+                values.append(f'| {a} | {m} | {label} | ' + ' | '.join(columns) + ' |')
+    return lines + values
 
 
 def markdown(r):
@@ -420,6 +482,8 @@ def markdown(r):
         lines.append(f'| {a} | both | {r["by_architecture"][a]["passing_cases"]:,}/{total:,} |')
     for m in MODES:
         lines.append(f'| both | {m} | {r["by_mode"][m]["passing_cases"]:,}/{total:,} |')
+    if 'paired_performance' in r:
+        lines.extend(performance_table(r['paired_performance']))
     lines.extend(['', '## Failures', '', 'Counts refer to distinct cases. A case can have several reasons.',
                   '', '| Reason | Cases |', '|---|---:|'])
     for reason in REASONS:
