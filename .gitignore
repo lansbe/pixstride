@@ -16,9 +16,12 @@
 !/COMPATIBILITY.md
 !/BENCHMARKS.md
 !/BENCHMARKS_V2.md
+!/BENCHMARKS_V3.md
 !/benchmarks/
 !/benchmarks/cases.json
 !/benchmarks/cases-v2.json
+!/benchmarks/cases-v3.json
+!/benchmarks/versions-v3.json
 !/benchmarks/versions-v2.json
 !/benchmarks/allocator_profile.c
 !/benchmarks/allocator_diagnostics.h
@@ -57,6 +60,8 @@
 !/.github/workflows/benchmark-v1.yml
 !/.github/workflows/benchmark-candidate.yml
 !/.github/workflows/benchmark-v2-candidate.yml
+!/.github/workflows/benchmark-v3.yml
+!/.github/workflows/benchmark-v3-native.yml
 !/.github/workflows/allocator-diagnostics.yml
 !/.github/dependabot.yml
 !/.github/checks/

@@ -1,0 +1,466 @@
+#!/usr/bin/env python3
+"""Score the intersection of the native V3 trials from one complete campaign."""
+import argparse
+from collections import Counter, defaultdict
+from dataclasses import dataclass, field
+from datetime import datetime
+from functools import lru_cache
+import gzip
+import hashlib
+import json
+import math
+import os
+from pathlib import Path
+import re
+
+from benchmark_fixtures import ROOT
+from benchmark_release import validate_release_image
+from benchmark_report import validate_client_affinity
+from benchmark_runtime import ENGINES, require_native_image
+from benchmark_v2_collect import preflight_order
+from benchmark_v2_report import MAX_RAW, number, quality_failures, target, validate_entry
+from benchmark_v3 import protocol, validate_imgproxy_image
+from benchmark_v3_catalog import CASE_COUNT, SHARDS, SUITE, catalog_sha256, select_shard, smoke_cases, verify_catalog
+from benchmark_v3_fixtures import verify_manifest
+
+ARCHES = ('amd64', 'arm64')
+MODES = ENGINES[:-1]
+REASONS = ('reference_error', 'engine_error', 'deadline', 'pixels',
+           'cpu_per_request', 'latency_p50', 'latency_p95', 'peak_memory')
+REFERENCE, ENGINE, DEADLINE, PIXELS, CPU, P50, P95, MEMORY = (1 << i for i in range(len(REASONS)))
+PERFORMANCE = CPU | P50 | P95 | MEMORY
+PINS = ROOT / 'benchmarks/versions-v3.json'
+
+
+def qualified(passing_cases):
+    return passing_cases * 100 > CASE_COUNT * 90
+
+
+@lru_cache(maxsize=256)
+def reason_names(mask):
+    return tuple(reason for i, reason in enumerate(REASONS) if mask & (1 << i))
+
+
+def unique_keys(pairs):
+    result = {}
+    for k, v in pairs:
+        if k in result:
+            raise ValueError(f'Duplicate JSON key {k}')
+        result[k] = v
+    return result
+
+
+def report_files(paths):
+    for path in paths:
+        opener = gzip.open if path.suffix == '.gz' else open
+        with opener(path, 'rb') as stream:
+            raw = stream.read(MAX_RAW + 1)
+        if len(raw) > MAX_RAW:
+            raise ValueError(f'Oversized V3 shard: {path}')
+        digest = hashlib.sha256(raw).hexdigest()
+        report = json.loads(raw, object_pairs_hook=unique_keys)
+        del raw
+        yield report, digest
+        del report
+
+
+def workflow_identity(r, mode):
+    campaign, run, attempt, url = (r[k] for k in
+                                   ('campaign_id', 'workflow_run_id', 'workflow_run_attempt', 'workflow_url'))
+    if run is None and attempt is None and url is None and mode != 'measure' and isinstance(campaign, str) and campaign:
+        return campaign, run, url
+    if (not isinstance(run, str) or not re.fullmatch(r'[1-9][0-9]*', run) or campaign != run
+            or type(attempt) is not int or attempt < 1 or not isinstance(url, str)
+            or not re.fullmatch(r'https://[^/\s]+/[^/\s]+/[^/\s]+/actions/runs/' + run, url)):
+        raise ValueError('Measured V3 evidence requires one Actions run, attempt and campaign ID')
+    return campaign, run, url
+
+
+def require_cohort_keys(actual, mode):
+    repetitions = range(1, 4 if mode == 'measure' else 2)
+    shards = range(1 if mode == 'pilot' else SHARDS)
+    expected = {(arch, rep, shard) for arch in ARCHES for rep in repetitions for shard in shards}
+    if actual != expected:
+        missing = sorted(expected - actual)
+        raise ValueError(f'Incomplete {mode} cohort: {len(actual)}/{len(expected)} shards; missing {missing[:8]}')
+
+
+def validate_header(r, mode, pins, catalog_digest, settings):
+    arch, rep, shard = r['host']['architecture'], r['repetition'], r['shard_index']
+    if (type(r['schema_version']) is not int or r['schema_version'] != 3 or r['protocol_version'] != '3.0'
+            or r['suite_id'] != SUITE or r['mode'] != mode or r['status'] != 'complete'
+            or r['profile'] != ('pilot' if mode == 'pilot' else 'complete-shard')
+            or r['harness_dirty'] is not False or not re.fullmatch(r'[0-9a-f]{40}', r['harness_revision'])):
+        raise ValueError('Wrong V3 suite, protocol, mode, harness or incomplete report')
+    if (r['shard_count'] != SHARDS or type(shard) is not int or not 0 <= shard < SHARDS
+            or type(rep) is not int or not 1 <= rep <= (3 if mode == 'measure' else 1)
+            or (mode == 'pilot' and shard != 0) or arch not in ARCHES):
+        raise ValueError('Invalid V3 architecture, repetition or shard')
+    if r['versions'] != pins or r['protocol'] != settings or r['catalog_sha256'] != catalog_digest:
+        raise ValueError('Wrong V3 product pins, fixed protocol or catalog')
+    validate_client_affinity(r)
+    images = r['images']
+    for product in ('pixstride', 'imgproxy'):
+        require_native_image(images[product]['architecture'], images[product]['os'], arch)
+    validate_release_image(images['pixstride'], pins['pixstride'])
+    validate_imgproxy_image(images['imgproxy'], pins['imgproxy'], arch)
+    started, finished = (datetime.fromisoformat(r[k]) for k in ('started_at', 'finished_at'))
+    if not started.tzinfo or not finished.tzinfo or finished <= started:
+        raise ValueError('Invalid V3 collection timestamps')
+    return (arch, rep, shard), (finished - started).total_seconds()
+
+
+def register_samples(entry, fingerprints, arch, case_id, engine):
+    batches = entry['batches']
+    partial = entry.get('incomplete_batch', {}).get('latencies_ns', [])
+    retained = sum(len(b['latencies_ns']) for b in batches) + len(partial)
+    if batches:
+        # Check request samples independently of labels, supplied summaries, and CPU counters.
+        samples = [b['latencies_ns'] for b in batches] + [partial]
+    elif partial:
+        # For a short failed prefix, compare only repetitions of the same native engine/case.
+        samples = [arch, case_id, engine, entry['incomplete_batch']]
+    else:
+        return 0
+    fingerprint = hashlib.sha256(json.dumps(samples, sort_keys=True, separators=(',', ':')).encode()).digest()
+    if fingerprint in fingerprints:
+        raise ValueError('Replayed raw latency samples in V3 engine trials')
+    fingerprints.add(fingerprint)
+    return retained
+
+
+def raw_metrics(entry):
+    # Batch sizes are fixed and identical. Twice the median of batch CPU totals
+    # is proportional to CPU/request without rounding near the strict threshold.
+    cpu = sorted(b['cpu_usec'] for b in entry['batches'])
+    latencies = sorted(ns for b in entry['batches'] for ns in b['latencies_ns'])
+    return (cpu[(len(cpu) - 1) // 2] + cpu[len(cpu) // 2],
+            latencies[(len(latencies) - 1) // 2], latencies[(95 * len(latencies) + 99) // 100 - 1],
+            entry['final_counters']['memory_peak_bytes'])
+
+
+def validate_pixels(entry, reference):
+    values = entry['pixels_vs_imgproxy']
+    for bg in ('black', 'white', 'alpha'):
+        pixel = values[bg]
+        mae, rmse, maximum = (pixel[key] for key in ('mae', 'rmse', 'max_error'))
+        if (type(maximum) is not int or not 0 <= maximum <= 255
+                or pixel['exact'] is not (maximum == 0) or (mae == 0) != (maximum == 0)
+                or mae > rmse + 1e-12 or rmse > maximum + 1e-12
+                or (rmse == 0 and pixel['psnr_db'] is not None)
+                or (rmse and (not number(pixel['psnr_db'])
+                              or not math.isclose(pixel['psnr_db'], 20 * math.log10(255 / rmse), abs_tol=1e-9)))):
+            raise ValueError('Inconsistent V3 pixel comparison')
+    if (entry['output']['sha256'] == reference['output']['sha256']
+            and (entry['output']['bytes'] != reference['output']['bytes'] or not values['exact_visible_pixels'])):
+        raise ValueError('Same output digest has inconsistent size or decoded pixels')
+
+
+def validate_case(case, definition, settings, mode, fingerprints, arch):
+    if (any(case[k] != v for k, v in definition.items()) or case['status'] != 'complete'
+            or set(case['engines']) != set(ENGINES) or case['preflight_order'] != list(preflight_order(case))
+            or type(case.get('deadline_exceeded', False)) is not bool or not number(case['elapsed_seconds'], True)):
+        raise ValueError('Changed V3 case definition, engine order, duration or completion')
+    v2_mode = 'preflight' if mode == 'preflight' else 'measure'
+    reference_ok = case['engines']['imgproxy']['status'] == 'success'
+    retained = 0
+    for engine, entry in case['engines'].items():
+        validate_entry(case, engine, entry, settings, v2_mode, reference_ok)
+        if not entry['attempted'] and ('output' in entry or entry['batches'] or 'summary' in entry):
+            raise ValueError('Unattempted engine has raw requests or output')
+        if entry['status'] == 'success':
+            if 'error' in entry:
+                raise ValueError('Successful V3 trial has an engine error')
+            if v2_mode == 'measure' and min(raw_metrics(entry)) <= 0:
+                raise ValueError('Invalid V3 CPU, latency or peak memory measurement')
+            if engine in MODES and reference_ok:
+                validate_pixels(entry, case['engines']['imgproxy'])
+            for key in ('cpu_usec', 'user_usec', 'system_usec', 'nr_throttled', 'throttled_usec'):
+                if sum(b[key] for b in entry['batches']) > entry['final_counters'][key]:
+                    raise ValueError('V3 batch counters exceed lifetime service counters')
+        retained += register_samples(entry, fingerprints, arch, case['id'], engine)
+    return retained
+
+
+@dataclass
+class CaseScore:
+    # One reason mask for each architecture, Pixstride mode and repetition.
+    trials: dict = field(default_factory=dict)
+    stronger: bool = True
+    worst_ratio: float = 0
+    bottleneck: tuple = ()
+
+
+def score_observation(score, trial, case, own, ref, settings, bytes_count, ref_metrics):
+    expired = case.get('deadline_exceeded') or case['elapsed_seconds'] >= settings['case_deadline_seconds']
+    mask = DEADLINE if expired else 0
+    if ref['status'] != 'success':
+        mask |= REFERENCE
+    if own['status'] != 'success':
+        mask |= ENGINE
+    if not mask & (REFERENCE | ENGINE):
+        if quality_failures(case, own):
+            mask |= PIXELS
+        size, base = own['output']['bytes'], ref['output']['bytes']
+        bytes_count['paired_responses'] += 1
+        bytes_count['pixstride_bytes'] += size
+        bytes_count['imgproxy_bytes'] += base
+        bytes_count['smaller' if size < base else 'larger' if size > base else 'same'] += 1
+        if settings['batches']:
+            for idx, (actual, target_value, reason) in enumerate(zip(raw_metrics(own), ref_metrics,
+                                                                      (CPU, P50, P95, MEMORY))):
+                if 4 * actual > 3 * target_value:
+                    score.stronger = False
+                failed = 4 * actual > 3 * target_value if reason == MEMORY else actual >= target_value
+                if failed:
+                    mask |= reason
+                    ratio = actual / target_value
+                    distance = ratio / .75 if reason == MEMORY else ratio
+                    if distance > score.worst_ratio:
+                        score.worst_ratio = distance
+                        score.bottleneck = (*trial, REASONS[4 + idx], ratio)
+    score.trials[trial] = mask
+
+
+def increment(counts, mask):
+    counts['total_cases'] += 1
+    if mask:
+        counts['failed_cases'] += 1
+        for reason in reason_names(mask):
+            counts['loss_reasons'][reason] += 1
+    else:
+        counts['passing_cases'] += 1
+
+
+def new_counts():
+    return dict(total_cases=0, passing_cases=0, failed_cases=0, loss_reasons=Counter())
+
+
+def summarize_cases(definitions, scores, mode):
+    result = new_counts()
+    by_arch = {a: new_counts() for a in ARCHES}
+    by_mode = {m: new_counts() for m in MODES}
+    by_pair = {a: {m: new_counts() for m in MODES} for a in ARCHES}
+    by_family = defaultdict(new_counts)
+    stronger = 0
+    closest, losses = [], []
+    expected_trials = len(ARCHES) * len(MODES) * (3 if mode == 'measure' else 1)
+    for case in definitions:
+        identifier = case['id']
+        score = scores[identifier]
+        if len(score.trials) != expected_trials:
+            raise ValueError(f'Incomplete V3 trial coverage for {identifier}')
+        combined = 0
+        arch_masks, mode_masks, pair_masks = Counter(), Counter(), Counter()
+        for (arch, engine, _rep), mask in score.trials.items():
+            combined |= mask
+            arch_masks[arch] |= mask
+            mode_masks[engine] |= mask
+            pair_masks[arch, engine] |= mask
+        for arch in ARCHES:
+            increment(by_arch[arch], arch_masks[arch])
+            for engine in MODES:
+                increment(by_pair[arch][engine], pair_masks[arch, engine])
+        for engine in MODES:
+            increment(by_mode[engine], mode_masks[engine])
+        increment(by_family[case['family']], combined)
+        increment(result, combined)
+        if not combined and score.stronger:
+            stronger += 1
+        if combined:
+            losses.append(dict(id=identifier, family=case['family'], failed_trials=[
+                dict(architecture=a, engine=e, repetition=r, reasons=reason_names(mask))
+                for (a, e, r), mask in sorted(score.trials.items()) if mask]))
+            if not (combined & ~PERFORMANCE):
+                arch, engine, rep, metric, ratio = score.bottleneck
+                closest.append(dict(id=identifier, family=case['family'], architecture=arch, engine=engine,
+                                    repetition=rep, metric=metric, pixstride_to_imgproxy=ratio,
+                                    ratio_to_passing_boundary=score.worst_ratio))
+    result.update(by_architecture=by_arch, by_mode=by_mode, by_architecture_mode=by_pair,
+                  by_family=dict(sorted(by_family.items())), failed_cases_detail=losses,
+                  closest_performance_losses=sorted(closest, key=lambda x: (x['ratio_to_passing_boundary'], x['id']))[:25],
+                  passing_percent=100 * result['passing_cases'] / len(definitions),
+                  quarter_lower_all_metrics_cases=stronger if mode != 'preflight' else None,
+                  qualified=qualified(result['passing_cases']) if mode == 'measure' else None)
+    return result
+
+
+def aggregate(reports, mode='measure', pins=None, actions=None, fixtures_manifest=None):
+    """Consume (raw report dict, SHA-256 of uncompressed JSON) pairs one shard at a time."""
+    pins = json.loads(PINS.read_text()) if pins is None else pins
+    target(pins)
+    if pins['pixstride']['published'] is not True:
+        raise ValueError('V3 requires published release pins')
+    settings = protocol(mode)
+    catalog = verify_catalog()
+    selected = smoke_cases(catalog) if mode == 'pilot' else catalog
+    partitions = [selected] if mode == 'pilot' else [select_shard(catalog, i) for i in range(SHARDS)]
+    digest = catalog_sha256()
+    scores = {c['id']: CaseScore() for c in selected}
+    reports_index, fingerprints, images = {}, set(), {}
+    campaign, manifest, revision = None, None, None
+    encoded_bytes = {a: {m: Counter(paired_responses=0, pixstride_bytes=0, imgproxy_bytes=0,
+                                    smaller=0, same=0, larger=0) for m in MODES} for a in ARCHES}
+    pilot_seconds = {}
+    retained = 0
+    for report, raw_sha256 in reports:
+        try:
+            key, seconds = validate_header(report, mode, pins, digest, settings)
+            arch, rep, shard = key
+            if key in reports_index:
+                raise ValueError(f'Duplicate V3 architecture/repetition/shard {key}')
+            current = workflow_identity(report, mode)
+            attempt = report['workflow_run_attempt']
+            if actions and (current[1:] != (actions[0], actions[2]) or attempt is None
+                            or attempt > actions[1] or report['harness_revision'] != actions[3]):
+                raise ValueError('V3 evidence differs from the collecting Actions run, attempt or checkout')
+            if campaign is None:
+                campaign, revision, manifest = current, report['harness_revision'], report['fixtures']
+                verify_manifest(manifest)
+                if fixtures_manifest is not None and manifest != fixtures_manifest:
+                    raise ValueError('V3 evidence differs from the shared corpus artifact')
+                if pins.get('corpus_sha256', manifest['corpus_sha256']) != manifest['corpus_sha256']:
+                    raise ValueError('Wrong pinned V3 fixture corpus hash')
+            elif campaign != current or revision != report['harness_revision'] or manifest != report['fixtures']:
+                raise ValueError('Mixed V3 campaign, harness revision or fixture corpus')
+            image_ids = {p: report['images'][p]['image_id'] for p in ('pixstride', 'imgproxy')}
+            if images.setdefault(arch, image_ids) != image_ids:
+                raise ValueError('Mixed native image identities within V3 campaign')
+            definitions = partitions[shard]
+            if report['case_order'] != [c['id'] for c in definitions] or len(report['cases']) != len(definitions):
+                raise ValueError('Wrong V3 case order or shard coverage')
+            for case, definition in zip(report['cases'], definitions):
+                retained += validate_case(case, definition, settings, mode, fingerprints, arch)
+                ref = case['engines']['imgproxy']
+                measured = mode != 'preflight'
+                ref_metrics = raw_metrics(ref) if measured and ref['status'] == 'success' else None
+                for engine in MODES:
+                    score_observation(scores[case['id']], (arch, engine, rep), case, case['engines'][engine],
+                                      ref, settings, encoded_bytes[arch][engine], ref_metrics)
+            if mode == 'pilot':
+                pilot_seconds[arch] = {c['id']: c['elapsed_seconds'] for c in report['cases']}
+            reports_index[key] = dict(architecture=arch, repetition=rep, shard=shard,
+                                      elapsed_seconds=seconds, workflow_run_attempt=attempt, raw_sha256=raw_sha256)
+        except (KeyError, IndexError, TypeError, AttributeError, OverflowError) as error:
+            raise ValueError('Malformed V3 raw evidence: ' + str(error)) from error
+    require_cohort_keys(set(reports_index), mode)
+    outcome = summarize_cases(selected, scores, mode)
+    attempts = sorted({r['workflow_run_attempt'] for r in reports_index.values() if r['workflow_run_attempt'] is not None})
+    result = dict(schema_version=1, suite_id=SUITE, protocol_version='3.0', mode=mode,
+                  coverage_complete=True, required_passing_cases=CASE_COUNT * 90 // 100 + 1,
+                  report_count=len(reports_index), retained_timed_requests=retained,
+                  campaign_id=campaign[0], workflow_run_id=campaign[1], workflow_run_attempts=attempts,
+                  workflow_url=campaign[2], harness_revision=revision, versions=pins, images=images,
+                  catalog_sha256=digest, corpus_sha256=manifest['corpus_sha256'], protocol=settings,
+                  encoded_bytes=encoded_bytes, raw_reports=[reports_index[k] for k in sorted(reports_index)], **outcome)
+    if mode == 'pilot':
+        result['pilot_case_seconds'] = pilot_seconds
+    return result
+
+
+def markdown(r):
+    mode = r['mode']
+    label = {'pilot': 'Pilot', 'preflight': 'Preflight', 'measure': 'Measured campaign'}[mode]
+    count, total = r['passing_cases'], r['total_cases']
+    if mode == 'measure':
+        threshold = 'met' if r['qualified'] else 'missed'
+        headline = (f'**{count:,}/{total:,} distinct cases ({r["passing_percent"]:.2f}%) passed.** '
+                    f'The campaign {threshold} the threshold of {r["required_passing_cases"]:,} cases.')
+    elif mode == 'pilot':
+        headline = (f'**Pilot only.** {count}/{total} pilot cases passed the measured checks in both '
+                    'modes on both architectures for one repetition. Qualification requires the full campaign.')
+    else:
+        headline = (f'**Preflight only.** {count:,}/{total:,} cases passed the output and lifecycle '
+                    'checks in both modes on both architectures. Performance was unmeasured.')
+    lines = [f'# Pixstride benchmark V3 — {label}', '', headline, '',
+             f'Pixstride {r["versions"]["pixstride"]["version"]} and imgproxy {r["versions"]["imgproxy"]["version"]}. '
+             f'{r["report_count"]} raw shards, {r["retained_timed_requests"]:,} retained timed requests.']
+    if r['workflow_url']:
+        lines.extend(['', f'[Collection run]({r["workflow_url"]}), attempts {", ".join(map(str, r["workflow_run_attempts"]))}, '
+                      f'at harness revision `{r["harness_revision"]}`.'])
+    if mode != 'preflight':
+        lines.extend(['', 'Each passing case met its pixel budgets, used less CPU per request, had lower '
+                      'p50 and p95 latency, and used at most 75% of the reference peak cgroup memory '
+                      'in every required trial.',
+                      '', f'{r["quarter_lower_all_metrics_cases"]:,}/{total:,} cases used at most 75% '
+                      'of the reference value for all four metrics.'])
+    lines.extend(['', '## Passing cases', '', '| Architecture | Pixstride mode | Cases |',
+                  '|---|---|---:|'])
+    for a in ARCHES:
+        for m in MODES:
+            row = r['by_architecture_mode'][a][m]
+            lines.append(f'| {a} | {m} | {row["passing_cases"]:,}/{total:,} |')
+        lines.append(f'| {a} | both | {r["by_architecture"][a]["passing_cases"]:,}/{total:,} |')
+    for m in MODES:
+        lines.append(f'| both | {m} | {r["by_mode"][m]["passing_cases"]:,}/{total:,} |')
+    lines.extend(['', '## Failures', '', 'Counts refer to distinct cases. A case can have several reasons.',
+                  '', '| Reason | Cases |', '|---|---:|'])
+    for reason in REASONS:
+        lines.append(f'| {reason} | {r["loss_reasons"].get(reason, 0):,} |')
+    lines.extend(['', '| Family | Passing | Failed | Most frequent loss reasons |', '|---|---:|---:|---|'])
+    for family, row in sorted(r['by_family'].items()):
+        reasons = ', '.join(f'{k} ({v})' for k, v in sorted(row['loss_reasons'].items(), key=lambda x: (-x[1], x[0])))
+        lines.append(f'| {family} | {row["passing_cases"]}/{row["total_cases"]} | {row["failed_cases"]} | {reasons or "—"} |')
+    if r['closest_performance_losses']:
+        lines.extend(['', '### Closest cases that failed only on performance', '',
+                      'Cases are ranked by their worst ratio relative to the passing boundary. '
+                      'The CPU and latency boundaries require strict improvement.',
+                      '', '| Case | Architecture / mode / repeat | Limiting metric | Pixstride / imgproxy |',
+                      '|---|---|---|---:|'])
+        for row in r['closest_performance_losses']:
+            lines.append(f'| {row["id"]} | {row["architecture"]} / {row["engine"]} / {row["repetition"]} | '
+                         f'{row["metric"]} | {row["pixstride_to_imgproxy"]:.5f} |')
+    lines.extend(['', '## Encoded output size', '', 'Paired successful responses, one per case and repetition. '
+                  'Encoded size is descriptive and carries no qualification threshold.', '',
+                  '| Architecture | Mode | Pairs | Pixstride bytes | imgproxy bytes | Smaller / equal / larger |',
+                  '|---|---|---:|---:|---:|---:|'])
+    for a in ARCHES:
+        for m in MODES:
+            b = r['encoded_bytes'][a][m]
+            lines.append(f'| {a} | {m} | {b["paired_responses"]:,} | {b["pixstride_bytes"]:,} | '
+                         f'{b["imgproxy_bytes"]:,} | {b["smaller"]:,} / {b["same"]:,} / {b["larger"]:,} |')
+    if mode == 'pilot':
+        lines.extend(['', '## Pilot elapsed time', '', '| Case | amd64 (s) | arm64 (s) |', '|---|---:|---:|'])
+        durations = r['pilot_case_seconds']
+        for key in durations['amd64']:
+            lines.append(f'| {key} | {durations["amd64"][key]:.2f} | {durations["arm64"][key]:.2f} |')
+        for raw in r['raw_reports']:
+            lines.append(f'\n{raw["architecture"]} shard wall time was {raw["elapsed_seconds"]:.1f} seconds.')
+    return '\n'.join(lines) + '\n'
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--reports', type=Path, nargs='+', required=True)
+    parser.add_argument('--versions', type=Path, default=PINS)
+    parser.add_argument('--fixtures-manifest', type=Path, help='Independent shared corpus artifact manifest')
+    parser.add_argument('--output', type=Path, required=True)
+    parser.add_argument('--markdown', type=Path, required=True)
+    kinds = parser.add_mutually_exclusive_group()
+    kinds.add_argument('--pilot', action='store_true', help='Summarize the fixed two-architecture pilot')
+    kinds.add_argument('--preflight', action='store_true', help='Check full output coverage without timing')
+    args = parser.parse_args()
+    mode = 'pilot' if args.pilot else 'preflight' if args.preflight else 'measure'
+    try:
+        env = os.environ
+        actions = None
+        if env.get('GITHUB_ACTIONS') == 'true':
+            run = env['GITHUB_RUN_ID']
+            url = f'{env["GITHUB_SERVER_URL"]}/{env["GITHUB_REPOSITORY"]}/actions/runs/{run}'
+            actions = (run, int(env['GITHUB_RUN_ATTEMPT']), url, env['GITHUB_SHA'])
+        fixture_manifest = json.loads(args.fixtures_manifest.read_text()) if args.fixtures_manifest else None
+        result = aggregate(report_files(args.reports), mode, json.loads(args.versions.read_text()), actions, fixture_manifest)
+        for path in (args.output, args.markdown):
+            path.parent.mkdir(parents=True, exist_ok=True)
+        with args.output.open('w') as stream:
+            json.dump(result, stream, separators=(',', ':'), allow_nan=False, sort_keys=True)
+            stream.write('\n')
+        args.markdown.write_text(markdown(result))
+        print(f'V3 {mode}: {result["passing_cases"]}/{result["total_cases"]} cases passed, '
+              f'{result["report_count"]} validated shards. Qualification: {result["qualified"]}')
+    except (ValueError, OSError, KeyError, EOFError) as error:
+        parser.exit(1, f'V3 report validation failed: {error}\n')
+
+
+if __name__ == '__main__':
+    main()
