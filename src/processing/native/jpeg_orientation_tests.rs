@@ -231,3 +231,40 @@ fn disabled_autorotation_uses_stored_axes_with_explicit_flip() {
         .write_to_memory();
     same_pixels(&actual, &expected);
 }
+
+#[test]
+fn jpeg_crop_uses_per_axis_decoder_dimensions_before_resizing() {
+    let bytes = fixture(156, 117, 1, false);
+    let reduced =
+        VipsImage::new_from_buffer_with_opts(&bytes, "", VOption::new().set("shrink", 2)).unwrap();
+    assert_eq!([reduced.get_width(), reduced.get_height()], [78, 58]);
+    // Both requests select 98x59 in the source, mapping to 49x29 after JPEG shrink.
+    // Absolute offsets shrink with their axis; relative offsets stay relative.
+    for (crop, x, y) in [("0.625:0.5:noea", 29, 0), ("98.9:59.9:noea:2:0.1", 28, 6)] {
+        let r = request(&format!("c:{crop}/rs:force:34:21:1"));
+        let out = engine::process(bytes.clone(), &r, &[]).unwrap();
+        assert_eq!(out.dimensions, [34, 21]);
+        let actual = VipsImage::new_from_buffer(&out.body, "").unwrap();
+        let expected = reduced
+            .extract_area(x, y, 49, 29)
+            .unwrap()
+            .resize_with_opts(
+                (34.0 / 98.0) * (156.0 / 78.0),
+                VOption::new()
+                    .set("vscale", (21.0 / 59.0) * (117.0 / 58.0))
+                    .set("kernel", Kernel::Lanczos3 as i32),
+            )
+            .unwrap();
+        same_pixels(&actual.write_to_memory(), &expected.write_to_memory());
+    }
+}
+
+#[test]
+fn reduced_source_crop_validates_jpeg_tail_before_returning_top_rows() {
+    let data = fixture(383, 521, 1, false);
+    let r = request("c:0.5:0.5:nowe/rs:force:19:31");
+    assert!(engine::process(data.clone(), &r, &[]).is_ok());
+    for end in [data.len() * 9 / 10, data.len() - 2] {
+        assert!(engine::process(data[..end].to_vec(), &r, &[]).is_err());
+    }
+}

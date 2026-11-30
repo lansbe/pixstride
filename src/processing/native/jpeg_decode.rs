@@ -49,7 +49,7 @@ fn plan(width: i32, height: i32, r: &Request) -> Result<Option<Plan>, Error> {
     Plan::new(width, height, r, false).map(Some)
 }
 
-fn jpeg_shrink(largest_scale: f64) -> i32 {
+pub(super) fn jpeg_shrink(largest_scale: f64) -> i32 {
     [8, 4, 2]
         .into_iter()
         .find(|n| largest_scale <= 1.0 / f64::from(*n))
@@ -89,19 +89,24 @@ fn reads_all_rows(plan: &Plan, height: i32) -> bool {
     plan.target[1] == 0 || f64::from(height) * plan.scale[1] <= f64::from(plan.target[1])
 }
 
+pub(super) fn plain_pixels(head: &VipsImage) -> bool {
+    head.get_format().ok() == Some(BandFormat::Uchar) && plain_color(head)
+}
+
+fn plain_color(head: &VipsImage) -> bool {
+    matches!(head.get_bands(), 1 | 3)
+        && matches!(
+            head.get_interpretation().ok(),
+            Some(Interpretation::Srgb | Interpretation::BW)
+        )
+}
+
 pub(super) fn crop_input(
     data: &std::sync::Arc<Vec<u8>>,
     head: &VipsImage,
     r: &Request,
 ) -> Result<Option<VipsImage>, Error> {
-    if r.options.crop.is_none()
-        || !super::shared::fits_memory(head)
-        || !matches!(head.get_bands(), 1 | 3)
-        || !matches!(
-            head.get_interpretation(),
-            Ok(Interpretation::Srgb | Interpretation::BW)
-        )
-    {
+    if r.options.crop.is_none() || !super::shared::fits_memory(head) || !plain_color(head) {
         return Ok(None);
     }
     let image = super::shared::load(
@@ -115,7 +120,11 @@ pub(super) fn crop_input(
     super::shared::materialize(image).map(Some)
 }
 
-fn load(data: &std::sync::Arc<Vec<u8>>, shrink: i32, access: Access) -> Result<VipsImage, Error> {
+pub(super) fn load(
+    data: &std::sync::Arc<Vec<u8>>,
+    shrink: i32,
+    access: Access,
+) -> Result<VipsImage, Error> {
     let image = super::shared::load(
         data,
         VOption::new()
@@ -183,34 +192,30 @@ fn oriented_load(
     Ok(Some((image, p)))
 }
 
+pub(super) fn source_orientation(head: &VipsImage) -> Option<i32> {
+    match head.get_int("orientation") {
+        Ok(value) => (1..=8).contains(&value).then_some(value),
+        Err(_) if head.get_typeof("exif-ifd0-Orientation").unwrap_or(0) != 0 => None,
+        Err(_) => Some(1),
+    }
+}
+
 pub(super) fn try_load(
     data: &std::sync::Arc<Vec<u8>>,
     head: &VipsImage,
     r: &Request,
 ) -> Result<Option<(VipsImage, Plan)>, Error> {
-    if head.get_format().ok() != Some(BandFormat::Uchar)
-        || !matches!(
-            head.get_interpretation().ok(),
-            Some(Interpretation::Srgb | Interpretation::BW)
-        )
-        || !matches!(head.get_bands(), 1 | 3)
-    {
+    if !plain_pixels(head) {
         return Ok(None);
     }
     let exif = if r.auto_rotate {
-        match head.get_int("orientation") {
-            Ok(value) => value,
-            Err(_) if head.get_typeof("exif-ifd0-Orientation").unwrap_or(0) != 0 => {
-                return Ok(None)
-            }
-            Err(_) => 1,
-        }
+        let Some(value) = source_orientation(head) else {
+            return Ok(None);
+        };
+        value
     } else {
         1
     };
-    if !(1..=8).contains(&exif) {
-        return Ok(None);
-    }
     let explicit =
         r.options.rotation != Rotation::R0 || r.options.flip_horizontal || r.options.flip_vertical;
     let oriented = exif != 1 || explicit;

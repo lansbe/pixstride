@@ -10,6 +10,7 @@ Notable changes are recorded here for users, following [Keep a Changelog](https:
 
 ### Changed
 
+- Downscale eligible eight-bit JPEGs in the decoder before applying a source crop. Crop lengths and offsets use the actual decoded dimensions, matching imgproxy sampling. This can change pixels, encoded bytes and ETags.
 - Match imgproxy source crop dimensions on native paths. Relative half-pixel lengths round up and absolute decimal lengths truncate. Affected crops can change pixels and ETags.
 - Decode AVIF inputs with dav1d in the Linux native worker. AOM continues to encode AVIF output.
 - Stream the decoded first GIF frame through eligible native crops and resizes to avoid a full-frame copy.

@@ -27,8 +27,14 @@ pub(super) fn try_load(
     let orientation_requested =
         r.options.rotation != Rotation::R0 || r.options.flip_horizontal || r.options.flip_vertical;
     let oriented_webp = format == OutputFormat::Webp && orientation_requested;
-    if !matches!(format, OutputFormat::Webp | OutputFormat::Svg)
-        || (r.auto_rotate && head.get_int("orientation").unwrap_or(1) != 1)
+    let jpeg_crop = format == OutputFormat::Jpeg && r.options.crop.is_some();
+    if !(jpeg_crop || matches!(format, OutputFormat::Webp | OutputFormat::Svg))
+        || (r.auto_rotate
+            && if jpeg_crop {
+                super::jpeg_decode::source_orientation(head) != Some(1)
+            } else {
+                head.get_int("orientation").unwrap_or(1) != 1
+            })
         || (orientation_requested && r.options.crop.is_some())
         || (oriented_webp
             && (r.extra.preserve_hdr
@@ -43,8 +49,8 @@ pub(super) fn try_load(
     {
         return Ok(None);
     }
-    // The public plan and result gravity use final axes. WebP and SVG loaders
-    // take one uniform scale in the stored orientation.
+    // The public plan and result gravity use final axes. The loaders take
+    // one uniform scale in the stored orientation.
     let oriented = |width, height| match r.options.rotation {
         Rotation::R90 | Rotation::R270 => [height, width],
         _ => [width, height],
@@ -75,30 +81,27 @@ pub(super) fn try_load(
             return Ok(None);
         }
     }
-    let scale = 1.0 / preshrink;
-    let mut expected = [0; 2];
-    for axis in 0..2 {
-        // Check the entire uniform vector render, including a potentially huge
-        // axis that a subsequent force resize/crop would discard. Ceil bounds
-        // loader rounding conservatively before allocating any output pixels.
-        let dimension = f64::from(source[axis]) * scale;
-        if !dimension.is_finite() || !(0.0..=100_000.0).contains(&dimension) {
-            return Err("native reduced decode dimensions exceed limit");
+    let image = if jpeg_crop {
+        let shrink = super::jpeg_decode::jpeg_shrink(1.0 / preshrink);
+        if shrink == 1
+            || !super::jpeg_decode::plain_pixels(head)
+            || head.get_typeof("icc-profile-data").unwrap_or(0) != 0
+        {
+            return Ok(None);
         }
-        expected[axis] = dimension.ceil().max(1.0) as i32;
-    }
-    super::engine::checked(expected[0], expected[1])?;
-    let options = VOption::new()
-        .set("access", Access::Random as i32)
-        .set("fail_on", FailOn::Error as i32);
-    let options = if vector {
-        // The engine's header load already validated/sanitized this SVG. Match
-        // reference DPI compensation while retaining the shared encoded owner.
-        options.set("dpi", 96.0).set("scale", scale * 72.0 / 96.0)
+        let target = super::geometry::scaled_dimensions(selected, plan.scale)?;
+        if !super::geometry::resize_work_fits(selected, target) {
+            return Ok(None);
+        }
+        let image = super::jpeg_decode::load(data, shrink, Access::Sequential)?;
+        // Finish every JPEG scanline before a crop can discard the tail.
+        if !super::shared::fits_memory(&image) {
+            return Ok(None);
+        }
+        super::shared::materialize(image)?
     } else {
-        options.set("scale", scale)
+        load_webp_or_svg(data, source, 1.0 / preshrink, vector)?
     };
-    let image = super::shared::load(data, options)?;
     let decoded = oriented(image.get_width(), image.get_height());
     super::engine::checked(decoded[0], decoded[1])?;
     let axis_preshrink =
@@ -143,6 +146,37 @@ pub(super) fn try_load(
         plan,
         request,
     }))
+}
+
+fn load_webp_or_svg(
+    data: &Arc<Vec<u8>>,
+    source: [i32; 2],
+    scale: f64,
+    vector: bool,
+) -> Result<VipsImage, Error> {
+    let mut expected = [0; 2];
+    for axis in 0..2 {
+        // Check the entire uniform vector render, including a potentially huge
+        // axis that a subsequent force resize/crop would discard. Ceil bounds
+        // loader rounding conservatively before allocating any output pixels.
+        let dimension = f64::from(source[axis]) * scale;
+        if !dimension.is_finite() || !(0.0..=100_000.0).contains(&dimension) {
+            return Err("native reduced decode dimensions exceed limit");
+        }
+        expected[axis] = dimension.ceil().max(1.0) as i32;
+    }
+    super::engine::checked(expected[0], expected[1])?;
+    let options = VOption::new()
+        .set("access", Access::Random as i32)
+        .set("fail_on", FailOn::Error as i32);
+    let options = if vector {
+        // The engine's header load already validated/sanitized this SVG. Match
+        // reference DPI compensation while retaining the shared encoded owner.
+        options.set("dpi", 96.0).set("scale", scale * 72.0 / 96.0)
+    } else {
+        options.set("scale", scale)
+    };
+    super::shared::load(data, options)
 }
 
 #[cfg(test)]
