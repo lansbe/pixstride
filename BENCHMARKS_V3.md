@@ -15,6 +15,10 @@ The report also counts strict wins and improvements of at least 25% for each met
 
 Both services get two CPUs, 1 GiB of RAM and a 1 GiB swap allowance on a Linux host with swap enabled. Peak swap comes from the fresh service cgroup's lifetime `memory.swap.peak`. Disk reads and writes are the changes in `io.stat` block-device bytes from just before the first timed batch through the final batch, after warmup. Cache hits can yield zero physical reads. HTTP responses go to the client and the service root filesystem is read-only. The collector retains the before/after per-device counters, omits ambiguous stacked-device accounting and distinguishes an unavailable counter from a measured zero. [Linux cgroup v2](https://docs.kernel.org/admin-guide/cgroup-v2.html) · [Docker swap limits](https://docs.docker.com/engine/containers/resource_constraints/#--memory-swap-details)
 
+### Native resource pilot
+
+The eight fixed workloads produced 1,152 timed responses on AMD64 and ARM64 at candidate `0456cd0`. All eight had usable counters and matched the pixel budgets. Both engines used zero swap, read zero disk bytes and wrote zero disk bytes in every comparison. Peak RAM was strictly lower in eight cases and at least 25% lower in six. CPU, p50 and p95 were strictly lower in seven cases each. Joint wins were 0/8. [Raw pilot, image pins and summary](benchmarks/results/v3/resource-pilot-0456cd0) · [Native pilot run](https://github.com/lansbe/pixstride/actions/runs/46521821059)
+
 ## Historical qualification in protocol 3.0
 
 One case wins if all the following hold on **both AMD64 and ARM64**, in **both default and forced-native Pixstride**, in **each of three independent runs** against the corresponding imgproxy observation.
@@ -46,6 +50,8 @@ A replay of all 1,200 archived shards gives these per-metric counts. All 10,000 
 | HTTP p95 | 6,363 | 737 | 7,610 | 1,037 |
 | Peak RAM | 8,866 | 4,561 | 9,609 | 8,344 |
 | Encoded response bytes (descriptive) | 2,995 | 210 | 2,931 | 211 |
+
+Container distribution size is a per-build measurement. Summing the compressed layer sizes in the archived native OCI platform manifests gives 155,028,490 bytes for published Pixstride versus 97,850,267 for imgproxy on AMD64, and 152,569,769 versus 94,417,873 on ARM64. Per-request disk traffic is measured separately in protocol 3.1. [Published image manifests in the raw shards](benchmarks/results/v3/published-0.8.0)
 
 The candidate gained 3,408 joint wins on workloads that 0.8.0 lost. It lost 227 workloads that 0.8.0 won. The target is 9,001. Runner timing variation can affect individual wins across campaigns. [Individual gains, losses and independent comparison](benchmarks/results/v3/candidate-4bcba68/comparison.json.gz)
 
