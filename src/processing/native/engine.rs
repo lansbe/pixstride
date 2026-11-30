@@ -360,7 +360,9 @@ pub(super) fn process(mut data: Vec<u8>, r: &Request, mark: &[u8]) -> Result<Nat
             && head.get_typeof("icc-profile-data").unwrap_or(0) == 0
             && (!r.auto_rotate || head.get_int("orientation").unwrap_or(1) == 1)
         {
-            if let Some((image, plan)) = super::png_decode::try_load(data, r)? {
+            if let Some(image) = super::png_gray16::try_load(&encoded, &head, r)? {
+                image
+            } else if let Some((image, plan)) = super::png_decode::try_load(data, r)? {
                 decoded_plan = plan;
                 image
             } else {
