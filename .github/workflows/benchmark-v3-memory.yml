@@ -1,0 +1,31 @@
+name: Benchmark V3 memory diagnostics
+on:
+  push:
+    tags: ['benchmark-v3-memory-*']
+permissions:
+  actions: read
+  contents: read
+jobs:
+  profile:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: v3-corpus
+          run-id: 46350591151
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/corpus
+      - name: Record process and cgroup memory for the published images
+        run: |
+          python3 -m venv "$RUNNER_TEMP/env"
+          "$RUNNER_TEMP/env/bin/pip" install --disable-pip-version-check --only-binary=:all: Pillow==13.0.0
+          "$RUNNER_TEMP/env/bin/python" scripts/benchmark_v3_memory.py --fixtures "$RUNNER_TEMP/corpus" --output "$RUNNER_TEMP/memory.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: v3-memory-amd64
+          path: ${{ runner.temp }}/memory.json
+          retention-days: 30
