@@ -14,7 +14,7 @@ on:
         type: boolean
         default: false
   push:
-    tags: ['benchmark-v3-pilot-*', 'benchmark-v3-measure-*', 'benchmark-v3-candidate-pilot-*', 'benchmark-v3-candidate-measure-*']
+    tags: ['benchmark-v3-pilot-*', 'benchmark-v3-measure-*', 'benchmark-v3-candidate-pilot-*', 'benchmark-v3-candidate-measure-*', 'benchmark-v3-candidate-profile-*']
 permissions:
   contents: read
 
@@ -34,7 +34,8 @@ jobs:
       - name: Freeze the worker matrix
         id: plan
         env:
-          MODE: ${{ inputs.mode || ((startsWith(github.ref_name, 'benchmark-v3-measure-') || startsWith(github.ref_name, 'benchmark-v3-candidate-measure-')) && 'measure') || 'pilot' }}
+          MODE: ${{ inputs.mode || ((startsWith(github.ref_name, 'benchmark-v3-measure-') || startsWith(github.ref_name, 'benchmark-v3-candidate-measure-') || startsWith(github.ref_name, 'benchmark-v3-candidate-profile-')) && 'measure') || 'pilot' }}
+          PROFILE: ${{ startsWith(github.ref_name, 'benchmark-v3-candidate-profile-') }}
           CANDIDATE: ${{ inputs.candidate || startsWith(github.ref_name, 'benchmark-v3-candidate-') }}
         run: |
           python3 - <<'PY'
@@ -43,16 +44,18 @@ jobs:
           from benchmark_v3_catalog import SHARDS
           mode = os.environ['MODE']
           assert mode in ('pilot', 'preflight', 'measure')
+          diagnostic = os.environ['PROFILE'] == 'true'
+          shards = [0, SHARDS // 2] if diagnostic else range(1 if mode == 'pilot' else SHARDS)
           matrix = dict(include=[
               dict(arch=arch, runner=runner, shard=shard)
               for arch, runner in [('amd64', 'ubuntu-24.04'), ('arm64', 'ubuntu-24.04-arm')]
-              for shard in range(1 if mode == 'pilot' else SHARDS)
+              for shard in shards
           ])
           with open(os.environ['GITHUB_OUTPUT'], 'a') as out:
               print('mode=' + mode, file=out)
               print('candidate=' + os.environ['CANDIDATE'], file=out)
               print('matrix=' + json.dumps(matrix, separators=(',', ':')), file=out)
-              print('repetitions=' + json.dumps([1, 2, 3] if mode == 'measure' else [1]), file=out)
+              print('repetitions=' + json.dumps([1, 2, 3] if mode == 'measure' and not diagnostic else [1]), file=out)
           PY
       - name: Check the protocol and generate identical image files for all VMs
         run: |
@@ -123,7 +126,7 @@ jobs:
       candidate: ${{ needs.corpus.outputs.candidate == 'true' }}
       matrix: ${{ needs.corpus.outputs.matrix }}
   aggregate:
-    if: always() && needs.corpus.result == 'success'
+    if: always() && needs.corpus.result == 'success' && !startsWith(github.ref_name, 'benchmark-v3-candidate-profile-')
     needs: [corpus, native]
     runs-on: ubuntu-24.04
     timeout-minutes: 45
