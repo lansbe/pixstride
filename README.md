@@ -89,6 +89,8 @@ Native SVG rendering plans the raster size in the final orientation. Eligible do
 
 Native responses retain the worker's received encoded allocation through HTTP output, and RGB BMP encoding produces its owned output directly. This removes two payload copies while preserving raster alignment, frame validation and existing resource limits.
 
+For static output, the native GIF loader decodes the complete first frame. Crops and resizes that consume rows in order can stream that frame directly into the transform.
+
 Complete opaque 8-bit PNG palettes decode into owned RGB while retaining inherited palette encoding. Transparent, packed, interlaced and color-managed palettes use the native codec path; checksum and source-size validation still apply.
 
 New collections use **protocol v2.3**. Pixel comparisons read explicit BMP V5 alpha masks from either service. Earlier protocols treated the fourth byte of BI_RGB32 as padding, including files with those masks. Protocol v2.3 keeps the 3,600-second case budget, sampling, quality thresholds and service limits of v2.2. The archived results identify the protocol that produced them.

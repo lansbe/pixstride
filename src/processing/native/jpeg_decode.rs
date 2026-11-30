@@ -7,12 +7,26 @@ use libvips::{
     VipsImage,
 };
 
+pub(super) fn first_page_access(format: crate::request::OutputFormat, r: &Request) -> Access {
+    // libnsgif scans the container in the header and decodes the complete
+    // selected frame before emitting its first row, even for a vertical crop.
+    if format == crate::request::OutputFormat::Gif
+        && sequential(r)
+        && !r.extra.encoding.png_interlaced
+    {
+        Access::Sequential
+    } else {
+        Access::Random
+    }
+}
+
 pub(super) fn source_access(
     format: Option<crate::request::OutputFormat>,
     head: &VipsImage,
     r: &Request,
 ) -> Access {
     if format == Some(crate::request::OutputFormat::Tiff)
+        && r.options.crop.is_none()
         && sequential(r)
         && Plan::new(head.get_width(), head.get_height(), r, false)
             .is_ok_and(|p| reads_all_rows(&p, head.get_height()))
@@ -53,7 +67,7 @@ fn sequential(r: &Request) -> bool {
     r.extra.max_bytes == 0
         && !r.extra.encoding.png_quantize
         && !r.extra.smart
-        && r.options.crop.is_none()
+        && !r.extra.crop_smart
         && r.options.rotation == Rotation::R0
         && !r.options.flip_vertical
         && r.options.padding == Default::default()
@@ -317,6 +331,82 @@ mod tests {
             source_access(Some(Tiff), &head, &request("ar:0/rs:fit:640:640")),
             Access::Sequential
         );
+    }
+
+    #[test]
+    fn gif_first_page_streams_only_for_monotonic_consumers() {
+        use crate::request::OutputFormat::{Gif, Tiff};
+        for options in ["rs:fit:24:12", "rs:fill:16:2/g:so", "c:4:3:so"] {
+            assert_eq!(
+                first_page_access(Gif, &request(options)),
+                Access::Sequential
+            );
+            assert_eq!(first_page_access(Tiff, &request(options)), Access::Random);
+        }
+        for options in [
+            "rot:90",
+            "fl:0:1",
+            "trim:10",
+            "rs:fit:4:3/mb:128",
+            "c:4:3:sm",
+        ] {
+            assert_eq!(first_page_access(Gif, &request(options)), Access::Random);
+        }
+    }
+
+    #[test]
+    fn static_gif_preserves_first_frame_composition_and_container_limits() {
+        use crate::request::OutputFormat::{Bmp, Gif};
+        use gif::{DisposalMethod, Encoder, Frame};
+        use std::borrow::Cow;
+        let mut source = Vec::new();
+        {
+            let mut encoder = Encoder::new(&mut source, 5, 4, &[0, 0, 0, 255, 0, 0]).unwrap();
+            let first = Frame {
+                left: 1,
+                top: 1,
+                width: 2,
+                height: 2,
+                palette: Some(vec![0, 0, 0, 20, 180, 60]),
+                transparent: Some(0),
+                dispose: DisposalMethod::Previous,
+                buffer: Cow::Borrowed(&[1, 0, 0, 1]),
+                ..Default::default()
+            };
+            let second = Frame {
+                width: 5,
+                height: 4,
+                dispose: DisposalMethod::Background,
+                buffer: Cow::Owned(vec![1; 20]),
+                ..Default::default()
+            };
+            encoder.write_frame(&first).unwrap();
+            encoder.write_frame(&second).unwrap();
+        }
+        super::super::engine::initialize().unwrap();
+        let baseline = super::super::engine::load(&source, 1, false).unwrap();
+        let expected = super::super::raster::export(&baseline).unwrap();
+        assert_eq!(&expected[(5 + 1) * 4..(5 + 2) * 4], &[20, 180, 60, 255]);
+        assert_eq!(expected[(5 + 2) * 4 + 3], 0);
+        let mut r = request("maf:2");
+        r.format = Some(Bmp);
+        let output = super::super::engine::process(source.clone(), &r, &[]).unwrap();
+        let (w, h, bands, pixels) = crate::image::BmpView::parse(&output.body)
+            .unwrap()
+            .decode_native()
+            .unwrap();
+        assert_eq!((w, h, bands), (5, 4, 4));
+        assert_eq!(pixels.as_slice(), &*expected);
+        assert!(
+            super::super::engine::process(source[..source.len() / 2].to_vec(), &r, &[]).is_err()
+        );
+        r.format = Some(Gif);
+        let animation = super::super::engine::process(source.clone(), &r, &[]).unwrap();
+        let pages = super::super::engine::load(&animation.body, 2, false).unwrap();
+        assert_eq!((pages.get_n_pages(), pages.get_height()), (2, 8));
+        r.format = Some(Bmp);
+        r.extra.max_source_pixels = 39;
+        assert!(super::super::engine::process(source, &r, &[]).is_err());
     }
 
     #[test]

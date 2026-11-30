@@ -235,12 +235,13 @@ pub(super) fn process(mut data: Vec<u8>, r: &Request, mark: &[u8]) -> Result<Nat
         },
     );
     let data = encoded.as_slice();
+    let source_format = sniff(data).unwrap_or(OutputFormat::Png);
     let head = load_with_owner(
         data,
         1,
         r.extra.enforce_thumbnail,
         Some(&encoded),
-        Access::Random,
+        super::jpeg_decode::first_page_access(source_format, r),
     )?;
     let frame_height = head.get_page_height().max(1);
     let origin = [head.get_width() as usize, frame_height as usize];
@@ -256,7 +257,6 @@ pub(super) fn process(mut data: Vec<u8>, r: &Request, mark: &[u8]) -> Result<Nat
     {
         return Err("native source pixel budget exceeded");
     }
-    let source_format = sniff(data).unwrap_or(OutputFormat::Png);
     let preferred = if r.extra.preferred.is_empty() {
         &[OutputFormat::Jpeg, OutputFormat::Png, OutputFormat::Gif][..]
     } else {
