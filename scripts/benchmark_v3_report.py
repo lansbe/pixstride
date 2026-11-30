@@ -17,9 +17,11 @@ from benchmark_fixtures import ROOT
 from benchmark_release import validate_release_image
 from benchmark_report import validate_client_affinity
 from benchmark_runtime import ENGINES, require_native_image
+from benchmark_v2_candidate import validate_image as validate_candidate_image
 from benchmark_v2_collect import preflight_order
 from benchmark_v2_report import MAX_RAW, number, quality_failures, target, validate_entry
 from benchmark_v3 import protocol, validate_imgproxy_image
+from benchmark_v3_candidate import validate_pins as validate_candidate_pins
 from benchmark_v3_catalog import CASE_COUNT, SHARDS, SUITE, catalog_sha256, select_shard, smoke_cases, verify_catalog
 from benchmark_v3_fixtures import verify_manifest
 
@@ -85,7 +87,7 @@ def require_cohort_keys(actual, mode):
         raise ValueError(f'Incomplete {mode} cohort: {len(actual)}/{len(expected)} shards; missing {missing[:8]}')
 
 
-def validate_header(r, mode, pins, catalog_digest, settings):
+def validate_header(r, mode, pins, catalog_digest, settings, candidate_revision):
     arch, rep, shard = r['host']['architecture'], r['repetition'], r['shard_index']
     if (type(r['schema_version']) is not int or r['schema_version'] != 3 or r['protocol_version'] != '3.0'
             or r['suite_id'] != SUITE or r['mode'] != mode or r['status'] != 'complete'
@@ -102,7 +104,12 @@ def validate_header(r, mode, pins, catalog_digest, settings):
     images = r['images']
     for product in ('pixstride', 'imgproxy'):
         require_native_image(images[product]['architecture'], images[product]['os'], arch)
-    validate_release_image(images['pixstride'], pins['pixstride'])
+    if candidate_revision is None:
+        validate_release_image(images['pixstride'], pins['pixstride'])
+    else:
+        if r['harness_revision'] != candidate_revision:
+            raise ValueError('V3 candidate must use its declared source checkout as the harness')
+        validate_candidate_image(images['pixstride'], pins['pixstride'], candidate_revision, arch)
     validate_imgproxy_image(images['imgproxy'], pins['imgproxy'], arch)
     started, finished = (datetime.fromisoformat(r[k]) for k in ('started_at', 'finished_at'))
     if not started.tzinfo or not finished.tzinfo or finished <= started:
@@ -285,17 +292,26 @@ def summarize_cases(definitions, scores, mode):
     return result
 
 
-def aggregate(reports, mode='measure', pins=None, actions=None, fixtures_manifest=None):
+def aggregate(reports, mode='measure', pins=None, actions=None, fixtures_manifest=None, *, candidate_revision=None):
     """Consume (raw report dict, SHA-256 of uncompressed JSON) pairs one shard at a time."""
-    pins = json.loads(PINS.read_text()) if pins is None else pins
+    canonical = json.loads(PINS.read_text())
+    if pins is None:
+        pins = canonical
     target(pins)
-    if pins['pixstride']['published'] is not True:
-        raise ValueError('V3 requires published release pins')
+    digest = catalog_sha256()
+    if canonical.get('catalog_sha256', digest) != digest:
+        raise ValueError('V3 published baseline differs from the catalog lock')
+    if candidate_revision is None:
+        if pins['pixstride']['published'] is not True or type(pins['schema_version']) is not int or pins != canonical:
+            raise ValueError('Published V3 reports require the committed release pins')
+    else:
+        validate_candidate_pins(pins, canonical)
+        if pins['pixstride']['candidate']['revision'] != candidate_revision:
+            raise ValueError('Independent candidate build pins differ from the selected revision')
     settings = protocol(mode)
     catalog = verify_catalog()
     selected = smoke_cases(catalog) if mode == 'pilot' else catalog
     partitions = [selected] if mode == 'pilot' else [select_shard(catalog, i) for i in range(SHARDS)]
-    digest = catalog_sha256()
     scores = {c['id']: CaseScore() for c in selected}
     reports_index, fingerprints, images = {}, set(), {}
     campaign, manifest, revision = None, None, None
@@ -305,7 +321,7 @@ def aggregate(reports, mode='measure', pins=None, actions=None, fixtures_manifes
     retained = 0
     for report, raw_sha256 in reports:
         try:
-            key, seconds = validate_header(report, mode, pins, digest, settings)
+            key, seconds = validate_header(report, mode, pins, digest, settings, candidate_revision)
             arch, rep, shard = key
             if key in reports_index:
                 raise ValueError(f'Duplicate V3 architecture/repetition/shard {key}')
@@ -345,6 +361,8 @@ def aggregate(reports, mode='measure', pins=None, actions=None, fixtures_manifes
             raise ValueError('Malformed V3 raw evidence: ' + str(error)) from error
     require_cohort_keys(set(reports_index), mode)
     outcome = summarize_cases(selected, scores, mode)
+    if candidate_revision is not None:
+        outcome.update(target_kind='unreleased-candidate', candidate_qualified=outcome['qualified'], qualified=None)
     attempts = sorted({r['workflow_run_attempt'] for r in reports_index.values() if r['workflow_run_attempt'] is not None})
     result = dict(schema_version=1, suite_id=SUITE, protocol_version='3.0', mode=mode,
                   coverage_complete=True, required_passing_cases=CASE_COUNT * 90 // 100 + 1,
@@ -362,10 +380,19 @@ def markdown(r):
     mode = r['mode']
     label = {'pilot': 'Pilot', 'preflight': 'Preflight', 'measure': 'Measured campaign'}[mode]
     count, total = r['passing_cases'], r['total_cases']
+    product = r['versions']['pixstride']
+    product_label = f'Pixstride {product["version"]}'
+    subject = 'The campaign'
+    qualifies = r['qualified']
+    if product['published'] is False:
+        label = f'Unreleased candidate — {label}'
+        product_label = f'Unreleased Pixstride candidate `{product["candidate"]["revision"]}` (package {product["version"]})'
+        subject = 'The unreleased candidate'
+        qualifies = r['candidate_qualified']
     if mode == 'measure':
-        threshold = 'met' if r['qualified'] else 'missed'
+        threshold = 'met' if qualifies else 'missed'
         headline = (f'**{count:,}/{total:,} distinct cases ({r["passing_percent"]:.2f}%) passed.** '
-                    f'The campaign {threshold} the threshold of {r["required_passing_cases"]:,} cases.')
+                    f'{subject} {threshold} the threshold of {r["required_passing_cases"]:,} cases.')
     elif mode == 'pilot':
         headline = (f'**Pilot only.** {count}/{total} pilot cases passed the measured checks in both '
                     'modes on both architectures for one repetition. Qualification requires the full campaign.')
@@ -373,7 +400,7 @@ def markdown(r):
         headline = (f'**Preflight only.** {count:,}/{total:,} cases passed the output and lifecycle '
                     'checks in both modes on both architectures. Performance was unmeasured.')
     lines = [f'# Pixstride benchmark V3 — {label}', '', headline, '',
-             f'Pixstride {r["versions"]["pixstride"]["version"]} and imgproxy {r["versions"]["imgproxy"]["version"]}. '
+             f'{product_label} and imgproxy {r["versions"]["imgproxy"]["version"]}. '
              f'{r["report_count"]} raw shards, {r["retained_timed_requests"]:,} retained timed requests.']
     if r['workflow_url']:
         lines.extend(['', f'[Collection run]({r["workflow_url"]}), attempts {", ".join(map(str, r["workflow_run_attempts"]))}, '
@@ -433,6 +460,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--reports', type=Path, nargs='+', required=True)
     parser.add_argument('--versions', type=Path, default=PINS)
+    parser.add_argument('--candidate-revision', help='Score an unreleased checkout using independently generated native pins')
     parser.add_argument('--fixtures-manifest', type=Path, help='Independent shared corpus artifact manifest')
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--markdown', type=Path, required=True)
@@ -449,15 +477,18 @@ def main():
             url = f'{env["GITHUB_SERVER_URL"]}/{env["GITHUB_REPOSITORY"]}/actions/runs/{run}'
             actions = (run, int(env['GITHUB_RUN_ATTEMPT']), url, env['GITHUB_SHA'])
         fixture_manifest = json.loads(args.fixtures_manifest.read_text()) if args.fixtures_manifest else None
-        result = aggregate(report_files(args.reports), mode, json.loads(args.versions.read_text()), actions, fixture_manifest)
+        result = aggregate(report_files(args.reports), mode, json.loads(args.versions.read_text()), actions,
+                           fixture_manifest, candidate_revision=args.candidate_revision)
         for path in (args.output, args.markdown):
             path.parent.mkdir(parents=True, exist_ok=True)
         with args.output.open('w') as stream:
             json.dump(result, stream, separators=(',', ':'), allow_nan=False, sort_keys=True)
             stream.write('\n')
         args.markdown.write_text(markdown(result))
+        qualification = (f'Unreleased candidate qualification: {result["candidate_qualified"]}'
+                         if args.candidate_revision else f'Qualification: {result["qualified"]}')
         print(f'V3 {mode}: {result["passing_cases"]}/{result["total_cases"]} cases passed, '
-              f'{result["report_count"]} validated shards. Qualification: {result["qualified"]}')
+              f'{result["report_count"]} validated shards. {qualification}')
     except (ValueError, OSError, KeyError, EOFError) as error:
         parser.exit(1, f'V3 report validation failed: {error}\n')
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run the published images against the frozen V3 corpus on native Linux."""
+"""Run a published or unreleased Pixstride image against the frozen V3 corpus on native Linux."""
 import argparse
 import contextlib
 import datetime as dt
@@ -18,12 +18,13 @@ from benchmark_fixtures import PILLOW_VERSION, ROOT
 from benchmark_release import capture_release, identity, manifest, platform
 from benchmark_runtime import Docker, architecture, require_native_image
 from benchmark_v2 import protocol as v2_protocol
+from benchmark_v2_candidate import validate_image as validate_candidate_image
 from benchmark_v2_collect import collect
+from benchmark_v3_candidate import VERSIONS, validate_pins as validate_candidate_pins
 from benchmark_v3_catalog import SHARDS, SUITE, catalog_sha256, select_shard, smoke_cases, verify_catalog
 from benchmark_v3_fixtures import verify
 from release_policy import version_key
 
-VERSIONS = ROOT / 'benchmarks/versions-v3.json'
 CASE_DEADLINE_SECONDS = 600
 
 
@@ -63,14 +64,22 @@ def collection_metadata(revision, campaign_id, environment):
     return dict(campaign_id=run_id, workflow_run_id=run_id, workflow_run_attempt=int(attempt), workflow_url=url)
 
 
-def load_versions():
+def load_versions(path=None):
     pins = json.loads(VERSIONS.read_text())
     if (pins['schema_version'] != 1 or pins['pillow'] != PILLOW_VERSION
             or pins['pixstride'].get('published') is not True
             or not re.fullmatch(r'[^\s@]+@sha256:[0-9a-f]{64}', pins['imgproxy']['image'])):
         raise ValueError('V3 requires the published image pins and fixed decoder')
+    if 'catalog_sha256' in pins and pins['catalog_sha256'] != catalog_sha256():
+        raise ValueError('V3 published baseline differs from the catalog lock')
     identity(pins['pixstride'])
     version_key(pins['imgproxy']['version'])
+    if path is not None:
+        selected = json.loads(Path(path).read_text())
+        if selected['pixstride'].get('published') is False:
+            return validate_candidate_pins(selected, pins)
+        if type(selected['schema_version']) is not int or selected != pins:
+            raise ValueError('Published V3 collection requires the committed release pins')
     return pins
 
 
@@ -88,11 +97,23 @@ def validate_imgproxy_image(image, pins, arch):
         raise ValueError('Inspected imgproxy config differs from the native platform manifest')
 
 
-def inspect_images(docker, owner, pins, arch):
-    images = {product: docker.image(pins[product]['image']) for product in ('pixstride', 'imgproxy')}
-    own, ref = images['pixstride'], images['imgproxy']
+def inspect_images(docker, owner, pins, arch, harness_revision=None, candidate_revision=None, pixstride_image=None):
+    product = pins['pixstride']
+    if product['published']:
+        if candidate_revision is not None or pixstride_image is not None:
+            raise ValueError('Published V3 collection cannot accept candidate image arguments')
+        own = docker.image(product['image'])
+    else:
+        if (candidate_revision != harness_revision or candidate_revision != product['candidate']['revision']
+                or pixstride_image != product['images'][arch]):
+            raise ValueError('V3 candidate arguments must match the checkout, source revision and native image pin')
+        own = docker.image(pixstride_image, candidate_revision)
     own['capabilities'] = json.loads(docker.probe(own['reference'], ['capabilities'], owner, 'pixstride'))
-    capture_release(docker, own, pins['pixstride'])
+    if product['published']:
+        capture_release(docker, own, product)
+    else:
+        validate_candidate_image(own, product, harness_revision, arch)
+    ref = docker.image(pins['imgproxy']['image'])
     ref['version'] = docker.probe(ref['reference'], ['imgproxy', 'version'], owner, 'imgproxy')
     index_text, index = manifest(docker.manifest(ref['reference']), ref['reference'].rsplit('@', 1)[1])
     digest = platform(index, ref)
@@ -100,7 +121,7 @@ def inspect_images(docker, owner, pins, arch):
     child_text, _ = manifest(docker.manifest(child_ref), digest)
     ref['release'] = dict(index_manifest=index_text, platform_manifest=child_text)
     validate_imgproxy_image(ref, pins['imgproxy'], arch)
-    return images
+    return {'pixstride': own, 'imgproxy': ref}
 
 
 def encoded(value):
@@ -196,7 +217,7 @@ def run(args):
                         **collection_metadata(revision, args.campaign_id, os.environ))
             if dirty and os.environ.get('GITHUB_ACTIONS') == 'true':
                 raise ValueError('The Actions harness checkout must be clean')
-            pins = load_versions()
+            pins = load_versions(args.versions)
             meta.update(versions=pins, catalog_sha256=catalog_sha256(), fixtures=verify(args.fixtures))
             if 'corpus_sha256' in pins and pins['corpus_sha256'] != meta['fixtures']['corpus_sha256']:
                 raise ValueError('V3 fixture bytes differ from the pinned reference corpus')
@@ -209,7 +230,8 @@ def run(args):
             with isolate_client(cpus) as client:
                 meta['host'] = host_metadata(cpus, available, client)
                 meta['host']['docker'] = json.loads(docker.run('version', '--format', '{{json .Server}}'))['Version']
-                meta['images'] = inspect_images(docker, owner, pins, arch)
+                meta['images'] = inspect_images(docker, owner, pins, arch, revision,
+                                                args.candidate_revision, args.pixstride_image)
                 stream = output.enter_context(args.output.open('wb', buffering=0))
                 writer = ShardWriter(stream, meta)
                 collect_shard(writer, cases, docker, meta['images'], args.fixtures, cpus, client, owner,
@@ -232,6 +254,9 @@ def main():
     parser.add_argument('--shard-index', type=int, required=True)
     parser.add_argument('--repetition', type=int, default=1)
     parser.add_argument('--campaign-id', default=os.environ.get('BENCHMARK_CAMPAIGN_ID'))
+    parser.add_argument('--versions', type=Path, help='Generated candidate pins, or the committed release pins')
+    parser.add_argument('--candidate-revision', help='Full candidate commit SHA from both native builds')
+    parser.add_argument('--pixstride-image', help='Local native candidate image config ID')
     parser.add_argument('--docker', default='docker')
     args = parser.parse_args()
     try:

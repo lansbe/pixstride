@@ -21,7 +21,8 @@ import test_benchmark_v2_runner as v2_http
 class RunnerV3Tests(unittest.TestCase):
     def run_pilot(self, cases, root, fixture_hash=None):
         args = SimpleNamespace(output=root / 'report.json', mode='pilot', shard_index=0, repetition=1,
-                               fixtures=root, campaign_id=None, architecture=None, docker='docker')
+                               fixtures=root, campaign_id=None, architecture=None, docker='docker',
+                               versions=None, candidate_revision=None, pixstride_image=None)
         images = {product: {'reference': 'test'} for product in ('pixstride', 'imgproxy')}
         with contextlib.ExitStack() as mocks:
             # Replace only native host/registry discovery and select the test's fixture(s).

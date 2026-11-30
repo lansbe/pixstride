@@ -19,6 +19,7 @@ from benchmark_metrics import balanced_orders, summarize_batches
 from benchmark_runtime import ENGINES
 from benchmark_v2_collect import MIMES, preflight_order
 from benchmark_v3 import protocol
+from benchmark_v3_candidate import assemble
 from benchmark_v3_catalog import catalog_sha256, fixture_specs, smoke_cases, verify_catalog
 from test_benchmark_release import release_fixture
 
@@ -79,6 +80,7 @@ def shard(arch, cases):
     fixtures = dict(schema_version=1, suite_id=report.SUITE, catalog_sha256=catalog_sha256(), sources=SOURCES,
                     generator=dict(pillow=PILLOW_VERSION), files=files)
     fixtures['corpus_sha256'] = corpus_hash(fixtures)
+    versions.update(catalog_sha256=catalog_sha256(), corpus_sha256=fixtures['corpus_sha256'])
     return dict(schema_version=3, suite_id=report.SUITE, protocol_version='3.0', mode='pilot', profile='pilot',
                 status='complete', campaign_id='1234', workflow_run_id='1234', workflow_run_attempt=1,
                 workflow_url='https://github.com/example/pixstride/actions/runs/1234', harness_revision='f'*40,
@@ -102,10 +104,127 @@ class V3EvidenceTests(unittest.TestCase):
         cls.pilot = smoke_cases(cls.catalog)
         cls.shards = [shard(a, cls.pilot) for a in report.ARCHES]
 
-    def run_pilot(self, shards, **kwargs):
+    def setUp(self):
+        directory = self.enterContext(tempfile.TemporaryDirectory())
+        canonical = Path(directory) / 'versions-v3.json'
+        canonical.write_text(json.dumps(self.shards[0]['versions']))
+        self.enterContext(patch.object(report, 'PINS', canonical))
+
+    def run_pilot(self, shards, pins=None, **kwargs):
         with patch.object(report, 'verify_catalog', return_value=self.catalog):
             return report.aggregate(((s, hash_text(str(i))) for i, s in enumerate(shards)),
-                                    'pilot', self.shards[0]['versions'], **kwargs)
+                                    'pilot', pins or self.shards[0]['versions'], **kwargs)
+
+    def candidate_cohort(self):
+        data = copy.deepcopy(self.shards)
+        committed = data[0]['versions']
+        revision = data[0]['harness_revision']
+        source = dict(revision=revision, tree='9'*40, dockerfile_sha256='a'*64, cargo_lock_sha256='b'*64)
+        manifests = []
+        for r in data:
+            arch = r['host']['architecture']
+            image_id = 'sha256:' + hash_text('private-' + arch)
+            inspected = dict(reference=image_id, image_id=image_id, architecture=arch, os='linux', repo_digests=[],
+                             labels={'org.opencontainers.image.revision': revision}, candidate=dict(source))
+            manifests.append(dict(schema_version=1, published=False, architecture=arch, version='0.8.0',
+                                  candidate=dict(source), image=inspected))
+            r['images']['pixstride'] = {**inspected, 'capabilities': {'version': '0.8.0'}}
+        pins = assemble(manifests, committed, source)
+        for r in data:
+            r['versions'] = copy.deepcopy(pins)
+        return data, pins, revision
+
+    def test_published_pins_must_match_the_harness_even_if_shards_agree(self):
+        original = self.shards[0]['versions']
+        for change in ('product', 'comparator', 'catalog', 'corpus', 'missing_pin', 'schema'):
+            with self.subTest(change=change):
+                pins = copy.deepcopy(original)
+                if change == 'product': pins['pixstride']['image'] = 'example.org/other@sha256:' + 'f'*64
+                elif change == 'comparator': pins['imgproxy']['image'] = 'example.org/other@sha256:' + 'f'*64
+                elif change == 'catalog': pins['catalog_sha256'] = 'b'*64
+                elif change == 'corpus': pins['corpus_sha256'] = 'b'*64
+                elif change == 'missing_pin': del pins['catalog_sha256']
+                elif change == 'schema': pins['schema_version'] = True
+                rows = [{**r, 'versions': pins} for r in self.shards]
+                with self.assertRaisesRegex(ValueError, 'committed release pins'):
+                    self.run_pilot(rows, pins)
+        bad_catalog = {**original, 'catalog_sha256': 'b'*64}
+        report.PINS.write_text(json.dumps(bad_catalog))
+        with self.assertRaisesRegex(ValueError, 'catalog lock'):
+            self.run_pilot([{**r, 'versions': bad_catalog} for r in self.shards], bad_catalog)
+
+    def test_historical_published_pins_replay_from_their_original_baseline(self):
+        old = {k: v for k, v in self.shards[0]['versions'].items() if k not in ('catalog_sha256', 'corpus_sha256')}
+        report.PINS.write_text(json.dumps(old))
+        replay = self.run_pilot([{**r, 'versions': old} for r in self.shards], old)
+        self.assertEqual(replay['passing_cases'], len(self.pilot))
+        self.assertEqual(replay['versions'], old)
+
+    def test_only_explicit_candidate_profile_accepts_independent_native_pins(self):
+        data, pins, revision = self.candidate_cohort()
+        result = self.run_pilot(data, pins, candidate_revision=revision, fixtures_manifest=data[0]['fixtures'])
+        self.assertEqual(result['target_kind'], 'unreleased-candidate')
+        self.assertEqual(result['passing_cases'], len(self.pilot))
+        self.assertIsNone(result['candidate_qualified'])
+        self.assertIsNone(result['qualified'])
+        self.assertIn('Unreleased candidate', report.markdown(result))
+        self.assertIn(revision, report.markdown(result))
+        for rows, selected, supplied_sha in [(data, pins, None), (data, pins, '7'*40),
+                                              (data, self.shards[0]['versions'], revision),
+                                              (self.shards, pins, revision)]:
+            with self.subTest(sha=supplied_sha), self.assertRaises(ValueError):
+                self.run_pilot(rows, selected, candidate_revision=supplied_sha)
+        release = self.run_pilot(self.shards)
+        self.assertNotIn('candidate_qualified', release)
+        self.assertNotIn('Unreleased candidate', report.markdown(release))
+
+    def test_candidate_source_platform_and_committed_policy_substitutions_fail(self):
+        templates, pins, revision = self.candidate_cohort()
+        for change in ('known-corpus', 'catalog', 'reference', 'source', 'label', 'image', 'version',
+                       'published', 'harness', 'architecture', 'generated-pins'):
+            with self.subTest(change=change):
+                data = copy.deepcopy(templates)
+                selected = copy.deepcopy(pins)
+                r = data[1]
+                own = r['images']['pixstride']
+                if change == 'known-corpus': selected['corpus_sha256'] = 'a'*64
+                elif change == 'catalog': selected['catalog_sha256'] = 'b'*64
+                elif change == 'reference': selected['imgproxy']['version'] = '4.0.250'
+                elif change == 'source': own['candidate']['tree'] = 'b'*40
+                elif change == 'label': own['labels']['org.opencontainers.image.revision'] = 'b'*40
+                elif change == 'image': own['image_id'] = 'sha256:' + '8'*64
+                elif change == 'version': own['capabilities']['version'] = '9.0.0'
+                elif change == 'published': own['release'] = {'version': '0.8.0'}
+                elif change == 'harness': r['harness_revision'] = 'c'*40
+                elif change == 'architecture': own['architecture'] = 'amd64'
+                elif change == 'generated-pins':
+                    # A shard cannot supply its own source identity in place of both build manifests.
+                    r['versions']['pixstride']['candidate']['tree'] = own['candidate']['tree'] = 'b'*40
+                if change in ('known-corpus', 'catalog', 'reference'):
+                    for item in data:
+                        item['versions'] = selected
+                with self.assertRaises(ValueError):
+                    self.run_pilot(data, selected, candidate_revision=revision)
+
+    def test_passing_measured_candidate_has_a_separate_qualification(self):
+        # Exercise the normal reducer with a small catalog and every architecture, mode and repetition.
+        data, pins, revision = self.candidate_cohort()
+        def reports():
+            for template in data:
+                arch = template['host']['architecture']
+                for rep in range(1, 4):
+                    cases = [{**c, 'engines': {e: entry(c, e, arch, rep) for e in ENGINES}} for c in self.pilot]
+                    for raw in cases:
+                        raw.update(status='complete', elapsed_seconds=3.75, preflight_order=list(preflight_order(raw)))
+                    yield {**template, 'shard_count': 1, 'repetition': rep, 'cases': cases, 'mode': 'measure',
+                           'protocol': protocol('measure'), 'profile': 'complete-shard'}, hash_text(f'{arch}:{rep}')
+        with patch.object(report, 'CASE_COUNT', len(self.pilot)), patch.object(report, 'SHARDS', 1), \
+                patch.object(report, 'verify_catalog', return_value=self.pilot), \
+                patch.object(report, 'select_shard', return_value=self.pilot):
+            result = report.aggregate(reports(), 'measure', pins, candidate_revision=revision)
+        self.assertTrue(result['candidate_qualified'])
+        self.assertIsNone(result['qualified'])
+        self.assertIn('The unreleased candidate met the threshold', report.markdown(result))
 
     def test_strict_threshold_and_intersection_across_all_twelve_observations(self):
         self.assertFalse(report.qualified(9000))

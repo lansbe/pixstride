@@ -62,6 +62,7 @@
 !/.github/workflows/benchmark-v2-candidate.yml
 !/.github/workflows/benchmark-v3.yml
 !/.github/workflows/benchmark-v3-native.yml
+!/.github/workflows/benchmark-v3-build.yml
 !/.github/workflows/allocator-diagnostics.yml
 !/.github/dependabot.yml
 !/.github/checks/

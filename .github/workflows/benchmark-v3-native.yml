@@ -8,6 +8,9 @@ on:
       repetition:
         required: true
         type: number
+      candidate:
+        required: true
+        type: boolean
       matrix:
         required: true
         type: string
@@ -41,13 +44,35 @@ jobs:
         with:
           version: v0.38.1
           driver: docker
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        if: inputs.candidate
+        with:
+          name: v3-candidate-pins
+          path: ${{ runner.temp }}/pins
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        if: inputs.candidate
+        with:
+          name: v3-candidate-image-${{ matrix.arch }}
+          path: ${{ runner.temp }}/image
+      - name: Load the candidate built for this architecture
+        if: inputs.candidate
+        run: |
+          gzip -dc "$RUNNER_TEMP/image/image.tar.gz" | docker load
+          image_id=$(jq -er --arg arch "$ARCH" '.pixstride.images[$arch]' "$RUNNER_TEMP/pins/candidate-pins.json")
+          test "$(docker image inspect --format '{{.Id}}' "$image_id")" = "$image_id"
+          echo "CANDIDATE_IMAGE_ID=$image_id" >> "$GITHUB_ENV"
+          rm "$RUNNER_TEMP/image/image.tar.gz"
       - name: Run the pinned images on the native host
         id: collect
         run: |
           python3 -m venv "$RUNNER_TEMP/bench-env"
           python="$RUNNER_TEMP/bench-env/bin/python"
           "$python" -m pip install --disable-pip-version-check --only-binary=:all: Pillow==13.0.0
-          "$python" scripts/benchmark_v3.py --fixtures "$RUNNER_TEMP/corpus" \
+          args=()
+          if [[ -n "${CANDIDATE_IMAGE_ID:-}" ]]; then
+            args+=(--versions "$RUNNER_TEMP/pins/candidate-pins.json" --candidate-revision "$GITHUB_SHA" --pixstride-image "$CANDIDATE_IMAGE_ID")
+          fi
+          "$python" scripts/benchmark_v3.py "${args[@]}" --fixtures "$RUNNER_TEMP/corpus" \
             --mode "$MODE" --architecture "$ARCH" --repetition "$REPETITION" \
             --shard-index "$SHARD" --output "$RUNNER_TEMP/report.json"
       - name: Retain raw observations and check container cleanup

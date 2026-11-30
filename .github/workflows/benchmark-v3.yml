@@ -9,8 +9,12 @@ on:
         options: [pilot, measure, preflight]
         default: pilot
         required: true
+      candidate:
+        description: Build and measure the unreleased source at this commit
+        type: boolean
+        default: false
   push:
-    tags: ['benchmark-v3-pilot-*', 'benchmark-v3-measure-*']
+    tags: ['benchmark-v3-pilot-*', 'benchmark-v3-measure-*', 'benchmark-v3-candidate-pilot-*', 'benchmark-v3-candidate-measure-*']
 permissions:
   contents: read
 
@@ -22,6 +26,7 @@ jobs:
       matrix: ${{ steps.plan.outputs.matrix }}
       repetitions: ${{ steps.plan.outputs.repetitions }}
       mode: ${{ steps.plan.outputs.mode }}
+      candidate: ${{ steps.plan.outputs.candidate }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -29,7 +34,8 @@ jobs:
       - name: Freeze the worker matrix
         id: plan
         env:
-          MODE: ${{ inputs.mode || (startsWith(github.ref_name, 'benchmark-v3-measure-') && 'measure') || 'pilot' }}
+          MODE: ${{ inputs.mode || ((startsWith(github.ref_name, 'benchmark-v3-measure-') || startsWith(github.ref_name, 'benchmark-v3-candidate-measure-')) && 'measure') || 'pilot' }}
+          CANDIDATE: ${{ inputs.candidate || startsWith(github.ref_name, 'benchmark-v3-candidate-') }}
         run: |
           python3 - <<'PY'
           import json, os, sys
@@ -44,6 +50,7 @@ jobs:
           ])
           with open(os.environ['GITHUB_OUTPUT'], 'a') as out:
               print('mode=' + mode, file=out)
+              print('candidate=' + os.environ['CANDIDATE'], file=out)
               print('matrix=' + json.dumps(matrix, separators=(',', ':')), file=out)
               print('repetitions=' + json.dumps([1, 2, 3] if mode == 'measure' else [1]), file=out)
           PY
@@ -75,7 +82,7 @@ jobs:
           if-no-files-found: error
           retention-days: 90
   reference:
-    if: needs.corpus.outputs.mode == 'pilot'
+    if: needs.corpus.outputs.mode == 'pilot' && needs.corpus.outputs.candidate != 'true'
     needs: corpus
     runs-on: ubuntu-24.04
     timeout-minutes: 240
@@ -98,8 +105,13 @@ jobs:
           name: v3-reference-contracts
           path: ${{ runner.temp }}/contracts.json
           retention-days: 30
-  native:
+  candidate-images:
     needs: corpus
+    if: needs.corpus.outputs.candidate == 'true'
+    uses: ./.github/workflows/benchmark-v3-build.yml
+  native:
+    needs: [corpus, candidate-images]
+    if: ${{ !cancelled() && needs.corpus.result == 'success' && (needs.candidate-images.result == 'success' || needs.candidate-images.result == 'skipped') }}
     strategy:
       fail-fast: false
       matrix:
@@ -108,6 +120,7 @@ jobs:
     with:
       mode: ${{ needs.corpus.outputs.mode }}
       repetition: ${{ matrix.repetition }}
+      candidate: ${{ needs.corpus.outputs.candidate == 'true' }}
       matrix: ${{ needs.corpus.outputs.matrix }}
   aggregate:
     if: always() && needs.corpus.result == 'success'
@@ -126,15 +139,24 @@ jobs:
         with:
           name: v3-corpus-manifest
           path: ${{ runner.temp }}/shared-manifest
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        if: needs.corpus.outputs.candidate == 'true'
+        with:
+          name: v3-candidate-pins
+          path: ${{ runner.temp }}/pins
       - name: Recompute quality, performance and complete coverage
         env:
           MODE: ${{ needs.corpus.outputs.mode }}
+          CANDIDATE: ${{ needs.corpus.outputs.candidate }}
         run: |
           args=()
           case "$MODE" in
             pilot) args=(--pilot);;
             preflight) args=(--preflight);;
           esac
+          if [[ "$CANDIDATE" == true ]]; then
+            args+=(--versions "$RUNNER_TEMP/pins/candidate-pins.json" --candidate-revision "$GITHUB_SHA")
+          fi
           python3 scripts/benchmark_v3_report.py "${args[@]}" \
             --fixtures-manifest "$RUNNER_TEMP/shared-manifest/manifest.json" \
             --reports "$RUNNER_TEMP"/reports/v3-raw-*/report.json.gz \

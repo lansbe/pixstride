@@ -15,6 +15,10 @@ One case wins if all the following hold on **both AMD64 and ARM64**, in **both d
 
 Each case casts one vote. The target is **at least 9,001 of 10,000**. A tie in latency or CPU, an error from either service, an exceeded pixel budget or a missing successful measurement earns no win. A missing shard prevents a complete score. A 25% memory reduction is measured per case against the reference; averaging savings across unrelated cases would give a different answer. Encoded output bytes and the stronger 25%-lower latency and CPU comparison are reported separately.
 
+## Published-image pilot
+
+Pixstride 0.8.0 met the measured thresholds for **4 of 8 pilot cases** on both architectures and in both modes. AMD64 passed 4 of 8 and ARM64 passed 6 of 8. All eight produced valid outputs within the pixel budgets. Four missed the memory threshold, including two that also missed CPU and latency thresholds. The pilot measured one repetition and retained 1,152 timed responses. The separate AMD64 correctness check decoded all 10,000 imgproxy responses and confirmed the expected dimensions, format, MIME type and single-frame output for every case. Qualification requires timing all 10,000 cases in three repetitions. [Pilot run and raw artifacts](https://github.com/lansbe/pixstride/actions/runs/46349616851)
+
 ## Coverage
 
 The suite combines source representations, geometry, encoder settings and transform chains. Boundary cases include single-pixel outputs, thin panoramas, odd dimensions and compressed sources up to the 50-million-pixel admission limit. The static output contract also exercises decoding of selected higher-precision and multi-frame inputs. Inspect any workload's source, transformation, expected dimensions and quality limits in the generated catalog. The scope is local-source sequential HTTP image processing. Remote acquisition, concurrent throughput, animation playback, cold-start latency and perceived visual quality require different measurements.
@@ -32,6 +36,8 @@ Peak memory is the container's lifetime cgroup peak, including worker descendant
 ## Running the benchmark
 
 Start the **Benchmark V3 (10,000 cases)** workflow in the Actions tab. Select `pilot` to time the fixed smoke set on both architectures, `preflight` to decode all 10,000 cases without scoring speed, or `measure` for the full performance campaign. On a commit that introduces the workflow, pushing an explicit `benchmark-v3-pilot-*` or `benchmark-v3-measure-*` Git tag starts the corresponding profile. Ordinary pushes and pull requests do not start a timing campaign. [Workflow](.github/workflows/benchmark-v3.yml)
+
+To evaluate a runtime change before release, select **Build and measure the unreleased source at this commit**, or push a `benchmark-v3-candidate-pilot-*` or `benchmark-v3-candidate-measure-*` tag. Two native builders bind their image IDs to the same source revision, Dockerfile and Cargo.lock. Workers keep the published campaign’s imgproxy image, input bytes and thresholds. The report records the unreleased commit and scores it in `candidate_qualified`. To replay it, download `v3-candidate-pins` and pass `--versions candidate-pins.json --candidate-revision COMMIT_SHA` alongside the raw reports.
 
 The full run uses 600 independent VM jobs: 100 shards on two architectures, three repetitions each. All successful trials together produce 4,320,000 timed HTTP responses. The workflow generates the image corpus once and distributes it to every runner. It retains compressed raw reports, including failed trials, and writes a JSON and Markdown summary. A pilot can validate the setup and identify bottlenecks. Its small, deliberately chosen sample cannot establish a 10,000-case win rate.
 
