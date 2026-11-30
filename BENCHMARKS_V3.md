@@ -21,6 +21,10 @@ Pixstride 0.8.0 met the measured thresholds for **4 of 8 pilot cases** on both a
 
 The repository retains both pilot shards, the reference checks, the Linux fixture manifest and the original summary in `benchmarks/results/v3/pilot-0.8.0/`. Recompute that historical pilot using harness commit `9e7eb14d4d6a094ca467541bf977db0ca83b7ecb`. The current reporter also reports CPU in milliseconds per request, latency in milliseconds and peak memory in MiB for each architecture and mode. It gives every case the same weight and reports the number of complete, quality-checked pairs behind each comparison.
 
+## Intermediate runtime measurements
+
+The first unreleased candidate, `177785a`, had **1,068 distinct confirmed losses** among 3,100 observed workloads. Even if every other workload passed, it could win at most **8,932 of 10,000**. Collection stopped after 87 completed AMD64 shards to free runners for the subsequent candidate. Those shards retained 626,400 timed responses. A final percentage requires all 600 shards. The archive gives one failing observation for each eliminated case, the original raw shards, their SHA-256 digests, the image pins and the input manifest. [Upper bound and loss witnesses](benchmarks/results/v3/interim-177785a/upper-bound.json) · [Collection run](https://github.com/lansbe/pixstride/actions/runs/46353008145)
+
 ## Coverage
 
 The suite combines source representations, geometry, encoder settings and transform chains. Boundary cases include single-pixel outputs, thin panoramas, odd dimensions and compressed sources up to the 50-million-pixel admission limit. The static output contract also exercises decoding of selected higher-precision and multi-frame inputs. Inspect any workload's source, transformation, expected dimensions and quality limits in the generated catalog. The scope is local-source sequential HTTP image processing. Remote acquisition, concurrent throughput, animation playback, cold-start latency and perceived visual quality require different measurements.
