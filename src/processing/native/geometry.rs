@@ -1,8 +1,11 @@
 //! Native geometry uses the same bounded plans as the builtin engine.
+#[path = "geometry_transform.rs"]
+mod transform;
+
 use super::engine::checked;
 use crate::{ops as plan, request::Request, Error};
 use libvips::{
-    enums::{Angle, BandFormat, Direction, Extend, Interpretation, Kernel},
+    enums::{BandFormat, Extend, Interpretation, Kernel},
     voption::{Setter, VOption},
     VipsImage,
 };
@@ -28,23 +31,32 @@ pub(super) fn resize(
     )
 }
 
+fn scaled_dimensions([w, h]: [i32; 2], [sx, sy]: [f64; 2]) -> Result<[i32; 2], Error> {
+    let width = size(f64::from(w) * sx)?;
+    let height = size(f64::from(h) * sy)?;
+    checked(width, height)?;
+    Ok([width, height])
+}
+
+fn resize_work_fits(source: [i32; 2], target: [i32; 2]) -> bool {
+    let [w, h] = source.map(i64::from);
+    let [tw, th] = target.map(i64::from);
+    let intermediate = h * tw;
+    intermediate <= 16_000_000 && w * h + 2 * intermediate + tw * th <= 100_000_000
+}
+
 pub(super) fn resize_scale(
     image: &VipsImage,
     sx: f64,
     sy: f64,
     nearest: bool,
 ) -> Result<VipsImage, Error> {
-    let width = size(f64::from(image.get_width()) * sx)?;
-    let height = size(f64::from(image.get_height()) * sy)?;
-    checked(width, height)?;
+    let source = [image.get_width(), image.get_height()];
+    let target = scaled_dimensions(source, [sx, sy])?;
     if sx == 1.0 && sy == 1.0 {
         return Ok(image.clone());
     }
-    let source = i64::from(image.get_width()) * i64::from(image.get_height());
-    let intermediate = i64::from(image.get_height()) * i64::from(width);
-    if intermediate > 16_000_000
-        || source + 2 * intermediate + i64::from(width) * i64::from(height) > 100_000_000
-    {
+    if !resize_work_fits(source, target) {
         return Err("resize computation budget exceeded");
     }
     let options = VOption::new().set("vscale", sy).set(
@@ -129,81 +141,15 @@ fn crop(
 }
 
 pub(super) fn apply(
-    mut image: VipsImage,
+    image: VipsImage,
     r: &Request,
     vector: bool,
     decoded_plan: Option<super::scale::Plan>,
 ) -> Result<(VipsImage, super::scale::Plan), Error> {
     let o = &r.options;
     let e = &r.extra;
-    image = match o.rotation {
-        plan::Rotation::R0 => image,
-        plan::Rotation::R90 => image
-            .rot(Angle::D90)
-            .map_err(|_| "native rotation failed")?,
-        plan::Rotation::R180 => image
-            .rot(Angle::D180)
-            .map_err(|_| "native rotation failed")?,
-        plan::Rotation::R270 => image
-            .rot(Angle::D270)
-            .map_err(|_| "native rotation failed")?,
-    };
-    if o.flip_horizontal {
-        image = image
-            .flip(Direction::Horizontal)
-            .map_err(|_| "native flip failed")?;
-    }
-    if o.flip_vertical {
-        image = image
-            .flip(Direction::Vertical)
-            .map_err(|_| "native flip failed")?;
-    }
-    // Crop in final orientation so gravity and fractional offsets share one frame.
-    if let Some(c) = o.crop {
-        let values = e.crop_size.unwrap_or([c.width as f64, c.height as f64]);
-        let dims = [image.get_width(), image.get_height()];
-        let mut selected = [0; 2];
-        for i in 0..2 {
-            selected[i] = if values[i] == 0.0 {
-                dims[i]
-            } else if values[i] < 1.0 {
-                size(f64::from(dims[i]) * values[i])?
-            } else {
-                size(values[i])?
-            };
-        }
-        image = crop(
-            &image,
-            selected[0],
-            selected[1],
-            c.gravity,
-            e.crop_offsets,
-            e.crop_smart,
-        )?;
-    }
-    let p = match decoded_plan {
-        Some(plan) => plan,
-        None => super::scale::Plan::new(image.get_width(), image.get_height(), r, vector)?,
-    };
+    let (mut image, p) = transform::apply(image, r, vector, decoded_plan)?;
     let dpr = p.dpr;
-    if e.encoding.linear && p.scale != [1.0; 2] {
-        let space = image
-            .get_interpretation()
-            .map_err(|_| "invalid resize colour space")?;
-        let pixel_type = image
-            .get_format()
-            .map_err(|_| "invalid resize pixel type")?;
-        image = image
-            .colourspace(libvips::enums::Interpretation::Scrgb)
-            .map_err(|_| "linear colour conversion failed")?;
-        image = resize_scale(&image, p.scale[0], p.scale[1], false)?;
-        image = image
-            .colourspace(space)
-            .and_then(|i| i.cast(pixel_type))
-            .map_err(|_| "linear resize colour restoration failed")?;
-    } else {
-        image = resize_scale(&image, p.scale[0], p.scale[1], false)?;
-    }
     {
         let mut tw = if p.target[0] == 0 {
             image.get_width()
@@ -404,6 +350,10 @@ pub(super) fn background(mut image: VipsImage, color: [u8; 4]) -> Result<VipsIma
         .map_err(|_| "native background failed")?;
     Ok(image)
 }
+
+#[cfg(test)]
+#[path = "geometry_orientation_tests.rs"]
+mod orientation_tests;
 
 #[cfg(test)]
 mod alpha_tests {

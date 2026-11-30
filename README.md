@@ -78,7 +78,7 @@ Native blur, sharpen and pixelation run on the cropped, resized content before c
 
 SmartCrop and native filters materialize eligible byte rasters once at their processing boundary to avoid repeated upstream rendering. Materialization uses the existing 64-MiB raster limit; higher-precision and larger images keep their typed processing route.
 
-For eligible plain RGBA8 PNG-to-JPEG downscales, the native worker premultiplies alpha in the decoded source allocation and resizes before applying rotation and flips. The worker plans the requested dimensions in the final orientation. The change in resampling order can affect JPEG pixels and ETags.
+For eligible downscales without a source crop, the native worker can resize before applying explicit rotation and flips. It applies EXIF autorotation first and plans dimensions and result gravity in the final orientation. Resampling in source order can change pixels and ETags. For eligible plain RGBA8 PNG-to-JPEG downscales, the worker premultiplies alpha in the decoded source allocation.
 
 The native worker decodes plain RGB8 PNG rows directly into BMP output for eligible flips and half-turns. It also encodes plain eight-bit grayscale and grayscale-alpha PNGs with the lossless Rust encoder. The PNG encoding can change file sizes and ETags while preserving decoded pixels.
 
