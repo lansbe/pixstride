@@ -87,6 +87,33 @@ pub(super) fn resize_scale(
     }
 }
 
+/// Resolve source crop lengths before decoder scaling or native geometry.
+/// Positive relative half pixels round up and absolute lengths truncate.
+pub(super) fn selected_crop(source: [i32; 2], r: &Request) -> Result<[i32; 2], Error> {
+    let Some(crop) = r.options.crop else {
+        return Ok(source);
+    };
+    let values = r
+        .extra
+        .crop_size
+        .unwrap_or([crop.width as f64, crop.height as f64]);
+    let mut selected = source;
+    for axis in 0..2 {
+        let value = values[axis];
+        if !(0.0..=100_000.0).contains(&value) {
+            return Err("invalid native source crop");
+        }
+        selected[axis] = if value == 0.0 {
+            source[axis]
+        } else if value < 1.0 {
+            (f64::from(source[axis]) * value).round().max(1.0) as i32
+        } else {
+            value.min(f64::from(source[axis])).trunc().max(1.0) as i32
+        };
+    }
+    Ok(selected)
+}
+
 fn crop(
     image: &VipsImage,
     width: i32,

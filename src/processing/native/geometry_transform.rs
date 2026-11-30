@@ -1,6 +1,6 @@
 //! Source orientation, optional source crop, and bounded resize before final cropping.
 use super::super::scale::Plan;
-use super::{crop, resize_scale, resize_work_fits, scaled_dimensions, size};
+use super::{crop, resize_scale, resize_work_fits, scaled_dimensions, selected_crop};
 use crate::{
     ops::{Rotation, TransformOptions},
     request::Request,
@@ -101,18 +101,7 @@ pub(super) fn apply(
     image = orient(image, o)?;
     // Crop in final orientation so gravity and fractional offsets share one frame.
     if let Some(c) = o.crop {
-        let values = e.crop_size.unwrap_or([c.width as f64, c.height as f64]);
-        let dims = [image.get_width(), image.get_height()];
-        let mut selected = [0; 2];
-        for i in 0..2 {
-            selected[i] = if values[i] == 0.0 {
-                dims[i]
-            } else if values[i] < 1.0 {
-                size(f64::from(dims[i]) * values[i])?
-            } else {
-                size(values[i])?
-            };
-        }
+        let selected = selected_crop([image.get_width(), image.get_height()], r)?;
         image = crop(
             &image,
             selected[0],
