@@ -62,7 +62,7 @@ Version 0.1.1 introduced work limits that can reject expensive valid inputs. The
 
 ## Benchmarks
 
-Benchmark V3 compares 10,000 workloads against imgproxy. A qualifying case uses at least 25% less peak memory and lowers CPU/request and both HTTP p50 and p95 across all measured modes, architectures and repetitions. The target is 9,001 qualifying cases. [V3 protocol and measurements](BENCHMARKS_V3.md).
+Benchmark V3 compares 10,000 workloads against imgproxy. A qualifying case uses at least 25% less peak memory and lowers CPU/request and both HTTP p50 and p95 across all measured modes, architectures and repetitions. Published 0.8.0 won **3,529/10,000** and unreleased candidate `4bcba68` won **6,710/10,000**. The target is 9,001. [Full V3 measurements and protocol](BENCHMARKS_V3.md).
 
 The V2 suite contains **1,000 distinct workloads**, ordered into ten nominal difficulty tiers. It covers 20 processing families, twelve static input representations/content types and five output codecs, with larger images, alpha, entropy-heavy textures, extreme aspect ratios and long geometry/filter chains. It compares default and forced-native Pixstride against imgproxy on native Linux x86_64 and ARM64. See [BENCHMARKS_V2.md](BENCHMARKS_V2.md) for coverage, resources, fixed quality budgets, complete-cohort rules and rerun commands.
 
