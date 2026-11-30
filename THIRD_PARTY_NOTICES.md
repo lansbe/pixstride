@@ -60,7 +60,7 @@ DEALINGS IN THE SOFTWARE.
 
 ## Native AVIF and HEIC codec libraries
 
-The Docker image dynamically links unmodified libheif 1.23.7 (LGPL-3.0) and
+The Docker image dynamically links libheif 1.23.7 (LGPL-3.0) and
 Alliance for Open Media libaom 3.15.3 (BSD-2-Clause and AOM Patent License 1.0).
 Their exact source archives, SHA256 checksums, license and patent texts, source
 URLs and rebuild script are included under `/usr/share/doc/pixstride/codecs/`.
@@ -71,9 +71,18 @@ the runtime image. Replaceable shared libraries live in `/opt/pixstride-codecs/l
 - libheif source: https://github.com/strukturag/libheif/releases/tag/v1.23.7
 - AOM source commit: https://aomedia.googlesource.com/aom/+/b141d9c45db236335351c8a4b2a14b3ade27c937
 
-libheif registers its AOM AV1 and x265/libde265 HEVC backends internally;
-external libheif plugin loading is disabled to avoid mixing plugin ABIs.
-The x265, libde265, libsharpyuv shared libraries remain Ubuntu
+libheif registers dav1d and AOM for AV1 and x265/libde265 for HEVC internally.
+The Linux build includes a Pixstride modification dated 2026-11-29 to the
+libheif dav1d adapter. It uses one codec thread when the caller leaves the count
+unspecified. The patch and checksum accompany libheif's original source under
+`/usr/share/doc/pixstride/codecs/`.
+
+Ubuntu supplies `libdav1d7` (BSD-2-Clause, VideoLAN and dav1d authors). The
+package copyright and license notices are in `/usr/share/doc/libdav1d7/copyright`.
+The codec runtime check records the package version and loaded library SHA-256.
+[Ubuntu dav1d package and source](https://packages.ubuntu.com/resolute/libdav1d7).
+
+The x265, libde265 and libsharpyuv shared libraries remain Ubuntu
 packages, with their distribution copyright and license notices retained under
 `/usr/share/doc/`. These libraries are separate from Pixstride's MIT-licensed
 Rust implementation.
