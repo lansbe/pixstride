@@ -6,7 +6,7 @@ Notable changes are recorded here for users, following [Keep a Changelog](https:
 
 ### Added
 
-- Add benchmark V3 for 10,000 frozen image workloads, including small images and admission-limit cases. A joint win requires correct output, at least 25% less peak memory, and lower CPU/request, p50 and p95 on both architectures in both modes across three repetitions. [Benchmark protocol](BENCHMARKS_V3.md).
+- Add benchmark V3 for 10,000 frozen image workloads, including small images and admission-limit cases. A joint win requires correct output, at least 25% less peak memory, and lower CPU/request, p50 and p95 on both architectures in both modes across three repetitions. Published 0.8.0 won 3,529 cases and the unreleased `4bcba68` build won 6,710. [Benchmark protocol and results](BENCHMARKS_V3.md).
 
 ### Changed
 

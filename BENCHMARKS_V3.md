@@ -15,17 +15,81 @@ One case wins if all the following hold on **both AMD64 and ARM64**, in **both d
 
 Each case casts one vote. The target is **at least 9,001 of 10,000**. A tie in latency or CPU, an error from either service, an exceeded pixel budget or a missing successful measurement earns no win. A missing shard prevents a complete score. A 25% memory reduction is measured per case against the reference; averaging savings across unrelated cases would give a different answer. Encoded output bytes and the stronger 25%-lower latency and CPU comparison are reported separately.
 
+## Full 10,000-case measurements
+
+Each campaign covers all 600 native shards. Architecture columns require both routing modes and three repetitions. A joint win also requires the same workload to pass on the other architecture.
+
+| Pixstride build versus imgproxy 4.0.25 | AMD64 wins | ARM64 wins | Joint wins | Joint win rate |
+| --- | ---: | ---: | ---: | ---: |
+| Published 0.8.0 | 3,855 | 6,121 | **3,529** | **35.29%** |
+| Candidate `4bcba68` | 7,189 | 7,409 | **6,710** | **67.10%** |
+
+The candidate gained 3,408 joint wins on workloads that 0.8.0 lost. It lost 227 workloads that 0.8.0 won. The target is 9,001. Runner timing variation can affect individual wins across campaigns. [Individual gains, losses and independent comparison](benchmarks/results/v3/candidate-4bcba68/comparison.json.gz)
+
+| Default routing, Linux | Quality-valid cases | CPU ms/request, Pixstride / imgproxy | HTTP p50 ms, Pixstride / imgproxy | HTTP p95 ms, Pixstride / imgproxy | Peak MiB, Pixstride / imgproxy |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Published 0.8.0, amd64 | 9,709 | 6.67 / 7.94 | 6.77 / 7.58 | 7.71 / 8.79 | 16 / 21.9 |
+| Published 0.8.0, arm64 | 9,709 | 7.98 / 8.35 | 8.27 / 8.37 | 8.82 / 9.04 | 15.6 / 23 |
+| Candidate `4bcba68`, amd64 | 9,890 | 6.22 / 8.03 | 6.3 / 7.68 | 7.14 / 8.95 | 14.3 / 21.9 |
+| Candidate `4bcba68`, arm64 | 9,890 | 7.22 / 8.28 | 7.56 / 8.36 | 8.08 / 8.97 | 13.9 / 23 |
+
+Values are medians across eligible cases. Each case contributes its median across three repetitions. The eligible set requires valid responses and decoded pixels in every repetition and includes performance losses. Each paired comparison uses the imgproxy instance from that same run. The archive also reports resource ratios, p90 across cases, and forced-native measurements.
+
+| Source scale | Workloads | Joint wins, 0.8.0 | Joint wins, candidate |
+| --- | ---: | ---: | ---: |
+| Boundary cases | 16 | 7 | 10 |
+| 1 | 1,664 | 569 | 1,473 |
+| 2 | 1,664 | 678 | 1,490 |
+| 3 | 1,664 | 740 | 1,424 |
+| 4 | 1,664 | 803 | 1,308 |
+| 5 | 1,664 | 383 | 571 |
+| 6 | 1,664 | 349 | 434 |
+
+Larger scale numbers select larger sources within an input representation. Each scale includes the same transform families. Boundary cases have a separate set of extreme geometries.
+
+| Distinct workloads that missed a condition | 0.8.0 | Candidate |
+| --- | ---: | ---: |
+| Pixel agreement | 291 | 110 |
+| Peak memory | 5,373 | 1,574 |
+| CPU/request | 2,701 | 1,579 |
+| HTTP p50 | 3,172 | 2,082 |
+| HTTP p95 | 3,493 | 2,346 |
+
+Loss counts can overlap. Every engine returned valid HTTP responses within the deadlines in both campaigns. Among cases within the pixel budgets, 8,344 candidate workloads met the peak-memory threshold in every trial, up from 4,561 for 0.8.0. Of those 8,344 workloads, 1,633 missed at least one latency threshold.
+
+Published 0.8.0 retained 4,320,000 timed responses. In 431 workloads all four performance metrics were at least 25% below imgproxy. Considering encoded file size separately, 210 of the 9,709 workloads with valid pixels in every trial produced files at least 25% smaller in every comparison. [Raw shards, manifest, image pins and summary](benchmarks/results/v3/published-0.8.0) · [Collection run](https://github.com/lansbe/pixstride/actions/runs/46350591151)
+
+Candidate `4bcba68` retained 4,320,000 timed responses. In 783 workloads all four performance metrics were at least 25% below imgproxy. Considering encoded file size separately, 211 of the 9,890 workloads with valid pixels in every trial produced files at least 25% smaller in every comparison. [Raw shards, manifest, image pins and summary](benchmarks/results/v3/candidate-4bcba68) · [Collection run](https://github.com/lansbe/pixstride/actions/runs/46366877154)
+
 ## Published-image pilot
 
 Pixstride 0.8.0 met the measured thresholds for **4 of 8 pilot cases** on both architectures and in both modes. AMD64 passed 4 of 8 and ARM64 passed 6 of 8. All eight produced valid outputs within the pixel budgets. Four missed the memory threshold, including two that also missed CPU and latency thresholds. The pilot measured one repetition and retained 1,152 timed responses. The separate AMD64 correctness check decoded all 10,000 imgproxy responses and confirmed the expected dimensions, format, MIME type and single-frame output for every case. Qualification requires timing all 10,000 cases in three repetitions. [Pilot run and raw artifacts](https://github.com/lansbe/pixstride/actions/runs/46349616851)
 
 The repository retains both pilot shards, the reference checks, the Linux fixture manifest and the original summary in `benchmarks/results/v3/pilot-0.8.0/`. Recompute that historical pilot using harness commit `9e7eb14d4d6a094ca467541bf977db0ca83b7ecb`. The current reporter also reports CPU in milliseconds per request, latency in milliseconds and peak memory in MiB for each architecture and mode. It gives every case the same weight and reports the number of complete, quality-checked pairs behind each comparison.
 
+## Intermediate runtime measurements
+
+The first unreleased candidate, `177785a`, had **1,068 distinct confirmed losses** among 3,100 observed workloads. Even if every other workload passed, it could win at most **8,932 of 10,000**. Collection stopped after 87 completed AMD64 shards to free runners for the subsequent candidate. Those shards retained 626,400 timed responses. A final percentage requires all 600 shards. The archive gives one failing observation for each eliminated case, the original raw shards, their SHA-256 digests, the image pins and the input manifest. [Upper bound and loss witnesses](benchmarks/results/v3/interim-177785a/upper-bound.json) · [Collection run](https://github.com/lansbe/pixstride/actions/runs/46353008145)
+
+Two subsequent diagnostic runs measured the same 200 cases in both Pixstride modes on both native architectures for one repetition. After the GIF, grayscale16 PNG and WebP changes, 147 of 200 cases met all four performance thresholds and their pixel budgets, up from 134. AMD64 moved from 148 to 162 joint passes and ARM64 from 141 to 152. On each architecture and mode, 196 of 200 met the pixel budgets in both runs. In the grayscale16 subset six more cases passed out of eight, and both eligible oriented WebPs became joint wins. Five net gains occurred outside the targeted cases. [First diagnostic](https://github.com/lansbe/pixstride/actions/runs/46355558457) · [Second diagnostic](https://github.com/lansbe/pixstride/actions/runs/46362720665)
+
+The repository retains all four raw shards and independently built image pins for each diagnostic. Both used the same fixture manifest as the released-image pilot. [First diagnostic archive](benchmarks/results/v3/diagnostic-6c7ece4) · [Second diagnostic archive](benchmarks/results/v3/diagnostic-b497571)
+
+The full candidate campaign includes the additional source-crop rounding correction. [Full candidate run for `4bcba68`](https://github.com/lansbe/pixstride/actions/runs/46366877154)
+
+## Follow-up on JPEG crop agreement
+
+The 10,000-case candidate uses commit `4bcba68`. Its 156×117 JPEG cropped to 34×21 BMP exceeded the allowed mean pixel error (2.806 versus a limit of 2). A subsequent change, `55873a0`, applies eligible JPEG shrink-on-load before mapping the original crop into the decoder's coordinate system. That image now matches imgproxy's visible pixels exactly.
+
+A focused macOS ARM64 check compared all 288 explicit JPEG crop cases against output from the pinned Linux ARM64 imgproxy image. Exact visible matches rose from 206 to 254, and cases outside their pixel budgets fell from 31 to 9. The 240 unaffected files were byte-identical across the two Pixstride builds. The nine remaining misses use EXIF-oriented JPEGs. The focused check covers decoded agreement and selected local timings. [All 288 comparisons, response hashes and local measurements](benchmarks/results/v3/jpeg-crop-55873a0/verification.json.gz) · [JPEG correction](https://github.com/lansbe/pixstride/pull/57)
+
 ## Coverage
 
 The suite combines source representations, geometry, encoder settings and transform chains. Boundary cases include single-pixel outputs, thin panoramas, odd dimensions and compressed sources up to the 50-million-pixel admission limit. The static output contract also exercises decoding of selected higher-precision and multi-frame inputs. Inspect any workload's source, transformation, expected dimensions and quality limits in the generated catalog. The scope is local-source sequential HTTP image processing. Remote acquisition, concurrent throughput, animation playback, cold-start latency and perceived visual quality require different measurements.
 
 The matrix crosses 16 input representations, six source scales, 26 operation families and four variants, giving 9,984 requests. The other 16 test specific limits. Of the 10,000 cases, 2,395 have inputs of at least four megapixels and 939 have inputs of at least ten megapixels. Outputs include 20 QHD and 21 4K requests. The corpus covers EXIF orientation, 16-bit grayscale, a two-frame GIF, alpha, photographic content, high-entropy textures and SVG curves. JPEG, WebP and AVIF quality sweeps include 1 and 100. Output dimensions and codecs are fixed before either image service runs.
+
+The quality-100 WebP cases exercise a difference between the engines. Pixstride 0.8.0 enables lossless WebP at this setting. imgproxy 4.0.25 passes quality 100 to libvips in its default lossy mode. The same URL can therefore produce different pixels, file sizes and encoding times. These cases keep their original pixel budgets and count toward the same 10,000-case total. [Pixstride WebP options](https://github.com/lansbe/pixstride/blob/v0.8.0/src/processing/native/encode.rs#L113-L126) · [imgproxy WebP options](https://github.com/imgproxy/imgproxy/blob/v4.0.25/vips/vips.c#L1300-L1308)
 
 ## Collection
 
@@ -51,5 +115,16 @@ python3 scripts/benchmark_v3_report.py \
   --reports /tmp/pixstride-v3-raw/v3-raw-*/report.json.gz \
   --output /tmp/pixstride-v3-result.json --markdown /tmp/pixstride-v3-result.md
 ```
+
+The committed measurement archives can also be replayed from a checkout. For the published release, run the following command.
+
+```sh
+archive=benchmarks/results/v3/published-0.8.0
+python3 scripts/benchmark_v3_report.py \
+  --reports "$archive"/v3-raw-*.json.gz --fixtures-manifest "$archive/manifest.json" \
+  --output /tmp/pixstride-v3-published.json --markdown /tmp/pixstride-v3-published.md
+```
+
+For the unreleased measurement, select `benchmarks/results/v3/candidate-4bcba68` and add `--versions "$archive/versions.json" --candidate-revision 4bcba68433a449212357c4bd0f7e79262993cb99` to the same command. Each archive's `summary.json.gz` includes the hashes of the uncompressed raw shards.
 
 Use `--pilot` when replaying pilot reports. Keep the complete set of raw artifacts together with the harness commit, catalog hash, fixture manifest and OCI pins when sharing a score. [Earlier 1,000-case measurements](BENCHMARKS_V2.md)
