@@ -152,17 +152,17 @@ fn explicit_source_crop_mixed_scale_and_decoder_plan_keep_existing_sample_order(
 }
 
 #[test]
-fn exif_orientation_precedes_resampling_and_explicit_flip_in_the_worker() {
+fn full_resolution_exif_orientation_precedes_resampling_and_explicit_flip() {
     let mut input = source();
     input.set_int("orientation", 6).unwrap();
     let jpeg = input.write_to_buffer(".jpg").unwrap();
     let decoded = VipsImage::new_from_buffer(&jpeg, "").unwrap();
     assert_eq!(decoded.get_int("orientation").unwrap(), 6);
     let normalized = decoded.rot(Angle::D90).unwrap();
-    let expected = reference_resize(&normalized, 13.0 / 37.0, 19.0 / 67.)
+    let expected = reference_resize(&normalized, 23.0 / 37.0, 39.0 / 67.0)
         .flip(Direction::Horizontal)
         .unwrap();
-    let out = engine::process(jpeg, &request("rs:force:13:19/fl:1:0"), &[]).unwrap();
+    let out = engine::process(jpeg, &request("rs:force:23:39/fl:1:0"), &[]).unwrap();
     let actual = VipsImage::new_from_buffer(&out.body, "").unwrap();
     same(&actual, &expected);
 }
