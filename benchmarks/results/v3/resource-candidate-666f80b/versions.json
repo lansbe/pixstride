@@ -1,0 +1,24 @@
+{
+  "schema_version": 1,
+  "pixstride": {
+    "published": false,
+    "version": "0.8.0",
+    "candidate": {
+      "revision": "666f80bfe63e71176431dc80c006628d635491e1",
+      "tree": "8110dff1d78d20f1c09ddaf42c9017e8903e3b7d",
+      "dockerfile_sha256": "584671a456607a33acd3af336a94c32846546cd992dc46d13aada7ca00b478f5",
+      "cargo_lock_sha256": "608ba3e2fba6b55425089e2a637cf3fb9ad4aa3d2b9b675b1512e4935ea23970"
+    },
+    "images": {
+      "amd64": "sha256:5dd20fa439c3adaf7d37dc3e35d397cfad5fc866325f95d38bf2fc27690b2d2e",
+      "arm64": "sha256:65e9e2260dce859c555350e87f43e1286a61f4de5fa9f2057c198d6e909cfd3a"
+    }
+  },
+  "imgproxy": {
+    "version": "4.0.25",
+    "image": "docker.io/darthsim/imgproxy:v4.0.25@sha256:cad8bfc8031d75efaeab622454f62a3e10dd1fe3a21056d40ab67aed812388cb"
+  },
+  "pillow": "13.0.0",
+  "corpus_sha256": "75d93d0020be99f08139001976a6c24d033abdf77b816f303ed8b2eca2569bd9",
+  "catalog_sha256": "8af20ebd9bf58d50ade8876ee214e81b19405dbab6a4d6fbeebe7df47d0490ca"
+}
