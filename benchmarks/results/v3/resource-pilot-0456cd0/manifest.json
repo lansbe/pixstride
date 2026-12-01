@@ -1,0 +1,1603 @@
+{
+  "catalog_sha256": "8af20ebd9bf58d50ade8876ee214e81b19405dbab6a4d6fbeebe7df47d0490ca",
+  "corpus_sha256": "75d93d0020be99f08139001976a6c24d033abdf77b816f303ed8b2eca2569bd9",
+  "files": {
+    "v3-4k-output-1920x1080.jpg": {
+      "bit_depth": 8,
+      "bytes": 378163,
+      "dimensions": [
+        1920,
+        1080
+      ],
+      "format": "jpg",
+      "frames": 1,
+      "kind": "4k-output",
+      "orientation": 1,
+      "scale": 0,
+      "sha256": "e37b7f266b684e3fa584892089915aab52f973d3377adab6c9ecd4ad629d7369"
+    },
+    "v3-alpha-webp-117x156.webp": {
+      "bit_depth": 8,
+      "bytes": 2460,
+      "dimensions": [
+        117,
+        156
+      ],
+      "format": "webp",
+      "frames": 1,
+      "kind": "alpha-webp",
+      "orientation": 1,
+      "scale": 1,
+      "sha256": "ba13ba2bff6ffb79de11144732513e888712d5399070593eb54b4740c0fe585e"
+    },
+    "v3-alpha-webp-1803x2404.webp": {
+      "bit_depth": 8,
+      "bytes": 51000,
+      "dimensions": [
+        1803,
+        2404
+      ],
+      "format": "webp",
+      "frames": 1,
+      "kind": "alpha-webp",
+      "orientation": 1,
+      "scale": 5,
+      "sha256": "c93b252c4a6f886027145b45dc89ecae859df2f9393045eaad028e0cea0e98da"
+    },
+    "v3-alpha-webp-189x252.webp": {
+      "bit_depth": 8,
+      "bytes": 3680,
+      "dimensions": [
+        189,
+        252
+      ],
+      "format": "webp",
+      "frames": 1,
+      "kind": "alpha-webp",
+      "orientation": 1,
+      "scale": 2,
+      "sha256": "658209769930fe0a3a29c7a0df253fb1fd8e209919f671a93558118c8f5ec261"
+    },
+    "v3-alpha-webp-291x388.webp": {
+      "bit_depth": 8,
+      "bytes": 5696,
+      "dimensions": [
+        291,
+        388
+      ],
+      "format": "webp",
+      "frames": 1,
+      "kind": "alpha-webp",
+      "orientation": 1,
+      "scale": 3,
+      "sha256": "8f525bee1b2756f20d6321a94ca5226dc4212025341810928fff87cf148fa255"
+    },
+    "v3-alpha-webp-3003x4004.webp": {
+      "bit_depth": 8,
+      "bytes": 102534,
+      "dimensions": [
+        3003,
+        4004
+      ],
+      "format": "webp",
+      "frames": 1,
+      "kind": "alpha-webp",
+      "orientation": 1,
+      "scale": 6,
+      "sha256": "f1374964d47ce81f03b643de09c3a7d5645583b44a6d88be2593d62c572475e9"
+    },
+    "v3-alpha-webp-453x604.webp": {
+      "bit_depth": 8,
+      "bytes": 12134,
+      "dimensions": [
+        453,
+        604
+      ],
+      "format": "webp",
+      "frames": 1,
+      "kind": "alpha-webp",
+      "orientation": 1,
+      "scale": 4,
+      "sha256": "87ac7b3219fe09e54e367206cc6aac6920f0a171acea4e923a3f24dd6442a4d8"
+    },
+    "v3-animated-gif-156x117.gif": {
+      "bit_depth": 8,
+      "bytes": 10607,
+      "dimensions": [
+        156,
+        117
+      ],
+      "format": "gif",
+      "frames": 2,
+      "kind": "animated-gif",
+      "orientation": 1,
+      "scale": 1,
+      "sha256": "89310955b2d9851f0731c8ec24c148f2e67e03420abd701afc41c7b7d8fd628e"
+    },
+    "v3-animated-gif-2404x1803.gif": {
+      "bit_depth": 8,
+      "bytes": 930454,
+      "dimensions": [
+        2404,
+        1803
+      ],
+      "format": "gif",
+      "frames": 2,
+      "kind": "animated-gif",
+      "orientation": 1,
+      "scale": 5,
+      "sha256": "af7973ea39699ae58ac305019c92d56e3be51aa98905022fb1575e2a71dfc3ca"
+    },
+    "v3-animated-gif-252x189.gif": {
+      "bit_depth": 8,
+      "bytes": 23904,
+      "dimensions": [
+        252,
+        189
+      ],
+      "format": "gif",
+      "frames": 2,
+      "kind": "animated-gif",
+      "orientation": 1,
+      "scale": 2,
+      "sha256": "ed485356233242b00f4e9d592d52bff00fdb0c20940f5426a94ca0dfea4b153d"
+    },
+    "v3-animated-gif-388x291.gif": {
+      "bit_depth": 8,
+      "bytes": 38424,
+      "dimensions": [
+        388,
+        291
+      ],
+      "format": "gif",
+      "frames": 2,
+      "kind": "animated-gif",
+      "orientation": 1,
+      "scale": 3,
+      "sha256": "c77f9141270d5a028b1a03c94a1ea1ca4b706f9c9aeb8b07956cf167d5f403e8"
+    },
+    "v3-animated-gif-4004x3003.gif": {
+      "bit_depth": 8,
+      "bytes": 2161847,
+      "dimensions": [
+        4004,
+        3003
+      ],
+      "format": "gif",
+      "frames": 2,
+      "kind": "animated-gif",
+      "orientation": 1,
+      "scale": 6,
+      "sha256": "57d593f3e53200a2ea4ab7dffd7279d4459aa167cf17ec9719d76b01233cd0e2"
+    },
+    "v3-animated-gif-604x453.gif": {
+      "bit_depth": 8,
+      "bytes": 106081,
+      "dimensions": [
+        604,
+        453
+      ],
+      "format": "gif",
+      "frames": 2,
+      "kind": "animated-gif",
+      "orientation": 1,
+      "scale": 4,
+      "sha256": "cb41a18dd78ad8ce36a3022d3bff9a71c93a1c31d2ab97253e48fa53db28726c"
+    },
+    "v3-deep-shrink-4093x3079.jpg": {
+      "bit_depth": 8,
+      "bytes": 1916570,
+      "dimensions": [
+        4093,
+        3079
+      ],
+      "format": "jpg",
+      "frames": 1,
+      "kind": "deep-shrink",
+      "orientation": 1,
+      "scale": 0,
+      "sha256": "79020f3f169dad2ccf3c8a3b4eeb7432877095ed453423c3319910c6b489304a"
+    },
+    "v3-diagram-rgb-156x117.png": {
+      "bit_depth": 8,
+      "bytes": 5827,
+      "dimensions": [
+        156,
+        117
+      ],
+      "format": "png",
+      "frames": 1,
+      "kind": "diagram-rgb",
+      "orientation": 1,
+      "scale": 1,
+      "sha256": "b38d186e2143d4a7bbe2a958b38db046134b5375086256935433ea9ea719dbe8"
+    },
+    "v3-diagram-rgb-2404x1803.png": {
+      "bit_depth": 8,
+      "bytes": 319590,
+      "dimensions": [
+        2404,
+        1803
+      ],
+      "format": "png",
+      "frames": 1,
+      "kind": "diagram-rgb",
+      "orientation": 1,
+      "scale": 5,
+      "sha256": "d3faaecb8ceb0429c2ac7d910ed937e3b65e538ab37754220c47770ddf23a6f0"
+    },
+    "v3-diagram-rgb-252x189.png": {
+      "bit_depth": 8,
+      "bytes": 12425,
+      "dimensions": [
+        252,
+        189
+      ],
+      "format": "png",
+      "frames": 1,
+      "kind": "diagram-rgb",
+      "orientation": 1,
+      "scale": 2,
+      "sha256": "0b5961b48562fa5c260e5fecc65c55ee2aba809dfeb10a25e82e39fd761c9292"
+    },
+    "v3-diagram-rgb-388x291.png": {
+      "bit_depth": 8,
+      "bytes": 17379,
+      "dimensions": [
+        388,
+        291
+      ],
+      "format": "png",
+      "frames": 1,
+      "kind": "diagram-rgb",
+      "orientation": 1,
+      "scale": 3,
+      "sha256": "d77c6c067e36aedf3be9ca1fe69648ce2a1ba39c430ec28facb0d9a6fcb309c5"
+    },
+    "v3-diagram-rgb-4004x3003.png": {
+      "bit_depth": 8,
+      "bytes": 753012,
+      "dimensions": [
+        4004,
+        3003
+      ],
+      "format": "png",
+      "frames": 1,
+      "kind": "diagram-rgb",
+      "orientation": 1,
+      "scale": 6,
+      "sha256": "e23e4448d85fe279305c41a562628f44b96c8298182f96ce163e894a200e7e53"
+    },
+    "v3-diagram-rgb-604x453.png": {
+      "bit_depth": 8,
+      "bytes": 48069,
+      "dimensions": [
+        604,
+        453
+      ],
+      "format": "png",
+      "frames": 1,
+      "kind": "diagram-rgb",
+      "orientation": 1,
+      "scale": 4,
+      "sha256": "9348a9b007a00e4603116eda4ef1082dfdbb369f992988bde8545218412709f0"
+    },
+    "v3-earth-progressive-1001x1001.jpg": {
+      "bit_depth": 8,
+      "bytes": 287942,
+      "dimensions": [
+        1001,
+        1001
+      ],
+      "format": "jpg",
+      "frames": 1,
+      "kind": "earth-progressive",
+      "orientation": 1,
+      "scale": 6,
+      "sha256": "bdbcd4c4f47f0d7ed7b248b6fa15c25d9ee15b837c70dde565542bc48fdba9d9"
+    },
+    "v3-earth-progressive-151x151.jpg": {
+      "bit_depth": 8,
+      "bytes": 9548,
+      "dimensions": [
+        151,
+        151
+      ],
+      "format": "jpg",
+      "frames": 1,
+      "kind": "earth-progressive",
+      "orientation": 1,
+      "scale": 4,
+      "sha256": "e500e14bcc92bce7bf592610744fead39c404d8de3000d47cb06cb760f47d25a"
+    },
+    "v3-earth-progressive-39x39.jpg": {
+      "bit_depth": 8,
+      "bytes": 1482,
+      "dimensions": [
+        39,
+        39
+      ],
+      "format": "jpg",
+      "frames": 1,
+      "kind": "earth-progressive",
+      "orientation": 1,
+      "scale": 1,
+      "sha256": "6324414a22b1e45aa7a2a2f4edb809010a038d54641e81f01c057429af711d2f"
+    },
+    "v3-earth-progressive-601x601.jpg": {
+      "bit_depth": 8,
+      "bytes": 112791,
+      "dimensions": [
+        601,
+        601
+      ],
+      "format": "jpg",
+      "frames": 1,
+      "kind": "earth-progressive",
+      "orientation": 1,
+      "scale": 5,
+      "sha256": "ffb6cf50698e9c4bda4abf72924c68c56da8aaccecde76af9d8e70f400b39e3f"
+    },
+    "v3-earth-progressive-63x63.jpg": {
+      "bit_depth": 8,
+      "bytes": 2635,
+      "dimensions": [
+        63,
+        63
+      ],
+      "format": "jpg",
+      "frames": 1,
+      "kind": "earth-progressive",
+      "orientation": 1,
+      "scale": 2,
+      "sha256": "79fc37265033ff52e02f10ac2241e0e0508e3fdbd715713240c994907081ae65"
+    },
+    "v3-earth-progressive-97x97.jpg": {
+      "bit_depth": 8,
+      "bytes": 4855,
+      "dimensions": [
+        97,
+        97
+      ],
+      "format": "jpg",
+      "frames": 1,
+      "kind": "earth-progressive",
+      "orientation": 1,
+      "scale": 3,
+      "sha256": "4dfad5b06b575bb15351a4b6e0a7e231ece9113538702fcfe7605fa725b00a31"
+    },
+    "v3-exact-pixel-limit-10000x5000.jpg": {
+      "bit_depth": 8,
+      "bytes": 6254400,
+      "dimensions": [
+        10000,
+        5000
+      ],
+      "format": "jpg",
+      "frames": 1,
+      "kind": "exact-pixel-limit",
+      "orientation": 1,
+      "scale": 0,
+      "sha256": "91bf48ccd76374b80fd7873d6b72d9b2db7267806660194c7427f18bd52810cd"
+    },
+    "v3-gradient-alpha-117x156.png": {
+      "bit_depth": 8,
+      "bytes": 2605,
+      "dimensions": [
+        117,
+        156
+      ],
+      "format": "png",
+      "frames": 1,
+      "kind": "gradient-alpha",
+      "orientation": 1,
+      "scale": 1,
+      "sha256": "87f6cd22bf44b5d38ecdf06fe8bbfade3179872aff515a43b73e9b7b1ce67a1a"
+    },
+    "v3-gradient-alpha-1803x2404.png": {
+      "bit_depth": 8,
+      "bytes": 47387,
+      "dimensions": [
+        1803,
+        2404
+      ],
+      "format": "png",
+      "frames": 1,
+      "kind": "gradient-alpha",
+      "orientation": 1,
+      "scale": 5,
+      "sha256": "6965b112995407daaafe594dc0ef5b41d9154f184a95303aaa15b494a1d9b96f"
+    },
+    "v3-gradient-alpha-189x252.png": {
+      "bit_depth": 8,
+      "bytes": 4414,
+      "dimensions": [
+        189,
+        252
+      ],
+      "format": "png",
+      "frames": 1,
+      "kind": "gradient-alpha",
+      "orientation": 1,
+      "scale": 2,
+      "sha256": "fb2792f29b0e1a991a0dc689ec5de91117868d45904f581051fa70df18b9425a"
+    },
+    "v3-gradient-alpha-291x388.png": {
+      "bit_depth": 8,
+      "bytes": 5408,
+      "dimensions": [
+        291,
+        388
+      ],
+      "format": "png",
+      "frames": 1,
+      "kind": "gradient-alpha",
+      "orientation": 1,
+      "scale": 3,
+      "sha256": "e478b4d6771ea646fece0722a07c3d1f4075b856f28c181f43b7fa6a8ab5830d"
+    },
+    "v3-gradient-alpha-3003x4004.png": {
+      "bit_depth": 8,
+      "bytes": 98390,
+      "dimensions": [
+        3003,
+        4004
+      ],
+      "format": "png",
+      "frames": 1,
+      "kind": "gradient-alpha",
+      "orientation": 1,
+      "scale": 6,
+      "sha256": "b95dd4ce797c90237f29c716a098a3ad06c61c7e220fc4a21b84cf0df56e3f88"
+    },
+    "v3-gradient-alpha-453x604.png": {
+      "bit_depth": 8,
+      "bytes": 10621,
+      "dimensions": [
+        453,
+        604
+      ],
+      "format": "png",
+      "frames": 1,
+      "kind": "gradient-alpha",
+      "orientation": 1,
+      "scale": 4,
+      "sha256": "0cb28e8a97dc9e97e0a599cf3d77ddf07deecfc3df5d58d85cfbc8c77f341565"
+    },
+    "v3-gray-ramp-1202x1803.png": {
+      "bit_depth": 8,
+      "bytes": 8719,
+      "dimensions": [
+        1202,
+        1803
+      ],
+      "format": "png",
+      "frames": 1,
+      "kind": "gray-ramp",
+      "orientation": 1,
+      "scale": 5,
+      "sha256": "cb7191e841bbff776aebfe5d0c47913f8ebf133117d3113939b46dc1c5ae235f"
+    },
+    "v3-gray-ramp-126x189.png": {
+      "bit_depth": 8,
+      "bytes": 658,
+      "dimensions": [
+        126,
+        189
+      ],
+      "format": "png",
+      "frames": 1,
+      "kind": "gray-ramp",
+      "orientation": 1,
+      "scale": 2,
+      "sha256": "13d21b8fb1974dd1c91871aa4645d9a976ce5eb822656ffed5be2f6aac437125"
+    },
+    "v3-gray-ramp-194x291.png": {
+      "bit_depth": 8,
+      "bytes": 1075,
+      "dimensions": [
+        194,
+        291
+      ],
+      "format": "png",
+      "frames": 1,
+      "kind": "gray-ramp",
+      "orientation": 1,
+      "scale": 3,
+      "sha256": "7c9976a48b2cd72c569066b22f8ea99fd60be6d8faad91171376ed4f801068ed"
+    },
+    "v3-gray-ramp-2002x3003.png": {
+      "bit_depth": 8,
+      "bytes": 15909,
+      "dimensions": [
+        2002,
+        3003
+      ],
+      "format": "png",
+      "frames": 1,
+      "kind": "gray-ramp",
+      "orientation": 1,
+      "scale": 6,
+      "sha256": "c204dfd36fd0ce786437393a2dff06f9646ba2ca70dda6bd0a2288c28478359e"
+    },
+    "v3-gray-ramp-302x453.png": {
+      "bit_depth": 8,
+      "bytes": 1932,
+      "dimensions": [
+        302,
+        453
+      ],
+      "format": "png",
+      "frames": 1,
+      "kind": "gray-ramp",
+      "orientation": 1,
+      "scale": 4,
+      "sha256": "de3231006a04cd1b18b273d9959aecb0b72855423d16730001bc178468ddc659"
+    },
+    "v3-gray-ramp-78x117.png": {
+      "bit_depth": 8,
+      "bytes": 413,
+      "dimensions": [
+        78,
+        117
+      ],
+      "format": "png",
+      "frames": 1,
+      "kind": "gray-ramp",
+      "orientation": 1,
+      "scale": 1,
+      "sha256": "2a58d7466c48af6f830a108cf68617d82d0d359b3b6307f80577402a7cebce7e"
+    },
+    "v3-gray16-png-117x78.png": {
+      "bit_depth": 16,
+      "bytes": 2238,
+      "dimensions": [
+        117,
+        78
+      ],
+      "format": "png",
+      "frames": 1,
+      "kind": "gray16-png",
+      "orientation": 1,
+      "scale": 1,
+      "sha256": "d6c5e68847584852fcb1fccc3f7561296f506a921b3bc2539e833005ff4c05df"
+    },
+    "v3-gray16-png-1803x1202.png": {
+      "bit_depth": 16,
+      "bytes": 1146936,
+      "dimensions": [
+        1803,
+        1202
+      ],
+      "format": "png",
+      "frames": 1,
+      "kind": "gray16-png",
+      "orientation": 1,
+      "scale": 5,
+      "sha256": "178bf051e4b8c418a9f882c6ef1d6bc558ecd97e405ec875779624ef0a2ca35e"
+    },
+    "v3-gray16-png-189x126.png": {
+      "bit_depth": 16,
+      "bytes": 17134,
+      "dimensions": [
+        189,
+        126
+      ],
+      "format": "png",
+      "frames": 1,
+      "kind": "gray16-png",
+      "orientation": 1,
+      "scale": 2,
+      "sha256": "c5226fcb4f062e7c58dd5b1fc763744a3e2b94e3edf650cdfbe14eb133b0e508"
+    },
+    "v3-gray16-png-291x194.png": {
+      "bit_depth": 16,
+      "bytes": 39046,
+      "dimensions": [
+        291,
+        194
+      ],
+      "format": "png",
+      "frames": 1,
+      "kind": "gray16-png",
+      "orientation": 1,
+      "scale": 3,
+      "sha256": "30b2c691ade07c58d77ae7efb42e0c00a43be829ab546726af118b0bfbd932cb"
+    },
+    "v3-gray16-png-3003x2002.png": {
+      "bit_depth": 16,
+      "bytes": 2499549,
+      "dimensions": [
+        3003,
+        2002
+      ],
+      "format": "png",
+      "frames": 1,
+      "kind": "gray16-png",
+      "orientation": 1,
+      "scale": 6,
+      "sha256": "311199c9f35d234a8acef5c17326aafd6b2f1ea9cf3332e0f370f394ad9b7e38"
+    },
+    "v3-gray16-png-453x302.png": {
+      "bit_depth": 16,
+      "bytes": 85631,
+      "dimensions": [
+        453,
+        302
+      ],
+      "format": "png",
+      "frames": 1,
+      "kind": "gray16-png",
+      "orientation": 1,
+      "scale": 4,
+      "sha256": "c92bcbaeb30d752916b81e6ea99792805eee4fd7a0949039b9c6a8c2617aea86"
+    },
+    "v3-indexed-palette-117x78.png": {
+      "bit_depth": 8,
+      "bytes": 10052,
+      "dimensions": [
+        117,
+        78
+      ],
+      "format": "png",
+      "frames": 1,
+      "kind": "indexed-palette",
+      "orientation": 1,
+      "scale": 1,
+      "sha256": "a020d378b0479843018d7277df5a5a48377f09218046f22994382ed2ff6fd191"
+    },
+    "v3-indexed-palette-1803x1202.png": {
+      "bit_depth": 8,
+      "bytes": 2169982,
+      "dimensions": [
+        1803,
+        1202
+      ],
+      "format": "png",
+      "frames": 1,
+      "kind": "indexed-palette",
+      "orientation": 1,
+      "scale": 5,
+      "sha256": "bbdd78c6a881b64e0f347548751b4ffc3ebe2c1656da6767517307712112a907"
+    },
+    "v3-indexed-palette-189x126.png": {
+      "bit_depth": 8,
+      "bytes": 24788,
+      "dimensions": [
+        189,
+        126
+      ],
+      "format": "png",
+      "frames": 1,
+      "kind": "indexed-palette",
+      "orientation": 1,
+      "scale": 2,
+      "sha256": "4a4b9792ca60caa709e1528b42c82ba820750a1848f2ebcd5840a0f7bf0639c1"
+    },
+    "v3-indexed-palette-291x194.png": {
+      "bit_depth": 8,
+      "bytes": 57501,
+      "dimensions": [
+        291,
+        194
+      ],
+      "format": "png",
+      "frames": 1,
+      "kind": "indexed-palette",
+      "orientation": 1,
+      "scale": 3,
+      "sha256": "6bc67744ea6c48d991767bdc9a9e3bfcfe155b9a17e789858628828e03c11e4c"
+    },
+    "v3-indexed-palette-3003x2002.png": {
+      "bit_depth": 8,
+      "bytes": 6016863,
+      "dimensions": [
+        3003,
+        2002
+      ],
+      "format": "png",
+      "frames": 1,
+      "kind": "indexed-palette",
+      "orientation": 1,
+      "scale": 6,
+      "sha256": "4e9acc928604fc3808f5d3ca0d6f498708e6619be9c5ce8db9571de8e721a336"
+    },
+    "v3-indexed-palette-453x302.png": {
+      "bit_depth": 8,
+      "bytes": 138000,
+      "dimensions": [
+        453,
+        302
+      ],
+      "format": "png",
+      "frames": 1,
+      "kind": "indexed-palette",
+      "orientation": 1,
+      "scale": 4,
+      "sha256": "3fd984b572fa8412bffbd2511832617edcf348b2fd37a2f92c6833fedae260b0"
+    },
+    "v3-maximum-height-1x100000.png": {
+      "bit_depth": 8,
+      "bytes": 583,
+      "dimensions": [
+        1,
+        100000
+      ],
+      "format": "png",
+      "frames": 1,
+      "kind": "maximum-height",
+      "orientation": 1,
+      "scale": 0,
+      "sha256": "f7ff9ba54e761451d3ef1d9bca4d065afff42835dd0ae29ab8eb0e6a3bcbdb68"
+    },
+    "v3-maximum-width-100000x1.png": {
+      "bit_depth": 8,
+      "bytes": 443,
+      "dimensions": [
+        100000,
+        1
+      ],
+      "format": "png",
+      "frames": 1,
+      "kind": "maximum-width",
+      "orientation": 1,
+      "scale": 0,
+      "sha256": "c06ac645252c15bd4c038231787217cfb4961e0a200d90a8e6cabfa53a546e9a"
+    },
+    "v3-minimum-avif-31x29.png": {
+      "bit_depth": 8,
+      "bytes": 641,
+      "dimensions": [
+        31,
+        29
+      ],
+      "format": "png",
+      "frames": 1,
+      "kind": "minimum-avif",
+      "orientation": 1,
+      "scale": 0,
+      "sha256": "d31aa869a542fd5a4d4f66bdecd4cd0106915e5618671e9bedb050422fc66447"
+    },
+    "v3-near-pixel-limit-9999x5000.jpg": {
+      "bit_depth": 8,
+      "bytes": 6254411,
+      "dimensions": [
+        9999,
+        5000
+      ],
+      "format": "jpg",
+      "frames": 1,
+      "kind": "near-pixel-limit",
+      "orientation": 1,
+      "scale": 0,
+      "sha256": "7ef3ef7ac78b2ff252c99e113feabac708973b02a313c5834b3fd594565b9c66"
+    },
+    "v3-odd-avif-127x113.png": {
+      "bit_depth": 8,
+      "bytes": 1160,
+      "dimensions": [
+        127,
+        113
+      ],
+      "format": "png",
+      "frames": 1,
+      "kind": "odd-avif",
+      "orientation": 1,
+      "scale": 0,
+      "sha256": "9a5864bcc7ae97909745f76ad8540a806b1c9b38288507088f2baa5f42d0b608"
+    },
+    "v3-odd-center-crop-997x991.png": {
+      "bit_depth": 8,
+      "bytes": 6416,
+      "dimensions": [
+        997,
+        991
+      ],
+      "format": "png",
+      "frames": 1,
+      "kind": "odd-center-crop",
+      "orientation": 1,
+      "scale": 0,
+      "sha256": "cb96495047c6f0a62e49231a7f52f631a846d8e3688c31487eb9354471d256c1"
+    },
+    "v3-odd-tile-enlargement-7x9.png": {
+      "bit_depth": 8,
+      "bytes": 179,
+      "dimensions": [
+        7,
+        9
+      ],
+      "format": "png",
+      "frames": 1,
+      "kind": "odd-tile-enlargement",
+      "orientation": 1,
+      "scale": 0,
+      "sha256": "6cb90f28501d334fe9d02f85bd3bd5855bd0813c02a14c256fbd19e5afbc8e9c"
+    },
+    "v3-one-pixel-1x1.png": {
+      "bit_depth": 8,
+      "bytes": 69,
+      "dimensions": [
+        1,
+        1
+      ],
+      "format": "png",
+      "frames": 1,
+      "kind": "one-pixel",
+      "orientation": 1,
+      "scale": 0,
+      "sha256": "0e0953fcf17a8839243ae52f7ad885c1bc728e179e2c67f32cb10778e2759383"
+    },
+    "v3-oriented-jpeg-156x117.jpg": {
+      "bit_depth": 8,
+      "bytes": 9649,
+      "dimensions": [
+        156,
+        117
+      ],
+      "format": "jpg",
+      "frames": 1,
+      "kind": "oriented-jpeg",
+      "orientation": 3,
+      "scale": 1,
+      "sha256": "6820bfb4b74e4dd5a39c4a0e3529d6b2de4e030322ca73674425c15de88c5cb4"
+    },
+    "v3-oriented-jpeg-2404x1803.jpg": {
+      "bit_depth": 8,
+      "bytes": 1265885,
+      "dimensions": [
+        2404,
+        1803
+      ],
+      "format": "jpg",
+      "frames": 1,
+      "kind": "oriented-jpeg",
+      "orientation": 3,
+      "scale": 5,
+      "sha256": "03cd49fcf10dd63f4a54de10151a3e7b6af5970dda648bd8213b8e08cfa2a9dc"
+    },
+    "v3-oriented-jpeg-252x189.jpg": {
+      "bit_depth": 8,
+      "bytes": 22415,
+      "dimensions": [
+        252,
+        189
+      ],
+      "format": "jpg",
+      "frames": 1,
+      "kind": "oriented-jpeg",
+      "orientation": 3,
+      "scale": 2,
+      "sha256": "2fae02cb85f2ed5e3aff90e9551a99a6b684eb469e0da83e995133efb410a8d7"
+    },
+    "v3-oriented-jpeg-388x291.jpg": {
+      "bit_depth": 8,
+      "bytes": 48740,
+      "dimensions": [
+        388,
+        291
+      ],
+      "format": "jpg",
+      "frames": 1,
+      "kind": "oriented-jpeg",
+      "orientation": 3,
+      "scale": 3,
+      "sha256": "1bb7671eaa109b4a8854843f0d892ab92346889828cdf93e12dcb6a33fcfd857"
+    },
+    "v3-oriented-jpeg-4004x3003.jpg": {
+      "bit_depth": 8,
+      "bytes": 2992007,
+      "dimensions": [
+        4004,
+        3003
+      ],
+      "format": "jpg",
+      "frames": 1,
+      "kind": "oriented-jpeg",
+      "orientation": 3,
+      "scale": 6,
+      "sha256": "c88222d4603edc6c45d8f450733c69332f05acfd9dda84334ae10383ef3c659f"
+    },
+    "v3-oriented-jpeg-604x453.jpg": {
+      "bit_depth": 8,
+      "bytes": 107626,
+      "dimensions": [
+        604,
+        453
+      ],
+      "format": "jpg",
+      "frames": 1,
+      "kind": "oriented-jpeg",
+      "orientation": 3,
+      "scale": 4,
+      "sha256": "d50b8e8ecfb5e2233be6cafd74e44f3b579c069fc8fa91a7e6068c36c7e0b140"
+    },
+    "v3-panorama-lossy-195x39.webp": {
+      "bit_depth": 8,
+      "bytes": 2580,
+      "dimensions": [
+        195,
+        39
+      ],
+      "format": "webp",
+      "frames": 1,
+      "kind": "panorama-lossy",
+      "orientation": 1,
+      "scale": 1,
+      "sha256": "dfd09dfb4201fc371db30a5328a2d4ad8afbb95b131b94a054fae51495d7a003"
+    },
+    "v3-panorama-lossy-3005x601.webp": {
+      "bit_depth": 8,
+      "bytes": 323080,
+      "dimensions": [
+        3005,
+        601
+      ],
+      "format": "webp",
+      "frames": 1,
+      "kind": "panorama-lossy",
+      "orientation": 1,
+      "scale": 5,
+      "sha256": "21f01e471b5a1134164e6c6cba1e6745ed603e6e44029f7bafd559ff99fd5aa2"
+    },
+    "v3-panorama-lossy-315x63.webp": {
+      "bit_depth": 8,
+      "bytes": 5668,
+      "dimensions": [
+        315,
+        63
+      ],
+      "format": "webp",
+      "frames": 1,
+      "kind": "panorama-lossy",
+      "orientation": 1,
+      "scale": 2,
+      "sha256": "d7d92e8ff168fc801a69e29d468bc8e68b6d2cc44ff45f64f32a649e984e7251"
+    },
+    "v3-panorama-lossy-485x97.webp": {
+      "bit_depth": 8,
+      "bytes": 13012,
+      "dimensions": [
+        485,
+        97
+      ],
+      "format": "webp",
+      "frames": 1,
+      "kind": "panorama-lossy",
+      "orientation": 1,
+      "scale": 3,
+      "sha256": "7f1ed3e091facc09b00ec689d74cb8ad18b253d16f4c34385589c8f5a4aba6a6"
+    },
+    "v3-panorama-lossy-5005x1001.webp": {
+      "bit_depth": 8,
+      "bytes": 719660,
+      "dimensions": [
+        5005,
+        1001
+      ],
+      "format": "webp",
+      "frames": 1,
+      "kind": "panorama-lossy",
+      "orientation": 1,
+      "scale": 6,
+      "sha256": "735f97d9d8500e33b6bfaf195e17902a39f70fea41fa67565c360c38aaa236c5"
+    },
+    "v3-panorama-lossy-755x151.webp": {
+      "bit_depth": 8,
+      "bytes": 28414,
+      "dimensions": [
+        755,
+        151
+      ],
+      "format": "webp",
+      "frames": 1,
+      "kind": "panorama-lossy",
+      "orientation": 1,
+      "scale": 4,
+      "sha256": "4a5de7ea302249e60c4d3a04882076cc49a0f1c0038fb72e1513c0857c946258"
+    },
+    "v3-photo-avif-156x117.avif": {
+      "bit_depth": 8,
+      "bytes": 5556,
+      "dimensions": [
+        156,
+        117
+      ],
+      "format": "avif",
+      "frames": 1,
+      "kind": "photo-avif",
+      "orientation": 1,
+      "scale": 1,
+      "sha256": "b6d8546f5947d919e8f50d1a90cb5099d98f6723c98a7ae124511737525faa28"
+    },
+    "v3-photo-avif-2404x1803.avif": {
+      "bit_depth": 8,
+      "bytes": 717081,
+      "dimensions": [
+        2404,
+        1803
+      ],
+      "format": "avif",
+      "frames": 1,
+      "kind": "photo-avif",
+      "orientation": 1,
+      "scale": 5,
+      "sha256": "28d31caa48f40572864bb7cb01900b5ea6043b1b885be270b5b7be3c18b3e8d1"
+    },
+    "v3-photo-avif-252x189.avif": {
+      "bit_depth": 8,
+      "bytes": 12765,
+      "dimensions": [
+        252,
+        189
+      ],
+      "format": "avif",
+      "frames": 1,
+      "kind": "photo-avif",
+      "orientation": 1,
+      "scale": 2,
+      "sha256": "65b126856ec462d261cd348d5ef396a1ba1b6a38c820ac4077d16dae6373025e"
+    },
+    "v3-photo-avif-388x291.avif": {
+      "bit_depth": 8,
+      "bytes": 27768,
+      "dimensions": [
+        388,
+        291
+      ],
+      "format": "avif",
+      "frames": 1,
+      "kind": "photo-avif",
+      "orientation": 1,
+      "scale": 3,
+      "sha256": "640ead65f0d5e65f9cb29da36cffef3e14f14daea4e7ee5ab364dd36a5bd7001"
+    },
+    "v3-photo-avif-4004x3003.avif": {
+      "bit_depth": 8,
+      "bytes": 1647199,
+      "dimensions": [
+        4004,
+        3003
+      ],
+      "format": "avif",
+      "frames": 1,
+      "kind": "photo-avif",
+      "orientation": 1,
+      "scale": 6,
+      "sha256": "11d5374084affd833761b2556756626280c1abb2f8c69da0e089863bc03661b4"
+    },
+    "v3-photo-avif-604x453.avif": {
+      "bit_depth": 8,
+      "bytes": 61403,
+      "dimensions": [
+        604,
+        453
+      ],
+      "format": "avif",
+      "frames": 1,
+      "kind": "photo-avif",
+      "orientation": 1,
+      "scale": 4,
+      "sha256": "a97498dfd1c4acbaca8e5f63f11d7b6ef645e299ea0342491e743c021d69d5b4"
+    },
+    "v3-photo-jpeg-156x117.jpg": {
+      "bit_depth": 8,
+      "bytes": 9613,
+      "dimensions": [
+        156,
+        117
+      ],
+      "format": "jpg",
+      "frames": 1,
+      "kind": "photo-jpeg",
+      "orientation": 1,
+      "scale": 1,
+      "sha256": "38bed2cbadc9a5301e27789181650bcee8ecf6bbda350a953a19f11a8515ceb3"
+    },
+    "v3-photo-jpeg-2404x1803.jpg": {
+      "bit_depth": 8,
+      "bytes": 1265849,
+      "dimensions": [
+        2404,
+        1803
+      ],
+      "format": "jpg",
+      "frames": 1,
+      "kind": "photo-jpeg",
+      "orientation": 1,
+      "scale": 5,
+      "sha256": "819e995ed3b4a854d4952a4ffb439baf2e056da17c471ff20c21dde45e005c73"
+    },
+    "v3-photo-jpeg-252x189.jpg": {
+      "bit_depth": 8,
+      "bytes": 22379,
+      "dimensions": [
+        252,
+        189
+      ],
+      "format": "jpg",
+      "frames": 1,
+      "kind": "photo-jpeg",
+      "orientation": 1,
+      "scale": 2,
+      "sha256": "1614624ea9ddc356e94893178b532fe24dc1b3c848008467f7bc1c01ca4186f5"
+    },
+    "v3-photo-jpeg-388x291.jpg": {
+      "bit_depth": 8,
+      "bytes": 48704,
+      "dimensions": [
+        388,
+        291
+      ],
+      "format": "jpg",
+      "frames": 1,
+      "kind": "photo-jpeg",
+      "orientation": 1,
+      "scale": 3,
+      "sha256": "6054f1a4ed4b76ff7c122ea9fbc54a427aa61b35fbf4023b7a0abb0f14e4e799"
+    },
+    "v3-photo-jpeg-4004x3003.jpg": {
+      "bit_depth": 8,
+      "bytes": 2991971,
+      "dimensions": [
+        4004,
+        3003
+      ],
+      "format": "jpg",
+      "frames": 1,
+      "kind": "photo-jpeg",
+      "orientation": 1,
+      "scale": 6,
+      "sha256": "e5bcb73d7317dc2ea76de670bf1459144a0d020d63a96a040c29ab80e99d4a90"
+    },
+    "v3-photo-jpeg-604x453.jpg": {
+      "bit_depth": 8,
+      "bytes": 107590,
+      "dimensions": [
+        604,
+        453
+      ],
+      "format": "jpg",
+      "frames": 1,
+      "kind": "photo-jpeg",
+      "orientation": 1,
+      "scale": 4,
+      "sha256": "6fce021849229aae094d97ad102c765ff5d0dd57378faf06e146d3ac4ca7f792"
+    },
+    "v3-photo-tiff-156x117.tiff": {
+      "bit_depth": 8,
+      "bytes": 44372,
+      "dimensions": [
+        156,
+        117
+      ],
+      "format": "tiff",
+      "frames": 1,
+      "kind": "photo-tiff",
+      "orientation": 1,
+      "scale": 1,
+      "sha256": "4decb7dd9bcde5fa3f6259122631ababfb068a8a890d00e00139a421dd9c46e7"
+    },
+    "v3-photo-tiff-2404x1803.tiff": {
+      "bit_depth": 8,
+      "bytes": 11107006,
+      "dimensions": [
+        2404,
+        1803
+      ],
+      "format": "tiff",
+      "frames": 1,
+      "kind": "photo-tiff",
+      "orientation": 1,
+      "scale": 5,
+      "sha256": "deba8be793675d0fc3942cc8153f63d556f848bb491b8612cb6c19dec69b512b"
+    },
+    "v3-photo-tiff-252x189.tiff": {
+      "bit_depth": 8,
+      "bytes": 116812,
+      "dimensions": [
+        252,
+        189
+      ],
+      "format": "tiff",
+      "frames": 1,
+      "kind": "photo-tiff",
+      "orientation": 1,
+      "scale": 2,
+      "sha256": "62090362f25f083a49e6710f2185c371145d19ec81eadaa7a22ecbfa6a07fdba"
+    },
+    "v3-photo-tiff-388x291.tiff": {
+      "bit_depth": 8,
+      "bytes": 280174,
+      "dimensions": [
+        388,
+        291
+      ],
+      "format": "tiff",
+      "frames": 1,
+      "kind": "photo-tiff",
+      "orientation": 1,
+      "scale": 3,
+      "sha256": "2f1339e35c11c621424a4cc518255f9f1cedcff09bd29e1c6360b753400a98dc"
+    },
+    "v3-photo-tiff-4004x3003.tiff": {
+      "bit_depth": 8,
+      "bytes": 30208794,
+      "dimensions": [
+        4004,
+        3003
+      ],
+      "format": "tiff",
+      "frames": 1,
+      "kind": "photo-tiff",
+      "orientation": 1,
+      "scale": 6,
+      "sha256": "74b61c4ba31e3244ede8a274a4d64ce638df3b6ab6391d3072c93dcecb762e67"
+    },
+    "v3-photo-tiff-604x453.tiff": {
+      "bit_depth": 8,
+      "bytes": 689150,
+      "dimensions": [
+        604,
+        453
+      ],
+      "format": "tiff",
+      "frames": 1,
+      "kind": "photo-tiff",
+      "orientation": 1,
+      "scale": 4,
+      "sha256": "2a5f4663f5e5200b336433cda3971f627a2c8b791fc8193a2ef65486de924467"
+    },
+    "v3-poster-bmp-1001x4004.bmp": {
+      "bit_depth": 8,
+      "bytes": 12028070,
+      "dimensions": [
+        1001,
+        4004
+      ],
+      "format": "bmp",
+      "frames": 1,
+      "kind": "poster-bmp",
+      "orientation": 1,
+      "scale": 6,
+      "sha256": "59f7b6e9bcba8af55387ab746fafa9a900a8035949e07e7158f7936b93faf583"
+    },
+    "v3-poster-bmp-151x604.bmp": {
+      "bit_depth": 8,
+      "bytes": 275478,
+      "dimensions": [
+        151,
+        604
+      ],
+      "format": "bmp",
+      "frames": 1,
+      "kind": "poster-bmp",
+      "orientation": 1,
+      "scale": 4,
+      "sha256": "7132d232fb0fdd0d9498e96bc921176c83a41d1a11423b8dfb09d8e41a448243"
+    },
+    "v3-poster-bmp-39x156.bmp": {
+      "bit_depth": 8,
+      "bytes": 18774,
+      "dimensions": [
+        39,
+        156
+      ],
+      "format": "bmp",
+      "frames": 1,
+      "kind": "poster-bmp",
+      "orientation": 1,
+      "scale": 1,
+      "sha256": "2cc5bbe31b75ef6ffe11ef96b9deb0235fea7b7b20d1848e269b00cc009c5ef9"
+    },
+    "v3-poster-bmp-601x2404.bmp": {
+      "bit_depth": 8,
+      "bytes": 4336870,
+      "dimensions": [
+        601,
+        2404
+      ],
+      "format": "bmp",
+      "frames": 1,
+      "kind": "poster-bmp",
+      "orientation": 1,
+      "scale": 5,
+      "sha256": "d311be6e89ddc1086ee91cb8da326e8028184b90a83dec43732ffc890b312c86"
+    },
+    "v3-poster-bmp-63x252.bmp": {
+      "bit_depth": 8,
+      "bytes": 48438,
+      "dimensions": [
+        63,
+        252
+      ],
+      "format": "bmp",
+      "frames": 1,
+      "kind": "poster-bmp",
+      "orientation": 1,
+      "scale": 2,
+      "sha256": "b8f26c5d99653521acff8e8cd77d7641079f5a83e4e655bd70cda9d83f1b4a79"
+    },
+    "v3-poster-bmp-97x388.bmp": {
+      "bit_depth": 8,
+      "bytes": 113350,
+      "dimensions": [
+        97,
+        388
+      ],
+      "format": "bmp",
+      "frames": 1,
+      "kind": "poster-bmp",
+      "orientation": 1,
+      "scale": 3,
+      "sha256": "93c118d608c895e3a5376f0d627b7370f00b4ad10edf0ec090069cfaf4b4a07b"
+    },
+    "v3-single-column-1x4093.png": {
+      "bit_depth": 8,
+      "bytes": 212,
+      "dimensions": [
+        1,
+        4093
+      ],
+      "format": "png",
+      "frames": 1,
+      "kind": "single-column",
+      "orientation": 1,
+      "scale": 0,
+      "sha256": "08f74e79a0a3a2d949fe11cf19d3a6b113ccd335d160cbd66a09cfe0d8000f4c"
+    },
+    "v3-single-pixel-output-253x191.png": {
+      "bit_depth": 8,
+      "bytes": 1529,
+      "dimensions": [
+        253,
+        191
+      ],
+      "format": "png",
+      "frames": 1,
+      "kind": "single-pixel-output",
+      "orientation": 1,
+      "scale": 0,
+      "sha256": "281e28d0ec8164f53e86e5d5ed3a652b4269529d48eb019039067992ec3d8f91"
+    },
+    "v3-single-row-4093x1.png": {
+      "bit_depth": 8,
+      "bytes": 163,
+      "dimensions": [
+        4093,
+        1
+      ],
+      "format": "png",
+      "frames": 1,
+      "kind": "single-row",
+      "orientation": 1,
+      "scale": 0,
+      "sha256": "29de5ff024013d84277e0b2c5788e913aa86054bc9b55f29e1230b151c618147"
+    },
+    "v3-texture-lossless-1202x601.webp": {
+      "bit_depth": 8,
+      "bytes": 2167286,
+      "dimensions": [
+        1202,
+        601
+      ],
+      "format": "webp",
+      "frames": 1,
+      "kind": "texture-lossless",
+      "orientation": 1,
+      "scale": 5,
+      "sha256": "e3d0a66fc383c2dda97242f487560d0582f82fba82e5853ab7345cc976c23adc"
+    },
+    "v3-texture-lossless-126x63.webp": {
+      "bit_depth": 8,
+      "bytes": 23922,
+      "dimensions": [
+        126,
+        63
+      ],
+      "format": "webp",
+      "frames": 1,
+      "kind": "texture-lossless",
+      "orientation": 1,
+      "scale": 2,
+      "sha256": "7309410003eb6bc38d3e5910aac2b0d2f64e6a6f7e230262ca6236f9552bab1e"
+    },
+    "v3-texture-lossless-194x97.webp": {
+      "bit_depth": 8,
+      "bytes": 56542,
+      "dimensions": [
+        194,
+        97
+      ],
+      "format": "webp",
+      "frames": 1,
+      "kind": "texture-lossless",
+      "orientation": 1,
+      "scale": 3,
+      "sha256": "c37046992930d1a29d3e5eac809978d8fa9e748a427d9d64debb6e67df3534cd"
+    },
+    "v3-texture-lossless-2002x1001.webp": {
+      "bit_depth": 8,
+      "bytes": 6012086,
+      "dimensions": [
+        2002,
+        1001
+      ],
+      "format": "webp",
+      "frames": 1,
+      "kind": "texture-lossless",
+      "orientation": 1,
+      "scale": 6,
+      "sha256": "3ad8a34c34585bbf312b4a38457f4fb0ea54d133bb4524f99a65d84daa46bd7d"
+    },
+    "v3-texture-lossless-302x151.webp": {
+      "bit_depth": 8,
+      "bytes": 136886,
+      "dimensions": [
+        302,
+        151
+      ],
+      "format": "webp",
+      "frames": 1,
+      "kind": "texture-lossless",
+      "orientation": 1,
+      "scale": 4,
+      "sha256": "e5252ca04679f807439898f9c5e0b38f48329ee0fa0b39ca0405232f8781f915"
+    },
+    "v3-texture-lossless-78x39.webp": {
+      "bit_depth": 8,
+      "bytes": 9254,
+      "dimensions": [
+        78,
+        39
+      ],
+      "format": "webp",
+      "frames": 1,
+      "kind": "texture-lossless",
+      "orientation": 1,
+      "scale": 1,
+      "sha256": "5960bc5cd049c3448cb139b7c766be9ac1b81085df3e604a71a36c128acb86ad"
+    },
+    "v3-thin-panorama-2039x3.png": {
+      "bit_depth": 8,
+      "bytes": 811,
+      "dimensions": [
+        2039,
+        3
+      ],
+      "format": "png",
+      "frames": 1,
+      "kind": "thin-panorama",
+      "orientation": 1,
+      "scale": 0,
+      "sha256": "b748085663f2277e8bad7d1b52045590fc69b5473ead90e617d313543deba00f"
+    },
+    "v3-thin-portrait-2x2047.png": {
+      "bit_depth": 8,
+      "bytes": 494,
+      "dimensions": [
+        2,
+        2047
+      ],
+      "format": "png",
+      "frames": 1,
+      "kind": "thin-portrait",
+      "orientation": 1,
+      "scale": 0,
+      "sha256": "0526f1d0183c9862892c697c0217557089477bdc8b7c59bff8e3b3d4246e8409"
+    },
+    "v3-vector-curves-156x117.svg": {
+      "bit_depth": 8,
+      "bytes": 11148,
+      "dimensions": [
+        156,
+        117
+      ],
+      "format": "svg",
+      "frames": 1,
+      "kind": "vector-curves",
+      "orientation": 1,
+      "scale": 1,
+      "sha256": "9225c3a1600a3805d9f82d4c67b00e6c2c5f8c2eba5a893f1b1b1c0174a9fc8c"
+    },
+    "v3-vector-curves-2404x1803.svg": {
+      "bit_depth": 8,
+      "bytes": 36631,
+      "dimensions": [
+        2404,
+        1803
+      ],
+      "format": "svg",
+      "frames": 1,
+      "kind": "vector-curves",
+      "orientation": 1,
+      "scale": 5,
+      "sha256": "3a517ebfa7b5764aed28877fee68e6197b4857359c40a1fcf8434bf1e4336072"
+    },
+    "v3-vector-curves-252x189.svg": {
+      "bit_depth": 8,
+      "bytes": 17048,
+      "dimensions": [
+        252,
+        189
+      ],
+      "format": "svg",
+      "frames": 1,
+      "kind": "vector-curves",
+      "orientation": 1,
+      "scale": 2,
+      "sha256": "5ad5995acf06cd987514afb2d85d343b20d5e3bc5a4f93a061f54c7cf99786a8"
+    },
+    "v3-vector-curves-388x291.svg": {
+      "bit_depth": 8,
+      "bytes": 22982,
+      "dimensions": [
+        388,
+        291
+      ],
+      "format": "svg",
+      "frames": 1,
+      "kind": "vector-curves",
+      "orientation": 1,
+      "scale": 3,
+      "sha256": "48c815388431f9b18c60f8176b5693bbbd33d295498cda28aa7b108dcb438672"
+    },
+    "v3-vector-curves-4004x3003.svg": {
+      "bit_depth": 8,
+      "bytes": 43406,
+      "dimensions": [
+        4004,
+        3003
+      ],
+      "format": "svg",
+      "frames": 1,
+      "kind": "vector-curves",
+      "orientation": 1,
+      "scale": 6,
+      "sha256": "f66a25825cc617fd8d3e060bcb5e7b3f79546fbdef85578e75847a62dec1b680"
+    },
+    "v3-vector-curves-604x453.svg": {
+      "bit_depth": 8,
+      "bytes": 28950,
+      "dimensions": [
+        604,
+        453
+      ],
+      "format": "svg",
+      "frames": 1,
+      "kind": "vector-curves",
+      "orientation": 1,
+      "scale": 4,
+      "sha256": "39001ecb12d4d849c74a56ad684851a6b188afc306ba4b3b1894ed57d7460f8c"
+    }
+  },
+  "generator": {
+    "avif": "1.4.2",
+    "jpeg": "6.2",
+    "pillow": "13.0.0",
+    "webp": "1.6.0",
+    "zlib": "1.3"
+  },
+  "schema_version": 1,
+  "sources": [
+    {
+      "credit": "Fronalpstock, Hannes Roest (Hannes R\u00f6st)",
+      "license": "CC BY-SA 3.0",
+      "license_url": "https://creativecommons.org/licenses/by-sa/3.0/",
+      "name": "landscape.jpg",
+      "page": "https://commons.wikimedia.org/wiki/File:Fronalpstock_big.jpg",
+      "sha256": "24eb29eccdf0af691b406d1a3d22c0ef5d761cc454d8a917848c33958f6fc857",
+      "url": "https://upload.wikimedia.org/wikipedia/commons/3/3f/Fronalpstock_big.jpg"
+    },
+    {
+      "credit": "The Blue Marble, NASA / Apollo 17 crew",
+      "license": "Public domain (US NASA work)",
+      "license_url": "https://www.nasa.gov/nasa-brand-center/images-and-media/",
+      "name": "earth.jpg",
+      "page": "https://commons.wikimedia.org/wiki/File:The_Earth_seen_from_Apollo_17.jpg",
+      "sha256": "51049ed4e34514880bfbe39d34e2dd2c56e31f55919e7f4f0b34ef1698cb9f50",
+      "url": "https://upload.wikimedia.org/wikipedia/commons/9/97/The_Earth_seen_from_Apollo_17.jpg"
+    }
+  ],
+  "suite_id": "pixstride-v3-10000"
+}

@@ -6,6 +6,7 @@ Notable changes are recorded here for users, following [Keep a Changelog](https:
 
 ### Added
 
+- Extend benchmark V3 with protocol 3.1 for CPU, peak RAM, peak swap, disk reads, disk writes and HTTP p50/p95. The report gives per-metric and joint win rates, keeps zero ties, and replays historical protocol 3.0 evidence. Candidate `666f80b` won 0/10,000 jointly, with 9,640 strict RAM wins and 8,367 strict CPU wins.
 - Add benchmark V3 for 10,000 frozen image workloads, including small images and admission-limit cases. A joint win requires correct output, at least 25% less peak memory, and lower CPU/request, p50 and p95 on both architectures in both modes across three repetitions. Published 0.8.0 won 3,529 cases and the unreleased `4bcba68` build won 6,710. [Benchmark protocol and results](BENCHMARKS_V3.md).
 
 ### Changed

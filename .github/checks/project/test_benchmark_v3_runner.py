@@ -36,6 +36,7 @@ class RunnerV3Tests(unittest.TestCase):
             mocks.enter_context(patch.object(runner.os, 'sched_getaffinity', side_effect=affinities, create=True))
             mocks.enter_context(patch.object(runner, 'isolate_client', return_value=contextlib.nullcontext([2])))
             mocks.enter_context(patch.object(runner, 'host_metadata', return_value={}))
+            mocks.enter_context(patch.object(runner, 'host_swap_bytes', return_value=2**30))
             docker = mocks.enter_context(patch.object(runner, 'Docker'))
             docker.return_value.run.return_value = '{"Version":"test"}'
             mocks.enter_context(patch.object(runner, 'inspect_images', return_value=images))

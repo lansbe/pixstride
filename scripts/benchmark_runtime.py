@@ -197,7 +197,8 @@ def cleanup_container(docker, name, owner, diagnostics=False):
 
 
 class Server:
-    def __init__(self, docker, engine, image, fixtures, cpus, owner, index):
+    def __init__(self, docker, engine, image, fixtures, cpus, owner, index, swap_bytes=0):
+        self.swap_bytes = swap_bytes
         self.docker, self.engine, self.image = docker, engine, image
         self.fixtures, self.cpus, self.owner = Path(fixtures).resolve(), cpus, owner
         self.name = f'pixstride-bench-{owner}-{index}-{engine}'
@@ -220,7 +221,7 @@ class Server:
                 variables['PIXSTRIDE_ENGINE'] = 'native'
         command = ['run', '-d', '--name', self.name, '--label', 'io.pixstride.benchmark.run=' + self.owner,
                    '--read-only', '--cap-drop=ALL', '--security-opt=no-new-privileges', '--no-healthcheck',
-                   '--memory=' + str(MEMORY_BYTES), '--memory-swap=' + str(MEMORY_BYTES),
+                   '--memory=' + str(MEMORY_BYTES), '--memory-swap=' + str(MEMORY_BYTES + self.swap_bytes),
                    '--pids-limit=128', '--cpus=2', '--cpuset-cpus=' + ','.join(map(str, self.cpus)),
                    '-p', f'127.0.0.1:{self.port}:8080', '-v', str(self.fixtures) + ':/images:ro']
         for key, value in variables.items():
@@ -230,7 +231,8 @@ class Server:
             inspected = self.docker.inspect(self.name)
             self.group = cgroup_location(inspected['State']['Pid'], container_id=inspected['Id'])
             host = inspected['HostConfig']
-            if host['Memory'] != MEMORY_BYTES or host['NanoCpus'] != 2_000_000_000 or host['PidsLimit'] != 128:
+            if (host['Memory'] != MEMORY_BYTES or host['NanoCpus'] != 2_000_000_000 or host['PidsLimit'] != 128
+                    or (self.swap_bytes and host['MemorySwap'] != MEMORY_BYTES + self.swap_bytes)):
                 raise ValueError('Docker did not apply the benchmark limits')
             deadline = time.monotonic() + 45
             while time.monotonic() < deadline:

@@ -23,16 +23,21 @@ from benchmark_v2_collect import collect
 from benchmark_v3_candidate import VERSIONS, validate_pins as validate_candidate_pins
 from benchmark_v3_catalog import SHARDS, SUITE, catalog_sha256, select_shard, smoke_cases, verify_catalog
 from benchmark_v3_fixtures import verify
+from benchmark_v3_resources import SWAP_BYTES, host_swap_bytes
 from release_policy import version_key
 
 CASE_DEADLINE_SECONDS = 600
 
 
-def protocol(mode):
+def protocol(mode, version='3.1'):
+    if version not in ('3.0', '3.1'):
+        raise ValueError('Unknown V3 protocol version')
     if mode not in ('pilot', 'measure', 'preflight'):
         raise ValueError('Unknown V3 mode')
     timed = mode != 'preflight'
-    return {**v2_protocol('measure' if timed else 'preflight', '2.3'),
+    resources = (dict(swap_bytes=SWAP_BYTES, disk_scope='cgroup io.stat bytes after warmup through final batch',
+                      swap_scope='fresh container lifetime memory.swap.peak') if timed and version == '3.1' else {})
+    return {**resources, **v2_protocol('measure' if timed else 'preflight', '2.3'),
             'warmups': 2 if timed else 0, 'requests_per_batch': 4 if timed else 0,
             'engine_schedule': 'all six permutations once', 'case_deadline_seconds': CASE_DEADLINE_SECONDS,
             'case_order': 'ascending frozen nominal work rank',
@@ -199,7 +204,7 @@ def collect_shard(writer, cases, docker, images, fixtures, cpus, client, owner, 
 
 def run(args):
     settings = protocol(args.mode)
-    meta = dict(schema_version=3, protocol_version='3.0', suite_id=SUITE, mode=args.mode,
+    meta = dict(schema_version=3, protocol_version='3.1', suite_id=SUITE, mode=args.mode,
                 profile='pilot' if args.mode == 'pilot' else 'complete-shard', repetition=args.repetition,
                 shard_index=args.shard_index, shard_count=SHARDS, started_at=now(), protocol=settings)
     args.output.parent.mkdir(parents=True, exist_ok=True)
@@ -229,6 +234,10 @@ def run(args):
             owner = uuid.uuid4().hex[:12]
             with isolate_client(cpus) as client:
                 meta['host'] = host_metadata(cpus, available, client)
+                if 'swap_bytes' in settings:
+                    meta['host']['swap_total_bytes'] = host_swap_bytes()
+                    if meta['host']['swap_total_bytes'] < settings['swap_bytes']:
+                        raise ValueError('V3.1 requires at least 1 GiB of host swap for both services')
                 meta['host']['docker'] = json.loads(docker.run('version', '--format', '{{json .Server}}'))['Version']
                 meta['images'] = inspect_images(docker, owner, pins, arch, revision,
                                                 args.candidate_revision, args.pixstride_image)

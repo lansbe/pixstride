@@ -2,7 +2,43 @@
 
 V3 compares published Pixstride 0.8.0 and imgproxy 4.0.25 on 10,000 signed HTTP image requests. Both services receive the same fixture bytes and transformation options. The catalog and image identities are fixed before collection. [Catalog lock](benchmarks/cases-v3.json) · [OCI image pins](benchmarks/versions-v3.json)
 
-## What counts as a win
+## Resource qualification in protocol 3.1
+
+Each of the 10,000 cases gets one vote. Pixstride must return a valid image within the frozen pixel budgets in all 12 comparisons (two architectures, two routing modes, three repetitions). The target is more than 90%, or at least 9,001 cases, **for every metric and for the same cases across all metrics**.
+
+| Metric | Required result in every comparison |
+| --- | --- |
+| CPU time per request, peak cgroup RAM, peak swap, disk bytes read, disk bytes written | At least 25% lower, with a strict improvement even when the reference is zero |
+| End-to-end HTTP p50 and p95 | Both strictly faster |
+
+The report also counts strict wins and improvements of at least 25% for each metric, plus cases meeting each margin simultaneously. It shows regressions, equality, unavailable counters and invalid cases over the whole cohort. A reference value of zero precludes a strict win. Encoded HTTP response bytes are reported separately.
+
+Both services get two CPUs, 1 GiB of RAM and a 1 GiB swap allowance on a Linux host with swap enabled. Peak swap comes from the fresh service cgroup's lifetime `memory.swap.peak`. Disk reads and writes are the changes in `io.stat` block-device bytes from just before the first timed batch through the final batch, after warmup. Cache hits can yield zero physical reads. HTTP responses go to the client and the service root filesystem is read-only. The collector retains the before/after per-device counters, omits ambiguous stacked-device accounting and distinguishes an unavailable counter from a measured zero. [Linux cgroup v2](https://docs.kernel.org/admin-guide/cgroup-v2.html) · [Docker swap limits](https://docs.docker.com/engine/containers/resource_constraints/#--memory-swap-details)
+
+### Complete resource campaign
+
+Unreleased Pixstride `666f80b` won all seven metrics in **0 of 10,000 cases** against imgproxy 4.0.25. The 600 native shards retained 4,320,000 timed responses. For every workload, imgproxy recorded zero peak swap, zero disk reads and zero disk writes in at least one required comparison. The upper bound for strict joint wins on these reference observations is therefore zero. Both services used a warm OS source cache and sent their encoded outputs over HTTP.
+
+| Metric | Strict wins | ≥25% lower | Ties | Regressed | Missing counter | Outside pixel budget |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Peak RAM | 9,640 (96.40%) | 8,389 (83.89%) | 0 | 272 | 0 | 88 |
+| CPU/request | 8,367 (83.67%) | 2,100 (21.00%) | 0 | 1,545 | 0 | 88 |
+| HTTP p50 | 7,851 (78.51%) | 1,151 (11.51%) | 0 | 2,061 | 0 | 88 |
+| HTTP p95 | 7,569 (75.69%) | 1,020 (10.20%) | 0 | 2,343 | 0 | 88 |
+| Peak swap | 0 | 0 | 9,912 | 0 | 0 | 88 |
+| Disk reads | 0 | 0 | 9,902 | 0 | 10 | 88 |
+| Disk writes | 0 | 0 | 9,902 | 0 | 10 | 88 |
+| Encoded response bytes (descriptive) | 2,944 (29.44%) | 211 (2.11%) | 3,720 | 3,248 | 0 | 88 |
+
+Each row uses all 10,000 workloads. The ≥25% column is a subset of strict wins. A regression means Pixstride used more of that resource, or took longer, in at least one comparison. All HTTP requests completed successfully within their case deadlines. The 88 quality exclusions exceeded at least one decoded-pixel tolerance. In ten otherwise valid cases the paired block I/O counters were unavailable in at least one trial. All 600 shards passed validation across three workflow attempts. [Raw measurements, native image pins, fixture manifest and full summary](benchmarks/results/v3/resource-candidate-666f80b) · [Collection run](https://github.com/lansbe/pixstride/actions/runs/46522241638)
+
+To replay this campaign, set `archive=benchmarks/results/v3/resource-candidate-666f80b` in the command under **Running the benchmark** and include `--versions "$archive/versions.json" --candidate-revision 666f80bfe63e71176431dc80c006628d635491e1`.
+
+### Native resource pilot
+
+The eight fixed workloads produced 1,152 timed responses on AMD64 and ARM64 at candidate `0456cd0`. All eight had usable counters and matched the pixel budgets. Both engines used zero swap, read zero disk bytes and wrote zero disk bytes in every comparison. Peak RAM was strictly lower in eight cases and at least 25% lower in six. CPU, p50 and p95 were strictly lower in seven cases each. Joint wins were 0/8. [Raw pilot, image pins and summary](benchmarks/results/v3/resource-pilot-0456cd0) · [Native pilot run](https://github.com/lansbe/pixstride/actions/runs/46521821059)
+
+## Historical qualification in protocol 3.0
 
 One case wins if all the following hold on **both AMD64 and ARM64**, in **both default and forced-native Pixstride**, in **each of three independent runs** against the corresponding imgproxy observation.
 
@@ -15,14 +51,26 @@ One case wins if all the following hold on **both AMD64 and ARM64**, in **both d
 
 Each case casts one vote. The target is **at least 9,001 of 10,000**. A tie in latency or CPU, an error from either service, an exceeded pixel budget or a missing successful measurement earns no win. A missing shard prevents a complete score. A 25% memory reduction is measured per case against the reference; averaging savings across unrelated cases would give a different answer. Encoded output bytes and the stronger 25%-lower latency and CPU comparison are reported separately.
 
-## Full 10,000-case measurements
+## Historical 10,000-case measurements (3.0)
 
-Each campaign covers all 600 native shards. Architecture columns require both routing modes and three repetitions. A joint win also requires the same workload to pass on the other architecture.
+Protocol 3.0 disabled swap for both containers and recorded no disk counters. These results describe the original four metrics. Each campaign covers all 600 native shards. Architecture columns require both routing modes and three repetitions. A joint win also requires the same workload to pass on the other architecture.
 
 | Pixstride build versus imgproxy 4.0.25 | AMD64 wins | ARM64 wins | Joint wins | Joint win rate |
 | --- | ---: | ---: | ---: | ---: |
 | Published 0.8.0 | 3,855 | 6,121 | **3,529** | **35.29%** |
 | Candidate `4bcba68` | 7,189 | 7,409 | **6,710** | **67.10%** |
+
+A replay of all 1,200 archived shards gives these per-metric counts. All 10,000 workloads stay in each denominator. Each win requires valid pixels and improvement in all 12 comparisons.
+
+| Metric | Published strict wins | Published ≥25% lower | Candidate strict wins | Candidate ≥25% lower |
+| --- | ---: | ---: | ---: | ---: |
+| CPU/request | 7,120 | 1,668 | 8,368 | 2,148 |
+| HTTP p50 | 6,669 | 867 | 7,870 | 1,177 |
+| HTTP p95 | 6,363 | 737 | 7,610 | 1,037 |
+| Peak RAM | 8,866 | 4,561 | 9,609 | 8,344 |
+| Encoded response bytes (descriptive) | 2,995 | 210 | 2,931 | 211 |
+
+Container distribution size is a per-build measurement. Summing the compressed layer sizes in the archived native OCI platform manifests gives 155,028,490 bytes for published Pixstride versus 97,850,267 for imgproxy on AMD64, and 152,569,769 versus 94,417,873 on ARM64. Per-request disk traffic is measured separately in protocol 3.1. [Published image manifests in the raw shards](benchmarks/results/v3/published-0.8.0)
 
 The candidate gained 3,408 joint wins on workloads that 0.8.0 lost. It lost 227 workloads that 0.8.0 won. The target is 9,001. Runner timing variation can affect individual wins across campaigns. [Individual gains, losses and independent comparison](benchmarks/results/v3/candidate-4bcba68/comparison.json.gz)
 
