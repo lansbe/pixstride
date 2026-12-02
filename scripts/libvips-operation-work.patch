@@ -183,3 +183,524 @@ diff --git a/libvips/resample/resize.c b/libvips/resample/resize.c
  
  	if (resize->kernel == VIPS_KERNEL_NEAREST) {
  		int target_width;
+diff --git a/libvips/resample/shrinkv.c b/libvips/resample/shrinkv.c
+--- a/libvips/resample/shrinkv.c
++++ b/libvips/resample/shrinkv.c
+@@ -463,6 +463,63 @@
+ }
+ #endif /*HAVE_HWY*/
+ 
++/* Combine the rows of a small integer shrink while each output block is in
++ * registers. The same reciprocal and rounding as UCHAR_AVG preserve pixels.
++ */
++static void
++vips_shrinkv_uchar_row(VipsPel *restrict out, const VipsPel *restrict in,
++	size_t elements, size_t stride, int factor)
++{
++	const unsigned int multiplier = (1U << 24) / factor;
++	const unsigned int amend = factor / 2;
++	size_t x;
++
++	for (x = 0; x + 32 <= elements; x += 32) {
++		unsigned short sum[32] = { 0 };
++		for (int y = 0; y < factor; y++) {
++			const VipsPel *p = in + y * stride + x;
++			for (int z = 0; z < 32; z++)
++				sum[z] += p[z];
++		}
++		for (int z = 0; z < 32; z++)
++			out[x + z] = ((sum[z] + amend) * multiplier) >> 24;
++	}
++	for (; x < elements; x++) {
++		unsigned int sum = amend;
++		for (int y = 0; y < factor; y++)
++			sum += in[y * stride + x];
++		out[x] = (sum * multiplier) >> 24;
++	}
++}
++
++static int
++vips_shrinkv_uchar_strips(VipsRegion *out_region, void *seq,
++	void *a, void *b, gboolean *stop)
++{
++	VipsRegion *ir = (VipsRegion *) seq;
++	VipsShrinkv *shrink = (VipsShrinkv *) b;
++	const int factor = shrink->vshrink;
++	const VipsRect *r = &out_region->valid;
++	const size_t elements = (size_t) r->width * ir->im->Bands;
++	const int rows_per_strip = vips__fatstrip_height / factor;
++
++	for (int y = 0; y < r->height; y += rows_per_strip) {
++		const int rows = VIPS_MIN(rows_per_strip, r->height - y);
++		VipsRect s = { r->left, (r->top + y) * factor, r->width, rows * factor };
++		if (vips_region_prepare(ir, &s))
++			return -1;
++		for (int row = 0; row < rows; row++)
++			vips_shrinkv_uchar_row(
++				VIPS_REGION_ADDR(out_region, r->left, r->top + y + row),
++				VIPS_REGION_ADDR(ir, s.left, s.top + row * factor),
++				elements, VIPS_REGION_LSKIP(ir), factor);
++	}
++
++	VIPS_COUNT_PIXELS(out_region, "vips_shrinkv_uchar_strips");
++
++	return 0;
++}
++
+ static int
+ vips_shrinkv_build(VipsObject *object)
+ {
+@@ -473,6 +530,8 @@
+ 
+ 	VipsImage *in;
+ 	VipsGenerateFn generate;
++	VipsStartFn start = vips_shrinkv_start;
++	VipsStopFn stop = vips_shrinkv_stop;
+ 	size_t acc_size;
+ 
+ 	if (VIPS_OBJECT_CLASS(vips_shrinkv_parent_class)->build(object))
+@@ -540,6 +599,16 @@
+ 		 */
+ 		generate = vips_shrinkv_gen;
+ 
++	/* One group fits in the normal upstream strip and a 16-bit sum.
++	 * The unfiltered upstream demand stays bounded by a fat strip.
++	 */
++	if (in->BandFmt == VIPS_FORMAT_UCHAR &&
++		shrink->vshrink <= VIPS_MIN(256, vips__fatstrip_height)) {
++		start = vips_start_one;
++		generate = vips_shrinkv_uchar_strips;
++		stop = vips_stop_one;
++	}
++
+ 	/* SMALLTILE or we'll need huge input areas for our output. In seq
+ 	 * mode, the linecache above will keep us sequential.
+ 	 */
+@@ -571,7 +640,7 @@
+ #endif /*DEBUG*/
+ 
+ 	if (vips_image_generate(t[2],
+-			vips_shrinkv_start, generate, vips_shrinkv_stop,
++			start, generate, stop,
+ 			in, shrink))
+ 		return -1;
+ 
+diff --git a/libvips/foreign/nsgifload.c b/libvips/foreign/nsgifload.c
+--- a/libvips/foreign/nsgifload.c
++++ b/libvips/foreign/nsgifload.c
+@@ -190,7 +190,10 @@
+ static VipsForeignFlags
+ vips_foreign_load_nsgif_get_flags(VipsForeignLoad *load)
+ {
+-	return VIPS_FOREIGN_SEQUENTIAL;
++	VipsForeignLoadNsgif *gif = (VipsForeignLoadNsgif *) load;
++
++	/* A single decoded frame is immutable and can serve arbitrary regions. */
++	return gif->n == 1 ? VIPS_FOREIGN_PARTIAL : VIPS_FOREIGN_SEQUENTIAL;
+ }
+ 
+ static gboolean
+@@ -517,8 +520,9 @@
+ 			gif->frame_number = page;
+ 		}
+ 
+-		p = (VipsPel *) gif->bitmap + (size_t) line * gif->info->width * sizeof(int);
+-		q = VIPS_REGION_ADDR(out_region, 0, r->top + y);
++		p = (VipsPel *) gif->bitmap +
++			((size_t) line * gif->info->width + r->left) * sizeof(guint32);
++		q = VIPS_REGION_ADDR(out_region, r->left, r->top + y);
+ 		if (gif->has_transparency)
+ 			memcpy(q, p, VIPS_REGION_SIZEOF_LINE(out_region));
+ 		else {
+@@ -576,6 +580,24 @@
+ 	t[0] = vips_image_new();
+ 	if (vips_foreign_load_nsgif_set_header(gif, t[0]))
+ 		return -1;
++
++	/* Decode the requested page once before any parallel region reads.
++	 * Its immutable bitmap already has the entire canvas in memory.
++	 */
++	if (gif->n == 1) {
++		nsgif_error result = nsgif_frame_decode(gif->anim, gif->page, &gif->bitmap);
++		if (result != NSGIF_OK) {
++			vips_foreign_load_nsgif_error(gif, result);
++			return -1;
++		}
++		gif->frame_number = gif->page;
++		if (vips_image_generate(t[0], NULL, vips_foreign_load_nsgif_generate,
++				NULL, gif, NULL) ||
++			vips_image_write(t[0], load->real))
++			return -1;
++
++		return 0;
++	}
+ 
+ 	/* Strips 8 pixels high to avoid too many tiny regions.
+ 	 */
+diff --git a/libvips/foreign/svgload.c b/libvips/foreign/svgload.c
+--- a/libvips/foreign/svgload.c
++++ b/libvips/foreign/svgload.c
+@@ -867,7 +867,7 @@
+ }
+ 
+ static int
+-vips_foreign_load_svg_source_header(VipsForeignLoad *load)
++vips_foreign_load_svg_source_open(VipsForeignLoad *load)
+ {
+ 	VipsForeignLoadSvg *svg = (VipsForeignLoadSvg *) load;
+ 	VipsForeignLoadSvgSource *source =
+@@ -878,10 +878,27 @@
+ 
+ 	GInputStream *gstream;
+ 
+-	if (vips_source_rewind(source->source))
+-		return -1;
++	/* A memory source is immutable for the lifetime of the graph. Take an
++	 * exclusively owned, header-only handle when the same source is reopened
++	 * at another DPI. A fresh memory stream has its own read position.
++	 */
++	if (source->source->blob && !svg->unlimited) {
++		size_t length;
++		const void *data;
+ 
+-	gstream = vips_g_input_stream_new_from_source(source->source);
++		svg->page = g_object_steal_data(G_OBJECT(source->source),
++			"vips-svg-source-header-page");
++		if (svg->page)
++			return 0;
++
++		data = vips_blob_get(source->source->blob, &length);
++		gstream = g_memory_input_stream_new_from_data(data, length, NULL);
++	}
++	else {
++		if (vips_source_rewind(source->source))
++			return -1;
++		gstream = vips_g_input_stream_new_from_source(source->source);
++	}
+ 	if (!(svg->page = rsvg_handle_new_from_stream_sync(
+ 			  gstream, NULL, flags, NULL, &error))) {
+ 		g_object_unref(gstream);
+@@ -890,7 +907,29 @@
+ 	}
+ 	g_object_unref(gstream);
+ 
+-	return vips_foreign_load_svg_header(load);
++	return 0;
++}
++
++static int
++vips_foreign_load_svg_source_header(VipsForeignLoad *load)
++{
++	VipsForeignLoadSvg *svg = (VipsForeignLoadSvg *) load;
++	VipsForeignLoadSvgSource *source = (VipsForeignLoadSvgSource *) load;
++
++	if (vips_foreign_load_svg_source_open(load) ||
++		vips_foreign_load_svg_header(load))
++		return -1;
++
++	/* Only a pristine, parsed document goes back to this source. The first
++	 * pixel evaluation takes ownership and applies the loader's DPI and
++	 * optional stylesheet. Rendered handles never return to the source.
++	 */
++	if (source->source->blob && !svg->unlimited)
++		g_object_set_data_full(G_OBJECT(source->source),
++			"vips-svg-source-header-page",
++			g_steal_pointer(&svg->page), g_object_unref);
++
++	return 0;
+ }
+ 
+ static int
+@@ -898,7 +937,10 @@
+ {
+ 	VipsForeignLoadSvgSource *source = (VipsForeignLoadSvgSource *) load;
+ 
+-	if (vips_source_rewind(source->source) ||
++	VipsForeignLoadSvg *svg = (VipsForeignLoadSvg *) load;
++
++	if ((!svg->page && vips_foreign_load_svg_source_open(load)) ||
++		vips_source_rewind(source->source) ||
+ 		vips_foreign_load_svg_load(load) ||
+ 		vips_source_decode(source->source))
+ 		return -1;
+diff --git a/libvips/foreign/heifload.c b/libvips/foreign/heifload.c
+--- a/libvips/foreign/heifload.c
++++ b/libvips/foreign/heifload.c
+@@ -432,9 +432,10 @@
+ static VipsForeignFlags
+ vips_foreign_load_heif_get_flags(VipsForeignLoad *load)
+ {
+-	/* FIXME .. could support random access for grid images.
+-	 */
+-	return VIPS_FOREIGN_SEQUENTIAL;
++	VipsForeignLoadHeif *heif = (VipsForeignLoadHeif *) load;
++
++	/* The decoder owns the selected still plane until the loader closes. */
++	return heif->n == 1 ? VIPS_FOREIGN_PARTIAL : VIPS_FOREIGN_SEQUENTIAL;
+ }
+ 
+ /* We've selected the page. Try to select the associated thumbnail instead,
+@@ -935,21 +936,9 @@
+ }
+ 
+ static int
+-vips_foreign_load_heif_generate(VipsRegion *out_region,
+-	void *seq, void *a, void *b, gboolean *stop)
+-{
+-	VipsForeignLoadHeif *heif = (VipsForeignLoadHeif *) a;
++vips_foreign_load_heif_decode_page(VipsForeignLoadHeif *heif, int page)
++{
+ 	VipsObjectClass *class = VIPS_OBJECT_GET_CLASS(heif);
+-	VipsRect *r = &out_region->valid;
+-
+-	int page = r->top / heif->page_height + heif->page;
+-	int line = r->top % heif->page_height;
+-
+-#ifdef DEBUG_VERBOSE
+-	printf("vips_foreign_load_heif_generate: line %d\n", r->top);
+-#endif /*DEBUG_VERBOSE*/
+-
+-	g_assert(r->height == 1);
+ 
+ 	if (vips_foreign_load_heif_set_page(heif, page, heif->thumbnail))
+ 		return -1;
+@@ -1002,9 +991,19 @@
+ 		}
+ 	}
+ 
+-	memcpy(VIPS_REGION_ADDR(out_region, 0, r->top),
+-		heif->data + (size_t) heif->stride * line,
+-		VIPS_IMAGE_SIZEOF_LINE(out_region->im));
++	return 0;
++}
++
++static void
++vips_foreign_load_heif_copy_line(VipsForeignLoadHeif *heif,
++	VipsRegion *out_region, int y, int line)
++{
++	VipsRect *r = &out_region->valid;
++	size_t pixel_size = VIPS_IMAGE_SIZEOF_PEL(out_region->im);
++	VipsPel *p = VIPS_REGION_ADDR(out_region, r->left, y);
++
++	memcpy(p, heif->data + (size_t) heif->stride * line + r->left * pixel_size,
++		(size_t) r->width * pixel_size);
+ 
+ 	/* We may need to swap bytes and shift to fill 16 bits.
+ 	 */
+@@ -1013,9 +1012,7 @@
+ 		int ne = VIPS_REGION_N_ELEMENTS(out_region);
+ 
+ 		int i;
+-		VipsPel *p;
+-
+-		p = VIPS_REGION_ADDR(out_region, 0, r->top);
++
+ 		for (i = 0; i < ne; i++) {
+ 			/* We've asked for big endian, we must write native.
+ 			 */
+@@ -1026,6 +1023,41 @@
+ 		}
+ 	}
+ 
++}
++
++static int
++vips_foreign_load_heif_still_generate(VipsRegion *out_region,
++	void *seq, void *a, void *b, gboolean *stop)
++{
++	VipsForeignLoadHeif *heif = (VipsForeignLoadHeif *) a;
++	VipsRect *r = &out_region->valid;
++
++	for (int y = r->top; y < VIPS_RECT_BOTTOM(r); y++)
++		vips_foreign_load_heif_copy_line(heif, out_region, y, y);
++	return 0;
++}
++
++static int
++vips_foreign_load_heif_generate(VipsRegion *out_region,
++	void *seq, void *a, void *b, gboolean *stop)
++{
++	VipsForeignLoadHeif *heif = (VipsForeignLoadHeif *) a;
++	VipsRect *r = &out_region->valid;
++
++	int page = r->top / heif->page_height + heif->page;
++	int line = r->top % heif->page_height;
++
++#ifdef DEBUG_VERBOSE
++	printf("vips_foreign_load_heif_generate: line %d\n", r->top);
++#endif /*DEBUG_VERBOSE*/
++
++	g_assert(r->height == 1);
++
++	if (vips_foreign_load_heif_decode_page(heif, page))
++		return -1;
++
++	vips_foreign_load_heif_copy_line(heif, out_region, r->top, line);
++
+ 	return 0;
+ }
+ 
+@@ -1056,7 +1088,17 @@
+ 	g_signal_connect(t[0], "minimise",
+ 		G_CALLBACK(vips_foreign_load_heif_minimise), heif);
+ 
+-	if (vips_image_generate(t[0],
++	if (heif->n == 1) {
++		/* Decode and check the complete page before publishing its plane.
++		 * Region generators can then read arbitrary rectangles concurrently.
++		 */
++		if (vips_foreign_load_heif_decode_page(heif, heif->page) ||
++			vips_image_generate(t[0], NULL, vips_foreign_load_heif_still_generate,
++				NULL, heif, NULL) ||
++			vips_image_write(t[0], load->real))
++			return -1;
++	}
++	else if (vips_image_generate(t[0],
+ 			NULL, vips_foreign_load_heif_generate, NULL, heif, NULL) ||
+ 		vips_sequential(t[0], &t[1], NULL) ||
+ 		vips_image_write(t[1], load->real))
+diff --git a/libvips/foreign/webp2vips.c b/libvips/foreign/webp2vips.c
+--- a/libvips/foreign/webp2vips.c
++++ b/libvips/foreign/webp2vips.c
+@@ -412,8 +412,8 @@
+ 
+ 	read->alpha = flags & ALPHA_FLAG;
+ 
+-	/* We do everything as RGBA and then, if we can, drop the alpha on
+-	 * save.
++	/* Use RGBA for compositing. A still can instead decode straight
++	 * into the final output layout.
+ 	 */
+ 	read->config.output.colorspace = MODE_RGBA;
+ 
+@@ -565,20 +565,6 @@
+ 		}
+ 	}
+ 
+-	/* The canvas is always RGBA, we drop alpha to RGB on output if we
+-	 * can.
+-	 */
+-	read->frame = vips_image_new_memory();
+-	vips_image_init_fields(read->frame,
+-		read->frame_width, read->frame_height, 4,
+-		VIPS_FORMAT_UCHAR, VIPS_CODING_NONE,
+-		VIPS_INTERPRETATION_sRGB,
+-		1.0, 1.0);
+-	if (vips_image_pipelinev(read->frame,
+-			VIPS_DEMAND_STYLE_THINSTRIP, NULL) ||
+-		vips_image_write_prepare(read->frame))
+-		return -1;
+-
+ 	vips_image_init_fields(out,
+ 		read->width, read->height,
+ 		read->alpha ? 4 : 3,
+@@ -599,12 +585,33 @@
+ 	return 0;
+ }
+ 
++static int
++decode_frame(Read *read, VipsImage *frame)
++{
++	read->config.output.u.RGBA.rgba = VIPS_IMAGE_ADDR(frame, 0, 0);
++	read->config.output.u.RGBA.stride = VIPS_IMAGE_SIZEOF_LINE(frame);
++	read->config.output.u.RGBA.size = VIPS_IMAGE_SIZEOF_IMAGE(frame);
++	if (read->scale != 1.0) {
++		read->config.options.use_scaling = 1;
++		read->config.options.scaled_width = frame->Xsize;
++		read->config.options.scaled_height = frame->Ysize;
++	}
++
++	if (WebPDecode(read->iter.fragment.bytes, read->iter.fragment.size,
++			&read->config) != VP8_STATUS_OK) {
++		vips_error("webp2vips", "%s", _("unable to read pixels"));
++		return -1;
++	}
++
++	return 0;
++}
++
+ /* Read a single frame -- a width * height block of pixels. This will get
+  * blended into the accumulator at some offset.
+  */
+ static VipsImage *
+ read_frame(Read *read,
+-	int width, int height, const guint8 *data, size_t length)
++	int width, int height)
+ {
+ 	VipsImage *frame;
+ 
+@@ -624,18 +631,8 @@
+ 		return NULL;
+ 	}
+ 
+-	read->config.output.u.RGBA.rgba = VIPS_IMAGE_ADDR(frame, 0, 0);
+-	read->config.output.u.RGBA.stride = VIPS_IMAGE_SIZEOF_LINE(frame);
+-	read->config.output.u.RGBA.size = VIPS_IMAGE_SIZEOF_IMAGE(frame);
+-	if (read->scale != 1.0) {
+-		read->config.options.use_scaling = 1;
+-		read->config.options.scaled_width = width;
+-		read->config.options.scaled_height = height;
+-	}
+-
+-	if (WebPDecode(data, length, &read->config) != VP8_STATUS_OK) {
++	if (decode_frame(read, frame)) {
+ 		g_object_unref(frame);
+-		vips_error("webp2vips", "%s", _("unable to read pixels"));
+ 		return NULL;
+ 	}
+ 
+@@ -703,8 +700,7 @@
+ #endif /*DEBUG*/
+ 
+ 	if (!(frame = read_frame(read,
+-			  area.width, area.height,
+-			  read->iter.fragment.bytes, read->iter.fragment.size)))
++			  area.width, area.height)))
+ 		return -1;
+ 
+ 	/* Now blend or copy the new pixels into our accumulator.
+@@ -793,6 +789,44 @@
+ 	if (read_header(read, t[0]))
+ 		return -1;
+ 
++	/* A still frame covers the whole image. libwebp can write its RGB
++	 * or RGBA pixels straight into the memory output at the requested
++	 * scale, without allocating or compositing an animation canvas.
++	 */
++	if (out->dtype == VIPS_IMAGE_SETBUF &&
++		!(WebPDemuxGetI(read->demux, WEBP_FF_FORMAT_FLAGS) & ANIMATION_FLAG) &&
++		(read->alpha || !read->iter.has_alpha) &&
++		read->iter.x_offset == 0 && read->iter.y_offset == 0 &&
++		read->iter.width == read->canvas_width &&
++		read->iter.height == read->canvas_height) {
++		int result;
++
++		if (vips_image_pipelinev(out, VIPS_DEMAND_STYLE_THINSTRIP, t[0], NULL) ||
++			vips_image_write_prepare(out))
++			return -1;
++		read->config.output.colorspace = read->alpha ? MODE_RGBA : MODE_RGB;
++		vips_image_preeval(out);
++		result = vips_image_iskilled(out) || decode_frame(read, out);
++		if (!result)
++			vips_image_eval(out, (guint64) out->Xsize * out->Ysize);
++		vips_image_posteval(out);
++		return result || vips_image_iskilled(out) ? -1 : 0;
++	}
++
++	/* The canvas is always RGBA, we drop alpha to RGB on output if we
++	 * can.
++	 */
++	read->frame = vips_image_new_memory();
++	vips_image_init_fields(read->frame,
++		read->frame_width, read->frame_height, 4,
++		VIPS_FORMAT_UCHAR, VIPS_CODING_NONE,
++		VIPS_INTERPRETATION_sRGB,
++		1.0, 1.0);
++	if (vips_image_pipelinev(read->frame,
++			VIPS_DEMAND_STYLE_THINSTRIP, NULL) ||
++		vips_image_write_prepare(read->frame))
++		return -1;
++
+ 	if (vips_image_generate(t[0],
+ 			NULL, read_webp_generate, NULL, read, NULL) ||
+ 		vips_sequential(t[0], &t[1], NULL) ||

@@ -5,6 +5,17 @@ use libvips::{
     voption::{Setter, VOption},
 };
 
+fn try_load(
+    data: &Arc<Vec<u8>>,
+    head: &VipsImage,
+    request: &Request,
+    format: OutputFormat,
+) -> Result<Option<Loaded>, Error> {
+    let source = (format == OutputFormat::Svg)
+        .then(|| VipsSource::new_from_shared_memory(data.clone()).unwrap());
+    super::try_load(data, head, request, format, source.as_ref())
+}
+
 fn request(options: &str, extension: &str) -> Request {
     request::parse(
         &format!("/unsafe/{options}/plain/local:///fixture.{extension}@png"),
@@ -383,4 +394,34 @@ fn cropped_jpeg_defers_autorotation_when_only_the_exif_orientation_field_exists(
             .unwrap()
             .is_none()
     );
+}
+
+#[test]
+fn svg_headers_render_independently_across_dpi_and_outlive_the_source_wrapper() {
+    super::super::engine::initialize().unwrap();
+    let bytes = Arc::new(br##"<svg xmlns="http://www.w3.org/2000/svg" width="1in" height="37pt" viewBox="-4 0 91 42"><rect width="47" height="29" fill="#284"/><ellipse cx="12.75" cy="17" rx="10" ry="6" opacity="0.4"/></svg>"##.to_vec());
+    let weak = Arc::downgrade(&bytes);
+    let source = VipsSource::new_from_shared_memory(bytes.clone()).unwrap();
+    let scales = [None, Some(0.5), Some(2.0)];
+    let mut pairs = Vec::new();
+    for scale in scales {
+        let actual = svg_image(&source, scale).unwrap();
+        let mut options = decode_options();
+        if let Some(scale) = scale {
+            options = options.set("dpi", 96.0).set("scale", scale * 72.0 / 96.0);
+        }
+        // The buffer loader owns a separate parsed document per call.
+        let reference = VipsImage::new_from_buffer_with_opts(&bytes, "", options).unwrap();
+        pairs.push((actual, reference));
+    }
+    drop(source);
+    drop(bytes);
+    assert!(weak.upgrade().is_some());
+    for (actual, reference) in pairs.into_iter().rev() {
+        equal_pixels(&actual, &reference);
+        assert_eq!(actual.get_xres(), reference.get_xres());
+        assert_eq!(actual.get_yres(), reference.get_yres());
+    }
+    libvips::Vips::thread_shutdown();
+    assert!(weak.upgrade().is_none());
 }

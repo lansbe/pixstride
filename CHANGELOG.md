@@ -7,6 +7,7 @@ Notable changes are recorded here for users, following [Keep a Changelog](https:
 ### Added
 
 - Benchmark V3 protocol 3.2 accepts measured zero pairs for swap, disk reads and disk writes. All twelve CPU, RAM, latency and output comparisons still apply. Historical campaigns retain their original scoring and can be replayed with the new rule.
+- Avoid duplicate raster buffers when decoding still WebP and single GIF or HEIF pages. Vertical box shrinking now accumulates rows in bounded strips before the Lanczos pass. SVG rendering reuses parsed source documents within a request.
 - Reduce libvips operation setup costs with caching disabled and allocate resize coefficient tables in aligned blocks. The Linux images include the patch and the upstream sources.
 - Fuse alpha conversion and byte rounding around the native Lanczos resize for straight RGBA8 images. Large RGB and RGBA BMP outputs write strips into their final row positions.
 - Reduce memory and copying for large local files routed to isolated workers, static JPEG crops and native PNG output. Opaque canvases now fill their final background directly when their colour and geometry allow it.

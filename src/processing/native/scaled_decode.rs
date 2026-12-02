@@ -7,7 +7,7 @@ use crate::{
 use libvips::{
     enums::{Access, FailOn},
     voption::{Setter, VOption},
-    VipsImage,
+    VipsImage, VipsSource,
 };
 use std::sync::Arc;
 
@@ -22,6 +22,7 @@ pub(super) fn try_load(
     head: &VipsImage,
     r: &Request,
     format: OutputFormat,
+    svg_source: Option<&VipsSource>,
 ) -> Result<Option<Loaded>, Error> {
     let vector = format == OutputFormat::Svg;
     let orientation_requested =
@@ -111,7 +112,7 @@ pub(super) fn try_load(
         }
         super::shared::materialize(image)?
     } else {
-        load_webp_or_svg(data, source, 1.0 / preshrink, vector)?
+        load_webp_or_svg(data, source, 1.0 / preshrink, vector, svg_source)?
     };
     let decoded = oriented(image.get_width(), image.get_height());
     super::engine::checked(decoded[0], decoded[1])?;
@@ -164,6 +165,7 @@ fn load_webp_or_svg(
     source: [i32; 2],
     scale: f64,
     vector: bool,
+    svg_source: Option<&VipsSource>,
 ) -> Result<VipsImage, Error> {
     let mut expected = [0; 2];
     for axis in 0..2 {
@@ -177,17 +179,31 @@ fn load_webp_or_svg(
         expected[axis] = dimension.ceil().max(1.0) as i32;
     }
     super::engine::checked(expected[0], expected[1])?;
-    let options = VOption::new()
+    if vector {
+        if let Some(source) = svg_source {
+            return svg_image(source, Some(scale));
+        }
+        let source = VipsSource::new_from_shared_memory(data.clone())
+            .map_err(|_| "native shared source unavailable")?;
+        return svg_image(&source, Some(scale));
+    }
+    super::shared::load(data, decode_options().set("scale", scale))
+}
+
+fn decode_options() -> VOption<'static> {
+    VOption::new()
         .set("access", Access::Random as i32)
-        .set("fail_on", FailOn::Error as i32);
-    let options = if vector {
-        // The engine's header load already validated/sanitized this SVG. Match
-        // reference DPI compensation while retaining the shared encoded owner.
-        options.set("dpi", 96.0).set("scale", scale * 72.0 / 96.0)
-    } else {
-        options.set("scale", scale)
-    };
-    super::shared::load(data, options)
+        .set("fail_on", FailOn::Error as i32)
+}
+
+pub(super) fn svg_image(source: &VipsSource, scale: Option<f64>) -> Result<VipsImage, Error> {
+    let mut options = decode_options();
+    if let Some(scale) = scale {
+        // Preserve the reference DPI compensation on the second header.
+        options = options.set("dpi", 96.0).set("scale", scale * 72.0 / 96.0);
+    }
+    VipsImage::new_from_source_with_opts(source, "", options)
+        .map_err(|_| "native source decode failed")
 }
 
 #[cfg(test)]

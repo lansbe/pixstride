@@ -4,6 +4,14 @@ use crate::Error;
 // CSS escapes and comments can obscure tokens; reject these before checking
 // URLs. Fragment references may be quoted or unquoted in attributes/styles.
 fn safe_css(value: &str) -> bool {
+    // Whitespace removal and ASCII case folding cannot introduce these bytes.
+    // Values without them cannot contain any of the constructs checked below.
+    if !value
+        .bytes()
+        .any(|b| matches!(b, b'@' | b'\\' | b'/' | b'('))
+    {
+        return true;
+    }
     let value = value.to_ascii_lowercase().replace(char::is_whitespace, "");
     if value.contains(['@', '\\']) || value.contains("/*") {
         return false;
@@ -81,12 +89,30 @@ fn safe_element(node: roxmltree::Node<'_, '_>) -> bool {
     }
 }
 
+pub(super) fn header(
+    data: &std::sync::Arc<Vec<u8>>,
+    sanitized: bool,
+) -> Result<(libvips::VipsImage, libvips::VipsSource), Error> {
+    // Sanitization already validated the exact bytes returned to the caller.
+    if !sanitized {
+        validate(data)?;
+    }
+    let source = libvips::VipsSource::new_from_shared_memory(data.clone())
+        .map_err(|_| "native shared source unavailable")?;
+    let image = super::scaled_decode::svg_image(&source, None)?;
+    Ok((image, source))
+}
+
 pub(super) fn validate(data: &[u8]) -> Result<(), Error> {
     if data.len() > 10 * 1024 * 1024 {
         return Err("SVG exceeds native limit");
     }
     let text = std::str::from_utf8(data).map_err(|_| "invalid SVG encoding")?;
     let doc = roxmltree::Document::parse(text).map_err(|_| "invalid static SVG")?;
+    validate_document(&doc)
+}
+
+pub(super) fn validate_document(doc: &roxmltree::Document<'_>) -> Result<(), Error> {
     if doc.root_element().tag_name().name() != "svg" {
         return Err("SVG root required");
     }
