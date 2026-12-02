@@ -400,13 +400,12 @@ pub(super) fn process(mut data: Vec<u8>, r: &Request, mark: &[u8]) -> Result<Nat
             decoded_plan.take(),
         )?;
         let frame = super::filters::effects(frame, r)?;
-        let frame = geometry::extend(frame, r, &plan)?;
-        let frame = geometry::decorate(frame, r, plan.dpr)?;
-        let frame = if format == OutputFormat::Jpeg {
-            geometry::background(frame, r.options.background.unwrap_or([255; 4]))?
-        } else {
-            frame
-        };
+        let fill = r
+            .options
+            .background
+            .or((format == OutputFormat::Jpeg).then_some([255; 4]));
+        let frame = geometry::extend(frame, r, &plan, fill)?;
+        let frame = geometry::decorate(frame, r, plan.dpr, fill)?;
         let mut frame = super::composite::watermark(frame, mark, r, plan.dpr)?;
         let limit = match format {
             OutputFormat::Ico => 256,

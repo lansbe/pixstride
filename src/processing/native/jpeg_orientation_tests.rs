@@ -268,3 +268,31 @@ fn reduced_source_crop_validates_jpeg_tail_before_returning_top_rows() {
         assert!(engine::process(data[..end].to_vec(), &r, &[]).is_err());
     }
 }
+
+#[test]
+fn small_source_crop_streams_every_row_and_keeps_the_exact_source_samples() {
+    let data = fixture(1024, 512, 1, false);
+    let bytes = Arc::new(data);
+    let head = engine::load(&bytes, 1, false).unwrap();
+    for (options, left, top) in [
+        ("c:41:37:nowe", 0, 0),
+        ("c:41:37:soea:4:3", 1024 - 41 - 4, 512 - 37 - 3),
+    ] {
+        let r = request(options);
+        let expected = head
+            .extract_area(left, top, 41, 37)
+            .unwrap()
+            .write_to_memory();
+        let image = super::stream_crop(&bytes, &head, &r, [41, 37])
+            .unwrap()
+            .unwrap();
+        assert_eq!(image.write_to_memory(), expected);
+        let damaged = Arc::new(bytes[..bytes.len() * 9 / 10].to_vec());
+        assert!(super::stream_crop(&damaged, &head, &r, [41, 37]).is_err());
+    }
+    let mut r = request("c:41:37:nowe");
+    r.strip_metadata = false;
+    assert!(super::stream_crop(&bytes, &head, &r, [41, 37])
+        .unwrap()
+        .is_none());
+}

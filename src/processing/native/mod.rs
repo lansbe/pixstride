@@ -94,11 +94,12 @@ pub fn sniff(data: &[u8]) -> Option<OutputFormat> {
 }
 
 pub fn needs(data: &[u8]) -> bool {
-    matches!(
-        sniff(data),
-        Some(OutputFormat::Avif | OutputFormat::Heic | OutputFormat::Jxl)
-    ) || (sniff(data) == Some(OutputFormat::Webp) && data.get(12..16) != Some(b"VP8L"))
-        || (sniff(data) == Some(OutputFormat::Bmp) && data.get(28..30) == Some(b"\x08\0"))
+    match sniff(data) {
+        Some(OutputFormat::Avif | OutputFormat::Heic | OutputFormat::Jxl) => true,
+        Some(OutputFormat::Webp) => data.get(12..16) != Some(b"VP8L"),
+        Some(OutputFormat::Bmp) => data.get(28..30) == Some(b"\x08\0"),
+        _ => false,
+    }
 }
 
 #[cfg(not(feature = "native-codecs"))]
@@ -148,7 +149,25 @@ pub fn process(
     request: &Request,
     watermark: &watermark::Config,
 ) -> Result<Processed, Error> {
-    if source.as_ref().len() > request.extra.max_source_bytes.min(crate::MAX_FILE) {
+    process_upload(pipe::Upload::Bytes(source), request, watermark)
+}
+
+#[cfg(feature = "native-codecs")]
+pub(crate) fn process_local(
+    file: crate::local::LocalFile,
+    request: &Request,
+    watermark: &watermark::Config,
+) -> Result<Processed, Error> {
+    process_upload(pipe::Upload::<&[u8]>::Local(file), request, watermark)
+}
+
+#[cfg(feature = "native-codecs")]
+fn process_upload(
+    source: pipe::Upload<impl AsRef<[u8]>>,
+    request: &Request,
+    watermark: &watermark::Config,
+) -> Result<Processed, Error> {
+    if source.len() > request.extra.max_source_bytes.min(crate::MAX_FILE) {
         return Err("source exceeds byte limit");
     }
     // Send only transform settings to the worker. Building a JSON value tree here

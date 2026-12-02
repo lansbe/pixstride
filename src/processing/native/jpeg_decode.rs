@@ -101,6 +101,83 @@ fn plain_color(head: &VipsImage) -> bool {
         )
 }
 
+/// Read every JPEG scanline in order, keeping only pixels within a static crop.
+/// In particular, a crop at the top still reports errors in the decoder tail.
+pub(super) fn stream_crop(
+    data: &std::sync::Arc<Vec<u8>>,
+    head: &VipsImage,
+    r: &Request,
+    selected: [i32; 2],
+) -> Result<Option<VipsImage>, Error> {
+    let Some(crop) = r.options.crop else {
+        return Ok(None);
+    };
+    if r.extra.crop_smart
+        || !r.strip_metadata
+        || !r.strip_color_profile
+        || r.extra.keep_copyright
+        || !plain_pixels(head)
+        || head.get_typeof("icc-profile-data").unwrap_or(0) != 0
+    {
+        return Ok(None);
+    }
+    let source = [head.get_width(), head.get_height()];
+    let bands = head.get_bands();
+    let source_bytes = i64::from(source[0]) * i64::from(source[1]) * i64::from(bands);
+    let selected_bytes = i64::from(selected[0]) * i64::from(selected[1]) * i64::from(bands);
+    // For a small source or near-full crop the ordinary materialization already
+    // costs little, and avoids the extra scanline-region calls.
+    if source_bytes < 1024 * 1024
+        || selected_bytes > source_bytes / 2
+        || selected_bytes > crate::MAX_FILE as i64
+    {
+        return Ok(None);
+    }
+    let [left, top] =
+        super::geometry::crop_origin(source, selected, crop.gravity, r.extra.crop_offsets)?;
+    let bottom = top + selected[1];
+    let image = load(data, 1, Access::Sequential)?;
+    let region = libvips::VipsRegion::new(&image).map_err(|_| "native JPEG crop region failed")?;
+    let mut pixels = Vec::new();
+    pixels
+        .try_reserve_exact(selected_bytes as usize)
+        .map_err(|_| "native JPEG crop allocation failed")?;
+    // Bound the decoder strip independently of the selected crop. Request one
+    // column outside its vertical span. JPEG still decodes the full scanlines.
+    let strip = (1024 * 1024 / (source[0] * bands)).clamp(1, 64);
+    let mut y = 0;
+    while y < source[1] {
+        let keep = (top..bottom).contains(&y);
+        let end = if y < top {
+            top
+        } else if keep {
+            bottom
+        } else {
+            source[1]
+        };
+        let rows = strip.min(end - y);
+        let width = if keep { selected[0] } else { 1 };
+        let bytes = region
+            .fetch(left, y, width, rows)
+            .map_err(|_| "native JPEG crop decode failed")?;
+        if keep {
+            pixels.extend_from_slice(&bytes);
+        }
+        y += rows;
+    }
+    drop(region);
+    drop(image);
+    libvips::Vips::thread_shutdown();
+    VipsImage::new_from_owned_u8(pixels, selected[0], selected[1], bands)
+        .and_then(|image| {
+            image.copy_with_opts(
+                VOption::new().set("interpretation", head.get_interpretation()? as i32),
+            )
+        })
+        .map(Some)
+        .map_err(|_| "native JPEG crop import failed")
+}
+
 pub(super) fn crop_input(
     data: &std::sync::Arc<Vec<u8>>,
     head: &VipsImage,

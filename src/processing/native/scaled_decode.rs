@@ -67,6 +67,17 @@ pub(super) fn try_load(
             .max(1.0)
     });
     let preshrink = (f64::from(source[0]) / rendered[0]).min(f64::from(source[1]) / rendered[1]);
+    if jpeg_crop && super::jpeg_decode::jpeg_shrink(1.0 / preshrink) == 1 {
+        if let Some(image) = super::jpeg_decode::stream_crop(data, head, r, selected)? {
+            let mut request = super::copy_worker_options(r, r.source.clone());
+            request.options.crop = None;
+            return Ok(Some(Loaded {
+                image,
+                plan,
+                request,
+            }));
+        }
+    }
     if preshrink == 1.0 || (!vector && preshrink < 1.0) {
         return Ok(None);
     }

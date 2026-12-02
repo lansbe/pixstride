@@ -44,3 +44,21 @@ fn vector_filter_scores_match_the_scalar_reference_at_lane_boundaries() {
         }
     }
 }
+
+#[test]
+fn repeated_scanlines_keep_the_scalar_filter_and_payload() {
+    for channels in 1..=4 {
+        for width in [1, 17, 64] {
+            let n = width * channels;
+            for row in [vec![0; n], vec![255; n], (0..n).map(|x| x as u8).collect()] {
+                let scores = score_filters_scalar(&row, &row, channels);
+                let filter = (0..5).min_by_key(|&k| scores[k]).unwrap();
+                let mut expected = vec![filter as u8];
+                append_filtered(&mut expected, &row, &row, channels, filter);
+                let mut actual = Vec::new();
+                append_best_row(&mut actual, &row, &row, channels);
+                assert_eq!(actual, expected);
+            }
+        }
+    }
+}

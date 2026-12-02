@@ -2,7 +2,19 @@
 
 V3 compares published Pixstride 0.8.0 and imgproxy 4.0.25 on 10,000 signed HTTP image requests. Both services receive the same fixture bytes and transformation options. The catalog and image identities are fixed before collection. [Catalog lock](benchmarks/cases-v3.json) · [OCI image pins](benchmarks/versions-v3.json)
 
-## Resource qualification in protocol 3.1
+## Resource qualification in protocol 3.2
+
+A case passes when Pixstride satisfies every condition across all twelve paired comparisons (AMD64 and ARM64, default and forced-native routing, three repetitions). The target is at least **9,001 of the 10,000 distinct cases**. Every response must also meet the frozen output and decoded-pixel checks.
+
+| Metric | Qualification per comparison |
+| --- | --- |
+| CPU time per request and peak cgroup RAM | Each at least 25% lower than imgproxy, with a strictly positive saving |
+| HTTP p50 and p95 | Both strictly faster than imgproxy |
+| Peak swap, disk bytes read and disk bytes written | Each at least 25% lower, or both measured values equal to zero |
+
+An unavailable counter or a positive tie fails its resource check. The report counts accepted zero pairs separately from strict savings. Input bytes, workload options, quality budgets, reference image, service limits and sampling are identical to 3.1. Replaying all 600 archived shards from candidate `666f80b` gives **1,899 joint passes (18.99%)** under 3.2. CPU qualified in 2,100 cases and RAM in 8,389. Of the failures, 4,748 missed CPU alone. Use the existing replay command for that campaign with the additional argument `--rescore-as 3.2`. [Original measurements](benchmarks/results/v3/resource-candidate-666f80b)
+
+## Historical resource qualification in protocol 3.1
 
 Each of the 10,000 cases gets one vote. Pixstride must return a valid image within the frozen pixel budgets in all 12 comparisons (two architectures, two routing modes, three repetitions). The target is more than 90%, or at least 9,001 cases, **for every metric and for the same cases across all metrics**.
 
