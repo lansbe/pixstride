@@ -1522,6 +1522,7 @@ name = "pixstride"
 version = "0.8.0"
 dependencies = [
  "bytes",
+ "cc",
  "color_quant 2.0.0",
  "cookie_store",
  "crc32fast",
@@ -1536,6 +1537,7 @@ dependencies = [
  "libmimalloc-sys",
  "opendal",
  "openssl",
+ "pkg-config",
  "png",
  "psl",
  "regex",

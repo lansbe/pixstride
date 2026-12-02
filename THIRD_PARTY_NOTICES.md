@@ -89,12 +89,12 @@ Rust implementation.
 
 ## Native libvips and Quantizr
 
-The Docker image dynamically links unmodified libvips 8.18.7 (LGPL-2.1) and
+The Docker image dynamically links libvips 8.18.7 (LGPL-2.1) and
 Quantizr 1.4.3 (MIT, Sergey Alexandrovich). Quantizr supplies the general PNG
 palette quantization backend. libvips and its modules are rebuilt together;
-all native format capabilities remain checked before packaging.
+the build applies `libvips-operation-work.patch` to bypass operation-cache bookkeeping when its entry limit is zero, allocate aligned reduction coefficients in contiguous blocks and reuse uncoded inputs during resampling. The patch is distributed with libvips under its LGPL-2.1 terms. All native format capabilities are checked before packaging.
 
-Exact corresponding source archives, checksums, license texts, upstream source
+Exact corresponding source archives, the downstream patch, checksums, license texts, upstream source
 URLs and `scripts/build_native_vips.sh` are included under
 `/usr/share/doc/pixstride/vips/`. Development headers and tools stay in build
 stages. Runtime libraries and modules live in `/opt/pixstride-codecs/lib/`.

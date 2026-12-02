@@ -1,0 +1,185 @@
+diff --git a/libvips/iofuncs/cache.c b/libvips/iofuncs/cache.c
+--- a/libvips/iofuncs/cache.c
++++ b/libvips/iofuncs/cache.c
+@@ -906,7 +906,7 @@
+ 	g_mutex_lock(&vips_cache_lock);
+ 
+ 	while (vips_cache_table &&
+-		(g_hash_table_size(vips_cache_table) > vips_cache_max ||
++		(g_hash_table_size(vips_cache_table) > g_atomic_int_get(&vips_cache_max) ||
+ 			vips_tracked_get_files() > vips_cache_max_files ||
+ 			vips_tracked_get_mem() > vips_cache_max_mem) &&
+ 		(operation = vips_cache_get_lru())) {
+@@ -996,6 +996,14 @@
+ 	VipsOperationCacheEntry *hit;
+ 
+ 	g_assert(VIPS_IS_OPERATION(*operation));
++
++	/* A zero entry limit cannot retain an operation. Skip the hash,
++	 * dependency walk and insert followed immediately by eviction.
++	 * Keep the diagnostic paths intact when tracing or checking leaks.
++	 */
++	if (g_atomic_int_get(&vips_cache_max) == 0 &&
++		!vips__cache_trace && !vips__leak)
++		return vips_object_build(VIPS_OBJECT(*operation));
+ 
+ #ifdef VIPS_DEBUG
+ 	printf("vips_cache_operation_buildp: %p %s\n",
+@@ -1152,7 +1160,7 @@
+ void
+ vips_cache_set_max(int max)
+ {
+-	vips_cache_max = max;
++	g_atomic_int_set(&vips_cache_max, max);
+ 	vips_cache_trim();
+ }
+ 
+@@ -1187,7 +1195,7 @@
+ int
+ vips_cache_get_max(void)
+ {
+-	return vips_cache_max;
++	return g_atomic_int_get(&vips_cache_max);
+ }
+ 
+ /**
+diff --git a/libvips/resample/affine.c b/libvips/resample/affine.c
+--- a/libvips/resample/affine.c
++++ b/libvips/resample/affine.c
+@@ -517,9 +517,11 @@
+ 		return -1;
+ 	}
+ 
+-	if (vips_image_decode(in, &t[0]))
+-		return -1;
+-	in = t[0];
++	if (in->Coding != VIPS_CODING_NONE) {
++		if (vips_image_decode(in, &t[0]))
++			return -1;
++		in = t[0];
++	}
+ 
+ 	/* Add new pixels around the input so we can interpolate at the edges.
+ 	 *
+diff --git a/libvips/resample/reduceh.cpp b/libvips/resample/reduceh.cpp
+--- a/libvips/resample/reduceh.cpp
++++ b/libvips/resample/reduceh.cpp
+@@ -480,14 +480,19 @@
+ 
+ 	/* Build the tables of pre-computed coefficients.
+ 	 */
++	/* Highway loads pairs of shorts as int32_t. Keep every row
++	 * at least as well aligned as the separate allocations were.
++	 */
++	const size_t step = (reduceh->n_point + 7) & ~7;
++	const size_t elements = (VIPS_TRANSFORM_SCALE + 1) * step;
++	double *matrixf = VIPS_ARRAY(object, elements, double);
++	short *matrixs = VIPS_ARRAY(object, elements, short);
++	if (!matrixf || !matrixs)
++		return -1;
++
+ 	for (int x = 0; x < VIPS_TRANSFORM_SCALE + 1; x++) {
+-		reduceh->matrixf[x] =
+-			VIPS_ARRAY(object, reduceh->n_point, double);
+-		reduceh->matrixs[x] =
+-			VIPS_ARRAY(object, reduceh->n_point, short);
+-		if (!reduceh->matrixf[x] ||
+-			!reduceh->matrixs[x])
+-			return -1;
++		reduceh->matrixf[x] = matrixf + x * step;
++		reduceh->matrixs[x] = matrixs + x * step;
+ 
+ 		vips_reduce_make_mask(reduceh->matrixf[x], reduceh->kernel,
+ 			reduceh->n_point, reduceh->residual_hshrink,
+@@ -506,9 +511,11 @@
+ 
+ 	/* Unpack for processing.
+ 	 */
+-	if (vips_image_decode(in, &t[1]))
+-		return -1;
+-	in = t[1];
++	if (in->Coding != VIPS_CODING_NONE) {
++		if (vips_image_decode(in, &t[1]))
++			return -1;
++		in = t[1];
++	}
+ 
+ 	/* Add new pixels around the input so we can interpolate at the edges.
+ 	 */
+diff --git a/libvips/resample/reducev.cpp b/libvips/resample/reducev.cpp
+--- a/libvips/resample/reducev.cpp
++++ b/libvips/resample/reducev.cpp
+@@ -910,12 +910,19 @@
+ 
+ 	/* Build the tables of pre-computed coefficients.
+ 	 */
++	/* Highway loads pairs of shorts as int32_t. Keep every row
++	 * at least as well aligned as the separate allocations were.
++	 */
++	const size_t step = (reducev->n_point + 7) & ~7;
++	const size_t elements = (VIPS_TRANSFORM_SCALE + 1) * step;
++	double *matrixf = VIPS_ARRAY(object, elements, double);
++	short *matrixs = VIPS_ARRAY(object, elements, short);
++	if (!matrixf || !matrixs)
++		return -1;
++
+ 	for (int y = 0; y < VIPS_TRANSFORM_SCALE + 1; y++) {
+-		reducev->matrixf[y] = VIPS_ARRAY(object, reducev->n_point, double);
+-		reducev->matrixs[y] = VIPS_ARRAY(object, reducev->n_point, short);
+-		if (!reducev->matrixf[y] ||
+-			!reducev->matrixs[y])
+-			return -1;
++		reducev->matrixf[y] = matrixf + y * step;
++		reducev->matrixs[y] = matrixs + y * step;
+ 
+ 		vips_reduce_make_mask(reducev->matrixf[y], reducev->kernel,
+ 			reducev->n_point, reducev->residual_vshrink,
+@@ -934,9 +941,11 @@
+ 
+ 	/* Unpack for processing.
+ 	 */
+-	if (vips_image_decode(in, &t[1]))
+-		return -1;
+-	in = t[1];
++	if (in->Coding != VIPS_CODING_NONE) {
++		if (vips_image_decode(in, &t[1]))
++			return -1;
++		in = t[1];
++	}
+ 
+ 	/* Add new pixels around the input so we can interpolate at the edges.
+ 	 */
+@@ -966,11 +975,11 @@
+ 
+ 		/* We need an 2.6 version if we will use the vector path.
+ 		 */
++		int *matrixo = VIPS_ARRAY(object, elements, int);
++		if (!matrixo)
++			return -1;
+ 		for (int y = 0; y < VIPS_TRANSFORM_SCALE + 1; y++) {
+-			reducev->matrixo[y] =
+-				VIPS_ARRAY(object, reducev->n_point, int);
+-			if (!reducev->matrixo[y])
+-				return -1;
++			reducev->matrixo[y] = matrixo + y * step;
+ 
+ 			vips_reducev_vector_to_fixed_point(
+ 				reducev->matrixf[y], reducev->matrixo[y],
+diff --git a/libvips/resample/resize.c b/libvips/resample/resize.c
+--- a/libvips/resample/resize.c
++++ b/libvips/resample/resize.c
+@@ -160,9 +160,11 @@
+ 
+ 	/* Unpack for processing.
+ 	 */
+-	if (vips_image_decode(in, &t[0]))
+-		return -1;
+-	in = t[0];
++	if (in->Coding != VIPS_CODING_NONE) {
++		if (vips_image_decode(in, &t[0]))
++			return -1;
++		in = t[0];
++	}
+ 
+ 	if (resize->kernel == VIPS_KERNEL_NEAREST) {
+ 		int target_width;

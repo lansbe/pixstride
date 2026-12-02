@@ -1,4 +1,6 @@
 //! Native geometry uses the same bounded plans as the builtin engine.
+#[path = "rgba8.rs"]
+mod rgba8;
 #[path = "geometry_transform.rs"]
 mod transform;
 
@@ -67,6 +69,13 @@ pub(super) fn resize_scale(
             Kernel::Lanczos3 as i32
         },
     );
+    if !nearest && rgba8::applies(image) {
+        let associated = rgba8::convert(image, false)?;
+        let resized = associated
+            .resize_with_opts(sx, options)
+            .map_err(|_| "native alpha resize failed")?;
+        return rgba8::convert(&resized, true);
+    }
     if image.hasalpha() {
         let format = image
             .get_format()
