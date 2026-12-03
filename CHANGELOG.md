@@ -6,6 +6,9 @@ Notable changes are recorded here for users, following [Keep a Changelog](https:
 
 ### Added
 
+- Decode eligible JPEG crops directly on the reduced scanline grid, including EXIF orientations and explicit rotations. Large opaque GIFs expand only requested regions from palette indices. Plain RGB8 PNGs reuse their inflated row buffer, and indexed PNG encoding reuses proven nearest palette entries.
+- Render eligible SVG crops in their own viewport. Antialiasing along cropped edges can change encoded pixels and ETags.
+
 - Decode eligible opaque first GIF frames directly into packed RGB. Map PNG and stripped TIFF crops back to stored rows before applying rotations and flips. Inspect supported SVG rasters in their original allocation before compacting opaque pixels.
 
 - Reuse contiguous argument storage in native operations. Decode opaque GIF phrases from their already expanded prefixes and pack RGB rows in blocks. Share chroma arithmetic across adjacent AVIF input pixels.

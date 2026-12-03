@@ -43,6 +43,7 @@
 !/scripts/build_native_codecs.sh
 !/scripts/libheif-dav1d-threads.patch
 !/scripts/libvips-operation-work.patch
+!/scripts/quantizr-palette-search.patch
 !/scripts/build_native_vips.sh
 !/scripts/build_native_svg.sh
 !/scripts/thorvg-fractional-rectangle.patch

@@ -1,0 +1,154 @@
+diff --git a/src/colormap.rs b/src/colormap.rs
+--- a/src/colormap.rs
++++ b/src/colormap.rs
+@@ -9,6 +9,7 @@
+ pub(crate) struct Colormap {
+     palette: Palette,
+     tree: vpsearch::SearchTree,
++    entries: Vec<[f32; 4]>,
+     pub(crate) error: f32,
+ }
+ 
+@@ -48,6 +49,7 @@
+         Self {
+             palette: entries[..size].into(),
+             tree,
++            entries: entries[..size].to_vec(),
+             error,
+         }
+     }
+@@ -78,8 +80,39 @@
+         Self {
+             palette: entries[..size].into(),
+             tree,
++            entries: entries[..size].to_vec(),
+             error: 0f32,
+         }
++    }
++
++    // Any point strictly inside half the minimum separation has a unique
++    // nearest palette entry. The small margin covers float rounding.
++    pub(crate) fn safe_radii(&self) -> Vec<f32> {
++        self.entries
++            .iter()
++            .enumerate()
++            .map(|(i, color)| {
++                self.entries
++                    .iter()
++                    .enumerate()
++                    .filter(|(j, _)| i != *j)
++                    .map(|(_, other)| vpsearch::dist(color, other))
++                    .fold(f32::INFINITY, f32::min)
++                    * 0.24999
++            })
++            .collect()
++    }
++
++    #[inline]
++    pub(crate) fn nearest_guess(
++        &self,
++        query: &[f32; 4],
++        index: u8,
++        radii: &[f32],
++    ) -> Option<(u8, [f32; 4], f32)> {
++        let color = self.entries.get(usize::from(index))?;
++        let distance = vpsearch::dist(query, color);
++        (distance < radii[usize::from(index)]).then(|| (index, *color, distance.sqrt()))
+     }
+ 
+     pub(crate) fn get_palette(&self) -> &Palette {
+diff --git a/src/quantize.rs b/src/quantize.rs
+--- a/src/quantize.rs
++++ b/src/quantize.rs
+@@ -113,6 +113,11 @@
+         let err_threshold = self.error;
+         // println!("Err threshold {}", self.error);
+ 
++        // Locality predicts the next palette entry. The strict half-distance
++        // bound proves its identity independently of the prediction.
++        let radii = (image.width * image.height >= 8192).then(|| self.colormap.safe_radii());
++        let mut guesses = [0u8; 2048];
++
+         let mut x_reverse = true;
+ 
+         for y in 0..image.height {
+@@ -153,7 +158,16 @@
+                     pix[3] as f32 + err_pix[3],
+                 ];
+ 
+-                let (ind, pal_pix, _) = self.colormap.nearest_ind(&dith_pix);
++                let slot = (((pix[0] as usize >> 3) * 131)
++                    ^ ((pix[1] as usize >> 3) * 43)
++                    ^ ((pix[2] as usize >> 3) * 7)
++                    ^ (pix[3] as usize >> 4))
++                    & 2047;
++                let (ind, pal_pix, _) = radii
++                    .as_ref()
++                    .and_then(|rs| self.colormap.nearest_guess(&dith_pix, guesses[slot], rs))
++                    .unwrap_or_else(|| self.colormap.nearest_ind(&dith_pix));
++                guesses[slot] = ind;
+ 
+                 buf[point] = ind;
+ 
+diff --git a/src/vpsearch.rs b/src/vpsearch.rs
+--- a/src/vpsearch.rs
++++ b/src/vpsearch.rs
+@@ -100,16 +100,22 @@
+     fn visit<'a>(&'a self, pin: &[f32; 4], nearest: &mut SearchVisitor<'a>) {
+         let distance_sq = dist(&self.ind.data, pin);
+ 
++        if !self.rest.is_empty() {
++            // Visiting a leaf has no pruning decisions between its entries.
++            // The first strict minimum resolves ties in the original order.
++            let mut best = &self.ind;
++            let mut lowest = distance_sq;
++            for r in &self.rest {
++                let value = dist(&r.data, pin);
++                if value < lowest {
++                    best = r;
++                    lowest = value;
++                }
++            }
++            nearest.visit(best, lowest);
++            return;
++        }
+         nearest.visit(&self.ind, distance_sq);
+-
+-        if !self.rest.is_empty() {
+-            for r in self.rest.iter() {
+-                let distance_sq = dist(&r.data, pin);
+-                nearest.visit(r, distance_sq);
+-            }
+-
+-            return;
+-        }
+ 
+         if distance_sq < self.radius_sq {
+             if let Some(near) = &self.near {
+@@ -175,7 +181,7 @@
+ 
+ #[cfg(target_arch = "x86_64")]
+ #[inline(always)]
+-fn dist(c1: &[f32; 4], c2: &[f32; 4]) -> f32 {
++pub(crate) fn dist(c1: &[f32; 4], c2: &[f32; 4]) -> f32 {
+     unsafe {
+         use std::arch::x86_64::*;
+ 
+@@ -194,7 +200,7 @@
+ 
+ #[cfg(all(target_arch = "aarch64", target_feature = "neon"))]
+ #[inline(always)]
+-fn dist(c1: &[f32; 4], c2: &[f32; 4]) -> f32 {
++pub(crate) fn dist(c1: &[f32; 4], c2: &[f32; 4]) -> f32 {
+     unsafe {
+         use std::arch::aarch64::*;
+ 
+@@ -213,7 +219,7 @@
+     all(target_arch = "aarch64", target_feature = "neon")
+ )))]
+ #[inline(always)]
+-fn dist(c1: &[f32; 4], c2: &[f32; 4]) -> f32 {
++pub(crate) fn dist(c1: &[f32; 4], c2: &[f32; 4]) -> f32 {
+     (c1[0] - c2[0]).powi(2)
+         + (c1[1] - c2[1]).powi(2)
+         + (c1[2] - c2[2]).powi(2)

@@ -23,7 +23,8 @@ mkdir quantizr vips
 tar xzf quantizr.tar.gz -C quantizr
 tar xf vips.tar.xz --strip-components=1 -C vips
 test -f vips/LICENSE && test -f quantizr/LICENSE
-cp "$patch_dir/libvips-operation-work.patch" .
+cp "$patch_dir/libvips-operation-work.patch" "$patch_dir/quantizr-palette-search.patch" .
+(cd quantizr && git apply ../quantizr-palette-search.patch)
 (cd vips && git apply ../libvips-operation-work.patch)
 python3 - <<'PY'
 from pathlib import Path
@@ -67,7 +68,7 @@ meson install -C vips-build
 python3 - "$prefix/lib/pixstride-vips-stack.json" <<'PY'
 import hashlib,json,sys
 from pathlib import Path
-Path(sys.argv[1]).write_text(json.dumps({'libvips':'8.18.7','vips_patch_sha256':hashlib.sha256(Path('libvips-operation-work.patch').read_bytes()).hexdigest(),'quantizr':'1.4.3','quantizr_commit':'cfb26aaf3039ac1179d42a66cc7988c8c6feeba9','vips_source_sha256':'5baaead3b0bb20ffdb9e9ff09aa9fda08620923df77b63b436654cb5e0b3bf94'})+'\n')
+Path(sys.argv[1]).write_text(json.dumps({'libvips':'8.18.7','vips_patch_sha256':hashlib.sha256(Path('libvips-operation-work.patch').read_bytes()).hexdigest(),'quantizr':'1.4.3','quantizr_patch_sha256':hashlib.sha256(Path('quantizr-palette-search.patch').read_bytes()).hexdigest(),'quantizr_commit':'cfb26aaf3039ac1179d42a66cc7988c8c6feeba9','vips_source_sha256':'5baaead3b0bb20ffdb9e9ff09aa9fda08620923df77b63b436654cb5e0b3bf94'})+'\n')
 PY
 mkdir -p /vips-runtime/lib /vips-runtime/share/doc/pixstride/vips
 cp -a "$prefix"/lib/libvips.so* "$prefix"/lib/libquantizr.so* "$prefix/lib/pixstride-vips-stack.json" /vips-runtime/lib/
@@ -76,6 +77,6 @@ doc=/vips-runtime/share/doc/pixstride/vips
 cp quantizr/LICENSE "$doc/quantizr-LICENSE"
 cp vips/LICENSE "$doc/libvips-LICENSE"
 cp /usr/share/common-licenses/GPL-2 "$doc/GPL-2"
-cp quantizr.tar.gz vips.tar.xz libvips-operation-work.patch "$doc/"
-sha256sum quantizr.tar.gz vips.tar.xz libvips-operation-work.patch > "$doc/SHA256SUMS"
+cp quantizr.tar.gz vips.tar.xz libvips-operation-work.patch quantizr-palette-search.patch "$doc/"
+sha256sum quantizr.tar.gz vips.tar.xz libvips-operation-work.patch quantizr-palette-search.patch > "$doc/SHA256SUMS"
 printf 'Quantizr commit: %s\nQuantizr source: %s\nlibvips source: %s\n' "$quantizr_commit" "$quantizr_url" "$vips_url" > "$doc/SOURCES"

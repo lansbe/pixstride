@@ -259,7 +259,7 @@ fn zeros(size: usize) -> Result<Vec<u8>, Error> {
 
 /// Inspect alpha in bounded groups without changing the first non-opaque
 /// decision. Input length was checked against complete gray-alpha or RGBA pixels.
-fn all_opaque(input: &[u8], channels: usize) -> bool {
+pub(crate) fn all_opaque(input: &[u8], channels: usize) -> bool {
     if channels == 2 {
         return input.as_chunks::<2>().0.iter().all(|pixel| pixel[1] == 255);
     }

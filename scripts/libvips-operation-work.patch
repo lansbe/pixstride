@@ -348,26 +348,77 @@ diff --git a/libvips/foreign/nsgifload.c b/libvips/foreign/nsgifload.c
  	}
  
  	return 0;
-@@ -571,12 +578,47 @@
+@@ -562,6 +569,32 @@
+ 	return 1;
+ }
+ 
++typedef struct {
++    uint32_t palette[NSGIF_MAX_COLOURS];
++    uint8_t *indices;
++    size_t stride;
++} IndexedFrame;
++
++static void indexed_frame_free(gpointer data)
++{
++    IndexedFrame *frame = data;
++    free(frame->indices);
++    g_free(frame);
++}
++
++static int indexed_frame_generate(VipsRegion *region, void *seq, void *a, void *b, gboolean *stop)
++{
++    IndexedFrame *frame = a;
++    const VipsRect *rect = &region->valid;
++    for (int y = rect->top; y < VIPS_RECT_BOTTOM(rect); ++y) {
++        const uint8_t *idx = frame->indices + (size_t)y * frame->stride + rect->left;
++        uint8_t *out = VIPS_REGION_ADDR(region, rect->left, y);
++        for (int x = 0; x < rect->width; ++x)
++            memcpy(out + (size_t)x * 3, frame->palette + idx[x], 3);
++    }
++    return 0;
++}
++
+ static int
+ vips_foreign_load_nsgif_load(VipsForeignLoad *load)
+ {
+@@ -571,12 +604,65 @@
  
  	VIPS_DEBUG_MSG("vips_foreign_load_nsgif_load:\n");
  
-+    if (gif->n == 1 && gif->page == 0 && !gif->has_transparency) {
-+        size_t size;
-+        guint8 *rgb = nsgif_first_rgb(gif->anim, &size);
-+        if (rgb) {
-+            t[0] = vips_image_new_from_memory(rgb, size, gif->info->width,
-+                    gif->info->height, 3, VIPS_FORMAT_UCHAR);
-+            if (!t[0]) {
-+                free(rgb);
-+                return -1;
-+            }
-+            g_object_set_data_full(G_OBJECT(t[0]), "nsgif-rgb", rgb, free);
-+            if (vips_foreign_load_nsgif_set_header(gif, t[0]))
-+                return -1;
-+            return vips_image_write(t[0], load->real);
-+        }
-+    }
++	if (gif->n == 1 && gif->page == 0 && !gif->has_transparency) {
++		IndexedFrame *frame = NULL;
++		size_t size;
++
++		/* Small frames can supply packed RGB directly. A large palette
++		 * raster retains only its index plane and expands requested strips. */
++		if ((uint64_t) gif->info->width * gif->info->height >= 2 * 1024 * 1024)
++			frame = g_try_new0(IndexedFrame, 1);
++		uint8_t *plane = nsgif_first_plane(gif->anim, &size,
++			frame ? frame->palette : NULL);
++		if (plane) {
++			if (frame) {
++				frame->stride = gif->info->width;
++				frame->indices = plane;
++				t[0] = vips_image_new();
++				g_object_set_data_full(G_OBJECT(t[0]), "nsgif-index-plane", frame, indexed_frame_free);
++				if (vips_foreign_load_nsgif_set_header(gif, t[0]) ||
++					vips_image_generate(t[0], NULL, indexed_frame_generate, NULL, frame, NULL))
++					return -1;
++			} else {
++				t[0] = vips_image_new_from_memory(plane, size, gif->info->width,
++					gif->info->height, 3, VIPS_FORMAT_UCHAR);
++				if (!t[0]) {
++					free(plane);
++					return -1;
++				}
++				g_object_set_data_full(G_OBJECT(t[0]), "nsgif-rgb", plane, free);
++				if (vips_foreign_load_nsgif_set_header(gif, t[0]))
++					return -1;
++			}
++			return vips_image_write(t[0], load->real);
++		}
++		g_free(frame);
++	}
 +
  	/* Make the output pipeline.
  	 */
@@ -1128,7 +1179,7 @@ diff --git a/libvips/foreign/libnsgif/lzw.c b/libvips/foreign/libnsgif/lzw.c
  
  	ctx->table_size++;
  }
-@@ -372,6 +382,54 @@
+@@ -372,6 +382,74 @@
  		uint16_t code,
  		uint16_t left);
  
@@ -1161,6 +1212,26 @@ diff --git a/libvips/foreign/libnsgif/lzw.c b/libvips/foreign/libnsgif/lzw.c
 +	return take;
 +}
 +
++/* Emit one palette index per pixel. Previous phrases already lie in this
++ * whole-frame buffer, also when the new code denotes the KwKwK case. */
++static inline uint32_t lzw__index_write(struct lzw_ctx *ctx,
++        void *restrict data, uint32_t capacity, uint32_t used,
++        uint16_t code, uint16_t length)
++{
++    uint8_t *indices = data;
++    const uint32_t remaining = capacity - used;
++    const uint32_t take = remaining < length ? remaining : length;
++    const struct lzw_table_entry *entry = &ctx->table[code];
++    if (entry->uniform) {
++        memset(indices + used, entry->first, take);
++    } else {
++        uint32_t prefix = take < length ? take : (uint32_t)length - 1;
++        memcpy(indices + used, indices + ctx->prefix_offset[code], prefix);
++        if (take == length) indices[used + prefix] = entry->value;
++    }
++    return take;
++}
++
 +/* A complete opaque first frame needs three colour bytes per pixel. */
 +static inline uint32_t lzw__rgb_write(struct lzw_ctx *ctx,
 +        void *restrict data, uint32_t capacity, uint32_t used,
@@ -1183,16 +1254,16 @@ diff --git a/libvips/foreign/libnsgif/lzw.c b/libvips/foreign/libnsgif/lzw.c
  /**
   * Get the next LZW code and write its value(s) to output buffer.
   *
-@@ -415,6 +473,8 @@
+@@ -415,6 +493,8 @@
  
  	} else if (ctx->table_size < LZW_TABLE_ENTRY_MAX) {
  		uint16_t size = ctx->table_size;
-+		if (write_fn == lzw__opaque_write || write_fn == lzw__rgb_write)
++		if (write_fn == lzw__opaque_write || write_fn == lzw__rgb_write || write_fn == lzw__index_write)
 +			ctx->prefix_offset[size] = *output_written - ctx->prev_code_count;
  		lzw__table_add_entry(ctx, (code < size) ?
  				ctx->table[code].first :
  				ctx->prev_code_first);
-@@ -476,6 +536,11 @@
+@@ -476,6 +556,11 @@
  	ctx->output_code = code;
  	ctx->output_left = left;
  
@@ -1204,7 +1275,7 @@ diff --git a/libvips/foreign/libnsgif/lzw.c b/libvips/foreign/libnsgif/lzw.c
  	/* Skip over any values we don't have space for. */
  	for (unsigned i = left; i != 0; i--) {
  		const struct lzw_table_entry *entry = table + code;
-@@ -499,6 +564,7 @@
+@@ -499,6 +584,7 @@
  {
  	const uint32_t output_length = sizeof(ctx->stack_base);
  
@@ -1212,7 +1283,7 @@ diff --git a/libvips/foreign/libnsgif/lzw.c b/libvips/foreign/libnsgif/lzw.c
  	*output_written = 0;
  	*output_data = ctx->stack_base;
  
-@@ -557,6 +623,16 @@
+@@ -557,6 +643,16 @@
  	ctx->output_code = code;
  	ctx->output_left = left;
  
@@ -1229,7 +1300,7 @@ diff --git a/libvips/foreign/libnsgif/lzw.c b/libvips/foreign/libnsgif/lzw.c
  	for (unsigned i = left; i != 0; i--) {
  		const struct lzw_table_entry *entry = table + code;
  		code = entry->extends;
-@@ -601,6 +677,19 @@
+@@ -601,6 +697,19 @@
  				ctx->output_code, ctx->output_left);
  	}
  
@@ -1249,24 +1320,26 @@ diff --git a/libvips/foreign/libnsgif/lzw.c b/libvips/foreign/libnsgif/lzw.c
  	while (*output_written != output_length) {
  		lzw_result res = lzw__decode(ctx, lzw__map_write_fn,
  				output_data, output_length, output_written);
-@@ -611,3 +700,18 @@
+@@ -611,3 +720,20 @@
  
  	return LZW_OK;
  }
 +
-+/* Consume a fresh mapped context into exactly one contiguous RGB canvas. */
-+lzw_result lzw_decode_rgb(struct lzw_ctx *ctx, uint8_t *rgb, uint32_t pixels)
++/* The caller owns a single complete first frame, so expanded dictionary
++ * prefixes remain at stable offsets for the lifetime of this call. */
++lzw_result lzw_decode_plane(struct lzw_ctx *ctx, uint8_t *out, uint32_t pixels, bool indexed)
 +{
-+    if (!ctx->first_map || ctx->has_transparency || ctx->output_left != 1 || !pixels)
-+        return LZW_BAD_PARAM;
-+    ctx->first_map = false;
-+    uint32_t used = lzw__rgb_write(ctx, rgb, pixels, 0, ctx->output_code, 1);
-+    while (used < pixels) {
-+        lzw_result status = lzw__decode(ctx, lzw__rgb_write, rgb, pixels, &used);
-+        if (status != LZW_OK)
-+            return status;
-+    }
-+    return LZW_OK;
++	if (!ctx->first_map || ctx->has_transparency || ctx->output_left != 1 || !pixels)
++		return LZW_BAD_PARAM;
++	ctx->first_map = false;
++	lzw_writer_fn writer = indexed ? lzw__index_write : lzw__rgb_write;
++	uint32_t used = writer(ctx, out, pixels, 0, ctx->output_code, 1);
++	while (used < pixels) {
++		lzw_result status = lzw__decode(ctx, writer, out, pixels, &used);
++		if (status != LZW_OK)
++			return status;
++	}
++	return LZW_OK;
 +}
 diff --git a/libvips/iofuncs/object.c b/libvips/iofuncs/object.c
 --- a/libvips/iofuncs/object.c
@@ -1450,13 +1523,13 @@ diff --git a/libvips/foreign/libnsgif/gif.c b/libvips/foreign/libnsgif/gif.c
  	if (minimum_code_size >= LZW_CODE_MAX) {
  		return NSGIF_ERR_DATA_FRAME;
  	}
-@@ -1980,6 +1984,43 @@
+@@ -1980,6 +1984,44 @@
  	return ret;
  }
  
 +/* The scanned source belongs to this decoder. A partial/overlaid frame
 + * needs the ordinary compositing path, as does an incomplete LZW stream. */
-+uint8_t *nsgif_first_rgb(const nsgif_t *gif, size_t *size)
++uint8_t *nsgif_first_plane(const nsgif_t *gif, size_t *size, uint32_t *palette)
 +{
 +    if (!gif->data_complete || gif->info.frame_count == 0 ||
 +            gif->colour_layout.r != 0 || gif->colour_layout.g != 1 || gif->colour_layout.b != 2)
@@ -1469,26 +1542,27 @@ diff --git a/libvips/foreign/libnsgif/gif.c b/libvips/foreign/libnsgif/gif.c
 +            pixels == 0 || pixels > UINT32_MAX || pixels > SIZE_MAX / 3 ||
 +            f->image_data_offset == 0 || f->image_data_offset >= gif->buf_len)
 +        return NULL;
-+    uint32_t table[NSGIF_MAX_COLOURS] = {0};
++    uint32_t local[NSGIF_MAX_COLOURS] = {0};
++    uint32_t *table = palette ? palette : local;
 +    size_t entries;
 +    if (!nsgif_local_palette(gif, 0, table, &entries))
 +        nsgif_global_palette(gif, table, &entries);
 +    struct lzw_ctx *ctx;
 +    if (lzw_context_create(&ctx) != LZW_OK)
 +        return NULL;
-+    uint8_t *rgb = NULL;
++    uint8_t *plane = NULL;
 +    size_t pos = f->image_data_offset;
 +    if (lzw_decode_init_map(ctx, gif->buf[pos], UINT32_MAX, table,
 +            gif->buf, gif->buf_len, pos + 1) == LZW_OK) {
-+        *size = 3 * (size_t)pixels;
-+        rgb = malloc(*size);
-+        if (rgb && lzw_decode_rgb(ctx, rgb, (uint32_t)pixels) != LZW_OK) {
-+            free(rgb);
-+            rgb = NULL;
++        *size = (palette ? 1 : 3) * (size_t)pixels;
++        plane = malloc(*size);
++        if (plane && lzw_decode_plane(ctx, plane, (uint32_t)pixels, palette != NULL) != LZW_OK) {
++            free(plane);
++            plane = NULL;
 +        }
 +    }
 +    lzw_context_destroy(ctx);
-+    return rgb;
++    return plane;
 +}
 +
  /* exported function documented in nsgif.h */
@@ -1501,7 +1575,7 @@ diff --git a/libvips/foreign/libnsgif/lzw.h b/libvips/foreign/libnsgif/lzw.h
  		uint32_t           output_length,
  		uint32_t *restrict output_written);
  
-+lzw_result lzw_decode_rgb(struct lzw_ctx *ctx, uint8_t *rgb, uint32_t pixels);
++lzw_result lzw_decode_plane(struct lzw_ctx *ctx, uint8_t *out, uint32_t pixels, bool indexed);
 +
  #endif
 diff --git a/libvips/foreign/libnsgif/nsgif.h b/libvips/foreign/libnsgif/nsgif.h
@@ -1511,6 +1585,6 @@ diff --git a/libvips/foreign/libnsgif/nsgif.h b/libvips/foreign/libnsgif/nsgif.h
  		uint16_t delay_min,
  		uint16_t delay_default);
  
-+uint8_t *nsgif_first_rgb(const nsgif_t *gif, size_t *size);
++uint8_t *nsgif_first_plane(const nsgif_t *gif, size_t *size, uint32_t *palette);
 +
  #endif

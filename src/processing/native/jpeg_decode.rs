@@ -301,6 +301,18 @@ pub(super) fn crop_stored_axes(
     r: &Request,
     exif: i32,
 ) -> Result<VipsImage, Error> {
+    let rect = stored_rectangle([image.get_width(), image.get_height()], crop, r, exif)?;
+    image
+        .extract_area(rect[0], rect[1], rect[2], rect[3])
+        .map_err(|_| "native JPEG source crop failed")
+}
+
+pub(super) fn stored_rectangle(
+    dims: [i32; 2],
+    crop: &crate::ops::Crop,
+    r: &Request,
+    exif: i32,
+) -> Result<[i32; 4], Error> {
     use crate::ops::Alignment;
     let (ax, ay) = crate::ops::alignments(crop.gravity)?;
     let [dx, dy] = r.extra.crop_offsets;
@@ -338,7 +350,6 @@ pub(super) fn crop_stored_axes(
         exif >= 5,
         [matches!(exif, 2 | 3 | 7 | 8), matches!(exif, 3 | 4 | 6 | 7)],
     );
-    let dims = [image.get_width(), image.get_height()];
     let mut origin = [0; 2];
     let mut size = [0; 2];
     for i in 0..2 {
@@ -346,9 +357,7 @@ pub(super) fn crop_stored_axes(
         size[i] = length.clamp(1, dims[i]);
         origin[i] = super::geometry::crop_axis_origin(dims[i], size[i], align, offset);
     }
-    image
-        .extract_area(origin[0], origin[1], size[0], size[1])
-        .map_err(|_| "native JPEG source crop failed")
+    Ok([origin[0], origin[1], size[0], size[1]])
 }
 
 pub(super) fn source_orientation(head: &VipsImage) -> Option<i32> {

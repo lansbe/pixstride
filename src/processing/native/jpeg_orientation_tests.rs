@@ -359,3 +359,30 @@ fn jpeg_crop_composes_exif_before_the_requested_turn_and_flip() {
         same_pixels(&actual.write_to_memory(), &expected.write_to_memory());
     }
 }
+
+#[cfg(pixstride_jpeg_region)]
+#[test]
+fn large_direct_crop_matches_full_scanlines_for_every_orientation() {
+    if !super::super::jpeg_region::available() {
+        return;
+    }
+    for exif in 1..=8 {
+        let bytes = fixture(1027, 859, exif, false);
+        for target in ["233:151", "97:71"] {
+            let r = request(&format!(
+                "c:245:187:soea:3:-1/rot:90/fl:1:0/rs:force:{target}:1"
+            ));
+            let direct = engine::process(bytes.clone(), &r, &[]).unwrap();
+            let mut full = r;
+            full.extra.keep_copyright = true;
+            let fallback = engine::process(bytes.clone(), &full, &[]).unwrap();
+            assert_eq!(direct.dimensions, fallback.dimensions);
+            let decode = |data: &[u8]| {
+                VipsImage::new_from_buffer(data, "")
+                    .unwrap()
+                    .write_to_memory()
+            };
+            same_pixels(&decode(&direct.body), &decode(&fallback.body));
+        }
+    }
+}

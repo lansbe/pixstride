@@ -102,7 +102,7 @@ pub(super) fn try_load(
             return Ok(None);
         }
     }
-    let image = if jpeg_crop {
+    let (image, decoded_region) = if jpeg_crop {
         let shrink = super::jpeg_decode::jpeg_shrink(1.0 / preshrink);
         if (shrink == 1 && !oriented_crop)
             || !super::jpeg_decode::plain_pixels(head)
@@ -119,12 +119,20 @@ pub(super) fn try_load(
         {
             return Ok(None);
         }
-        let image = super::jpeg_decode::load_plain(data, head, r, shrink, Access::Sequential)?;
-        // Finish every JPEG scanline before a crop can discard the tail.
-        if !super::shared::fits_memory(&image) {
-            return Ok(None);
+        #[cfg(pixstride_jpeg_region)]
+        let direct = jpeg_crop_region(data, head, r, shrink, exif, selected, swap_axes)?;
+        #[cfg(not(pixstride_jpeg_region))]
+        let direct: Option<(VipsImage, [i32; 2], Request)> = None;
+        if let Some((image, grid, adjusted)) = direct {
+            (image, Some((grid, adjusted)))
+        } else {
+            let image = super::jpeg_decode::load_plain(data, head, r, shrink, Access::Sequential)?;
+            // Finish every JPEG scanline before a crop can discard the tail.
+            if !super::shared::fits_memory(&image) {
+                return Ok(None);
+            }
+            (super::shared::materialize(image)?, None)
         }
-        super::shared::materialize(image)?
     } else {
         #[cfg(pixstride_plain_webp)]
         let direct = if vector {
@@ -134,13 +142,17 @@ pub(super) fn try_load(
         };
         #[cfg(not(pixstride_plain_webp))]
         let direct = None;
-        if let Some(image) = direct {
-            image
-        } else {
-            load_webp_or_svg(data, source, 1.0 / preshrink, vector, svg_source)?
-        }
+        let image = match direct {
+            Some(image) => image,
+            None => load_webp_or_svg(data, source, 1.0 / preshrink, vector, svg_source)?,
+        };
+        (image, None)
     };
-    let decoded = oriented(image.get_width(), image.get_height());
+    let grid = decoded_region
+        .as_ref()
+        .map(|(grid, _)| *grid)
+        .unwrap_or([image.get_width(), image.get_height()]);
+    let decoded = oriented(grid[0], grid[1]);
     super::engine::checked(decoded[0], decoded[1])?;
     let axis_preshrink =
         std::array::from_fn::<_, 2, _>(|axis| f64::from(source[axis]) / f64::from(decoded[axis]));
@@ -165,6 +177,75 @@ pub(super) fn try_load(
     } else {
         image
     };
+    let cropped_in_decoder = decoded_region.is_some();
+    let mut request = decoded_region
+        .map(|(_, request)| request)
+        .unwrap_or_else(|| adjusted_crop_request(r, selected, axis_preshrink));
+    let image = if let Some(crop) = request.options.crop.filter(|_| oriented_crop) {
+        request.options.crop = None;
+        let image = if cropped_in_decoder {
+            image
+        } else {
+            super::jpeg_decode::crop_stored_axes(&image, &crop, &request, exif)?
+        };
+        let mut scale = plan.scale;
+        if swap_axes {
+            scale.swap(0, 1);
+        }
+        let image = super::geometry::resize_scale(&image, scale[0], scale[1], false)?;
+        plan.scale = [1.0; 2];
+        image
+    } else {
+        image
+    };
+    if cropped_in_decoder {
+        request.options.crop = None;
+    }
+    Ok(Some(Loaded {
+        image,
+        plan,
+        request,
+    }))
+}
+
+/// Select the crop on the same floor-sized grid exposed by the full JPEG loader.
+/// Keep that grid for residual planning after the decoder discards its margins.
+#[cfg(pixstride_jpeg_region)]
+fn jpeg_crop_region(
+    data: &[u8],
+    head: &VipsImage,
+    r: &Request,
+    shrink: i32,
+    exif: i32,
+    selected: [i32; 2],
+    swap_axes: bool,
+) -> Result<Option<(VipsImage, [i32; 2], Request)>, Error> {
+    let source = [head.get_width(), head.get_height()];
+    let grid = source.map(|n| n / shrink);
+    let area = i64::from(grid[0]) * i64::from(grid[1]);
+    let bytes = area * i64::from(head.get_bands());
+    if r.extra.crop_smart || !(512 * 1024..=crate::MAX_FILE as i64).contains(&bytes) {
+        return Ok(None);
+    }
+    let mut ratio = std::array::from_fn(|i| f64::from(source[i]) / f64::from(grid[i]));
+    if swap_axes {
+        ratio.swap(0, 1);
+    }
+    let adjusted = adjusted_crop_request(r, selected, ratio);
+    let Some(crop) = &adjusted.options.crop else {
+        return Ok(None);
+    };
+    let rect = super::jpeg_decode::stored_rectangle(grid, crop, &adjusted, exif)?;
+    if i64::from(rect[2]) * i64::from(rect[3]) > area / 2 {
+        return Ok(None);
+    }
+    Ok(
+        super::jpeg_region::decode(data, head, r, shrink, Some(rect))?
+            .map(|image| (image, grid, adjusted)),
+    )
+}
+
+fn adjusted_crop_request(r: &Request, selected: [i32; 2], axis_preshrink: [f64; 2]) -> Request {
     let mut request = super::copy_worker_options(r, r.source.clone());
     if let Some(crop) = &mut request.options.crop {
         let adjusted = std::array::from_fn::<_, 2, _>(|axis| {
@@ -181,24 +262,7 @@ pub(super) fn try_load(
             }
         }
     }
-    let image = if let Some(crop) = request.options.crop.filter(|_| oriented_crop) {
-        request.options.crop = None;
-        let image = super::jpeg_decode::crop_stored_axes(&image, &crop, &request, exif)?;
-        let mut scale = plan.scale;
-        if swap_axes {
-            scale.swap(0, 1);
-        }
-        let image = super::geometry::resize_scale(&image, scale[0], scale[1], false)?;
-        plan.scale = [1.0; 2];
-        image
-    } else {
-        image
-    };
-    Ok(Some(Loaded {
-        image,
-        plan,
-        request,
-    }))
+    request
 }
 
 fn load_webp_or_svg(

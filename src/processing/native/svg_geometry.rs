@@ -9,8 +9,17 @@ use std::{ffi::c_char, sync::OnceLock};
 
 type Render = unsafe extern "C" fn(*const c_char, u32, *mut u32, i32, i32) -> i32;
 
-fn renderer() -> Option<Render> {
-    static RENDER: OnceLock<Option<Render>> = OnceLock::new();
+type Window =
+    unsafe extern "C" fn(*const c_char, u32, *mut u32, i32, i32, i32, i32, i32, i32) -> i32;
+
+#[derive(Clone, Copy)]
+struct Renderer {
+    full: Render,
+    window: Option<Window>,
+}
+
+fn renderer() -> Option<Renderer> {
+    static RENDER: OnceLock<Option<Renderer>> = OnceLock::new();
     *RENDER.get_or_init(|| {
         // SAFETY: the fixed distribution path contains a versioned C ABI. A
         // successful lookup retains the library until the isolated worker exits.
@@ -27,7 +36,12 @@ fn renderer() -> Option<Render> {
                 libc::dlclose(handle);
                 return None;
             }
-            Some(std::mem::transmute::<*mut libc::c_void, Render>(address))
+            let viewport = libc::dlsym(handle, c"pixstride_svg_render_window_v1".as_ptr());
+            Some(Renderer {
+                full: std::mem::transmute::<*mut libc::c_void, Render>(address),
+                window: (!viewport.is_null())
+                    .then(|| std::mem::transmute::<*mut libc::c_void, Window>(viewport)),
+            })
         }
     })
 }
@@ -90,7 +104,7 @@ pub(super) fn image(
     data: &[u8],
     original: &VipsImage,
     r: &Request,
-) -> Result<Option<VipsImage>, Error> {
+) -> Result<Option<(VipsImage, bool)>, Error> {
     if !r.strip_metadata
         || !r.strip_color_profile
         || r.extra.keep_copyright
@@ -116,31 +130,70 @@ pub(super) fn image(
     if !supported(doc.root_element()) {
         return Ok(None);
     }
-    let mut pixels = Vec::new();
-    pixels
-        .try_reserve_exact(size)
-        .map_err(|_| "SVG raster allocation failed")?;
-    pixels.resize(size, 0u8);
-    if pixels.as_ptr().align_offset(4) != 0 {
-        return Ok(None);
-    }
-    // SAFETY: the checked target holds width*height aligned pixels. The C
-    // call synchronously completes rendering before releasing either borrow.
-    if unsafe {
-        render(
-            data.as_ptr().cast(),
-            data.len() as u32,
-            pixels.as_mut_ptr().cast(),
-            w,
-            h,
-        )
-    } != 0
+    let full = [0, 0, w, h];
+    let mut rect = full;
+    if render.window.is_some()
+        && r.effects.trim.is_none()
+        && !r.extra.crop_smart
+        && size >= 1024 * 1024
     {
-        return Ok(None);
+        if let Some(crop) = r.options.crop {
+            let (area, _) = super::geometry::stored_crop([w, h], r, crop.gravity)?;
+            if i64::from(area[2]) * i64::from(area[3]) <= i64::from(w) * i64::from(h) / 2 {
+                rect = area;
+            }
+        }
     }
+    let (mut pixels, opaque) = loop {
+        let [x, y, ww, hh] = rect;
+        let size = ww as usize * hh as usize * 4;
+        let mut pixels = Vec::new();
+        pixels
+            .try_reserve_exact(size)
+            .map_err(|_| "SVG raster allocation failed")?;
+        pixels.resize(size, 0u8);
+        if pixels.as_ptr().align_offset(4) != 0 {
+            return Ok(None);
+        }
+        // SAFETY: the target owns precisely the selected rectangle and both
+        // the source and destination live until the synchronous renderer returns.
+        let result = unsafe {
+            if let Some(window) = render.window.filter(|_| rect != full) {
+                window(
+                    data.as_ptr().cast(),
+                    data.len() as u32,
+                    pixels.as_mut_ptr().cast(),
+                    w,
+                    h,
+                    x,
+                    y,
+                    ww,
+                    hh,
+                )
+            } else {
+                (render.full)(
+                    data.as_ptr().cast(),
+                    data.len() as u32,
+                    pixels.as_mut_ptr().cast(),
+                    w,
+                    h,
+                )
+            }
+        };
+        if result != 0 {
+            return Ok(None);
+        }
+        let opaque = crate::png_encode::all_opaque(&pixels, 4);
+        if !opaque || rect == full {
+            break (pixels, opaque);
+        }
+        // An opaque window alone cannot establish the opacity of the entire
+        // raster. Preserve its original band selection by inspecting all pixels.
+        rect = full;
+    };
     // Inspect the completed render in its owning allocation, before libvips
     // can materialize a second canvas to answer the same opacity question.
-    let bands = if crate::resize::all_opaque(&pixels) {
+    let bands = if opaque {
         let count = pixels.len() / 4;
         for i in 1..count {
             pixels.copy_within(i * 4..i * 4 + 3, i * 3);
@@ -153,11 +206,11 @@ pub(super) fn image(
     } else {
         4
     };
-    VipsImage::new_from_owned_u8(pixels, w, h, bands)
+    VipsImage::new_from_owned_u8(pixels, rect[2], rect[3], bands)
         .and_then(|im| {
             im.copy_with_opts(VOption::new().set("interpretation", Interpretation::Srgb as i32))
         })
-        .map(Some)
+        .map(|image| Some((image, rect != full)))
         .map_err(|_| "SVG raster import failed")
 }
 
@@ -192,6 +245,43 @@ mod tests {
     }
 
     #[test]
+    fn a_window_preserves_source_opacity_and_uses_stored_coordinates() {
+        use crate::request::{self, Config};
+        if renderer().and_then(|renderer| renderer.window).is_none() {
+            return;
+        }
+        super::super::engine::initialize().unwrap();
+        let header = VipsImage::black(640, 512).unwrap();
+        let doc = br#"<svg xmlns="http://www.w3.org/2000/svg" width="640" height="512"><rect width="320" height="512" fill="red"/></svg>"#;
+        let west = request::parse(
+            "/unsafe/c:80:60:nowe/plain/local:///fixture.svg@bmp",
+            &Config::unsafe_local(),
+        )
+        .unwrap();
+        let (full, cropped) = image(doc, &header, &west).unwrap().unwrap();
+        assert!(!cropped);
+        assert_eq!(
+            (full.get_width(), full.get_height(), full.get_bands()),
+            (640, 512, 4)
+        );
+        let east = request::parse(
+            "/unsafe/rot:90/c:80:60:soea/plain/local:///fixture.svg@bmp",
+            &Config::unsafe_local(),
+        )
+        .unwrap();
+        let (view, cropped) = image(doc, &header, &east).unwrap().unwrap();
+        assert!(cropped);
+        assert_eq!(
+            (view.get_width(), view.get_height(), view.get_bands()),
+            (60, 80, 4)
+        );
+        assert!(super::super::raster::export(&view)
+            .unwrap()
+            .iter()
+            .all(|v| *v == 0));
+    }
+
+    #[test]
     fn installed_renderer_keeps_fractional_edges_and_channel_order() {
         let Some(render) = renderer() else { return };
         let data = br##"<svg xmlns="http://www.w3.org/2000/svg" width="2" height="2"><rect x=".5" width="1" height="2" fill="#ff0000"/></svg>"##;
@@ -199,7 +289,7 @@ mod tests {
         // SAFETY: fixed 2x2 output with aligned storage, live input for the call.
         assert_eq!(
             unsafe {
-                render(
+                (render.full)(
                     data.as_ptr().cast(),
                     data.len() as u32,
                     out.as_mut_ptr(),

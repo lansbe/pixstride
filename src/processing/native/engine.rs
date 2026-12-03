@@ -420,11 +420,19 @@ pub(super) fn process(mut data: Vec<u8>, r: &Request, mark: &[u8]) -> Result<Nat
     drop(svg_source);
     let input = if source_format == OutputFormat::Svg {
         #[cfg(all(target_os = "linux", target_endian = "little"))]
-        let rendered = super::svg_geometry::image(data, &input, r)?;
+        let rendered =
+            super::svg_geometry::image(data, &input, decoded_request.as_ref().unwrap_or(r))?;
         #[cfg(not(all(target_os = "linux", target_endian = "little")))]
-        let rendered: Option<VipsImage> = None;
+        let rendered: Option<(VipsImage, bool)> = None;
         match rendered {
-            Some(rendered) => rendered,
+            Some((rendered, cropped)) => {
+                if cropped {
+                    let options = decoded_request
+                        .get_or_insert_with(|| super::copy_worker_options(r, r.source.clone()));
+                    options.options.crop = None;
+                }
+                rendered
+            }
             None => super::svg_alpha::prepare(input, r, source_format)?,
         }
     } else {

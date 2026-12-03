@@ -87,7 +87,56 @@ fn palette_chunks_plain(data: &[u8]) -> Result<bool, Error> {
 }
 
 fn decode(data: &[u8], r: &Request) -> Result<Option<Decoded>, Error> {
+    if let Some(decoded) = bare_raster(data, r)? {
+        return Ok(Some(decoded));
+    }
     decode_raster(data, r, None, None)
+}
+
+/// Inflate a bounded bare raster once, then compact its reconstructed rows
+/// into the same allocation. Unknown chunks keep the metadata-aware decoder.
+fn bare_raster(data: &[u8], r: &Request) -> Result<Option<Decoded>, Error> {
+    if !r.strip_metadata
+        || !r.strip_color_profile
+        || r.extra.keep_copyright
+        || r.extra.preserve_hdr
+        || !data.starts_with(b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR")
+        || data.get(24..26) != Some(&[8, 2])
+        || data.get(26..29) != Some(&[0, 0, 0])
+    {
+        return Ok(None);
+    }
+    let width = u32::from_be_bytes(data[16..20].try_into().unwrap()) as usize;
+    let height = u32::from_be_bytes(data[20..24].try_into().unwrap()) as usize;
+    crate::image::dimensions(width, height)?;
+    if width * height > r.extra.max_source_pixels
+        || width * height > r.extra.max_frame_pixels
+        || data.len() > r.extra.max_source_bytes.min(crate::MAX_FILE)
+    {
+        return Err("PNG source exceeds configured limit");
+    }
+    let stride = width * 3;
+    let size = (stride + 1) * height;
+    if !(256 * 1024..=crate::MAX_FILE).contains(&size) {
+        return Ok(None);
+    }
+    let Some(chunks) = super::png_payload::bare_idat(data)? else {
+        return Ok(None);
+    };
+    let compressed = super::png_payload::compressed(chunks)?;
+    let mut pixels = super::png_payload::filtered(&compressed, size)?;
+    crate::png::reconstruct(&mut pixels, height, stride, 3)?;
+    for y in 0..height {
+        let start = y * (stride + 1) + 1;
+        pixels.copy_within(start..start + stride, y * stride);
+    }
+    pixels.truncate(stride * height);
+    Ok(Some(Decoded {
+        dimensions: [width as i32, height as i32],
+        bands: 3,
+        pixels,
+        indexed: false,
+    }))
 }
 
 fn decode_raster(
@@ -427,6 +476,42 @@ mod tests {
             decode(&late, &request()).is_err(),
             "unchecked ancillary CRC"
         );
+    }
+
+    #[test]
+    fn large_rgb_validates_split_payload_and_compacts_rows_exactly() {
+        let (width, height) = (349, 257);
+        let pixels: Vec<_> = (0..width * height * 3)
+            .map(|i| (i / 7 + i / 31) as u8)
+            .collect();
+        let source = crate::png_encode::encode_pixels(width, height, &pixels, 3).unwrap();
+        let idat = super::super::png_payload::bare_idat(&source)
+            .unwrap()
+            .unwrap();
+        let compressed = super::super::png_payload::compressed(idat).unwrap();
+        let r = request();
+        let wrap = |payload: &[u8]| {
+            let mut source = source[..33].to_vec();
+            for part in payload.chunks(payload.len().div_ceil(2)) {
+                let at = source.len();
+                source.resize(at + part.len() + 12, 0);
+                crate::png::write_chunk(&mut source, at, b"IDAT", part);
+            }
+            let at = source.len();
+            source.resize(at + 12, 0);
+            crate::png::write_chunk(&mut source, at, b"IEND", &[]);
+            source
+        };
+        let split = wrap(&compressed);
+        for png in [&source[..], &split] {
+            let decoded = bare_raster(png, &r).unwrap().unwrap();
+            assert_eq!(decoded.dimensions, [width as i32, height as i32]);
+            assert_eq!(decoded.bands, 3);
+            assert_eq!(decoded.pixels, pixels);
+        }
+        let mut bad = compressed.into_owned();
+        *bad.last_mut().unwrap() ^= 1;
+        assert!(bare_raster(&wrap(&bad), &r).is_err());
     }
 
     #[test]
