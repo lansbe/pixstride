@@ -138,7 +138,22 @@ pub(super) fn image(
     {
         return Ok(None);
     }
-    VipsImage::new_from_owned_u8(pixels, w, h, 4)
+    // Inspect the completed render in its owning allocation, before libvips
+    // can materialize a second canvas to answer the same opacity question.
+    let bands = if crate::resize::all_opaque(&pixels) {
+        let count = pixels.len() / 4;
+        for i in 1..count {
+            pixels.copy_within(i * 4..i * 4 + 3, i * 3);
+        }
+        pixels.truncate(count * 3);
+        if pixels.capacity() - pixels.len() >= 1024 * 1024 {
+            pixels.shrink_to_fit();
+        }
+        3
+    } else {
+        4
+    };
+    VipsImage::new_from_owned_u8(pixels, w, h, bands)
         .and_then(|im| {
             im.copy_with_opts(VOption::new().set("interpretation", Interpretation::Srgb as i32))
         })

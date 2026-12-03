@@ -172,6 +172,37 @@ pub(super) fn crop_origin(
     ])
 }
 
+/// Resolve gravity in displayed coordinates, then undo flips and the quarter
+/// turn to locate the same set of samples in the stored raster.
+pub(super) fn stored_crop(
+    [width, height]: [i32; 2],
+    r: &Request,
+    gravity: crate::ops::Gravity,
+) -> Result<([i32; 4], [i32; 2]), Error> {
+    use crate::ops::Rotation::*;
+    let rotation = r.options.rotation;
+    let axes = match rotation {
+        R90 | R270 => [height, width],
+        R0 | R180 => [width, height],
+    };
+    let selected = selected_crop(axes, r)?;
+    let [w, h] = selected;
+    let [mut x, mut y] = crop_origin(axes, selected, gravity, r.extra.crop_offsets)?;
+    if r.options.flip_horizontal {
+        x = axes[0] - w - x;
+    }
+    if r.options.flip_vertical {
+        y = axes[1] - h - y;
+    }
+    let rect = match rotation {
+        R0 => [x, y, w, h],
+        R90 => [y, height - w - x, h, w],
+        R180 => [width - w - x, height - h - y, w, h],
+        R270 => [width - h - y, x, h, w],
+    };
+    Ok((rect, selected))
+}
+
 pub(super) fn crop_axis_origin(base: i32, child: i32, align: plan::Alignment, offset: f64) -> i32 {
     let offset = if offset.abs() < 1.0 {
         offset * f64::from(base)

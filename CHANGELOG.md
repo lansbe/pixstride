@@ -6,6 +6,8 @@ Notable changes are recorded here for users, following [Keep a Changelog](https:
 
 ### Added
 
+- Decode eligible opaque first GIF frames directly into packed RGB. Map PNG and stripped TIFF crops back to stored rows before applying rotations and flips. Inspect supported SVG rasters in their original allocation before compacting opaque pixels.
+
 - Reuse contiguous argument storage in native operations. Decode opaque GIF phrases from their already expanded prefixes and pack RGB rows in blocks. Share chroma arithmetic across adjacent AVIF input pixels.
 - Retain only selected rows and columns when cropping eligible stripped TIFFs. The reader validates every strip, including strips outside the crop.
 - Read eligible large uncompressed BMPs directly from their validated source rows. Crops and downscales can avoid allocating the complete decoded image.

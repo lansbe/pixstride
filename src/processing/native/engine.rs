@@ -418,13 +418,18 @@ pub(super) fn process(mut data: Vec<u8>, r: &Request, mark: &[u8]) -> Result<Nat
         }
     };
     drop(svg_source);
-    #[cfg(all(target_os = "linux", target_endian = "little"))]
     let input = if source_format == OutputFormat::Svg {
-        super::svg_geometry::image(data, &input, r)?.unwrap_or(input)
+        #[cfg(all(target_os = "linux", target_endian = "little"))]
+        let rendered = super::svg_geometry::image(data, &input, r)?;
+        #[cfg(not(all(target_os = "linux", target_endian = "little")))]
+        let rendered: Option<VipsImage> = None;
+        match rendered {
+            Some(rendered) => rendered,
+            None => super::svg_alpha::prepare(input, r, source_format)?,
+        }
     } else {
         input
     };
-    let input = super::svg_alpha::prepare(input, r, source_format)?;
     // Lazy source graphs retain their own Arc; independent rasters can now
     // release the outer encoded allocation before filtering and encoding.
     drop(encoded);

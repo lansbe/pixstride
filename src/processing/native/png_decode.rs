@@ -278,7 +278,7 @@ pub(super) fn crop_source(
     data: &[u8],
     r: &Request,
 ) -> Result<Option<super::engine::Prepared>, Error> {
-    use crate::{ops::Rotation, request::OutputFormat};
+    use crate::request::OutputFormat;
     let Some(crop) = r.options.crop else {
         return Ok(None);
     };
@@ -290,9 +290,6 @@ pub(super) fn crop_source(
         || r.extra.enforce_thumbnail
         || r.extra.skip.contains(&OutputFormat::Png)
         || r.effects.trim.is_some()
-        || r.options.rotation != Rotation::R0
-        || r.options.flip_horizontal
-        || r.options.flip_vertical
         || r.extra.crop_smart
         || !data.starts_with(b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR")
         || data.get(24) != Some(&8)
@@ -315,13 +312,11 @@ pub(super) fn crop_source(
     if full * bands < 1024 * 1024 {
         return Ok(None);
     }
-    let selected = super::geometry::selected_crop(source, r)?;
+    let (rect, selected) = super::geometry::stored_crop(source, r, crop.gravity)?;
     if i64::from(selected[0]) * i64::from(selected[1]) > full / 2 || !bare_chunks(data)? {
         return Ok(None);
     }
-    let [left, top] =
-        super::geometry::crop_origin(source, selected, crop.gravity, r.extra.crop_offsets)?;
-    let window = [left, top, selected[0], selected[1]].map(|i| i as usize);
+    let window = rect.map(|i| i as usize);
     let Some(decoded) = decode_raster(data, r, None, Some(window))? else {
         return Ok(None);
     };

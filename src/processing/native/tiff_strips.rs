@@ -212,25 +212,21 @@ pub(super) fn prepare(
     if let Some(crop) = r.options.crop.filter(|_| {
         size >= 1024 * 1024
             && strip <= 2 * 1024 * 1024
-            && r.options.rotation == crate::ops::Rotation::R0
-            && !r.options.flip_horizontal
-            && !r.options.flip_vertical
             && r.effects.trim.is_none()
             && !r.extra.crop_smart
     }) {
-        let selected = super::geometry::selected_crop(origin, r)?;
+        let ([left, top, width, height], selected) =
+            super::geometry::stored_crop(origin, r, crop.gravity)?;
         if i64::from(selected[0]) * i64::from(selected[1]) <= pixels as i64 / 2 {
-            let [left, top] =
-                super::geometry::crop_origin(origin, selected, crop.gravity, r.extra.crop_offsets)?;
             let raster = cropped_strips(
                 data,
                 &t,
                 left as usize,
                 top as usize,
-                selected[0] as usize,
-                selected[1] as usize,
+                width as usize,
+                height as usize,
             )?;
-            let image = import(raster, selected, t.bands)?;
+            let image = import(raster, [width, height], t.bands)?;
             let plan = super::scale::Plan::new(selected[0], selected[1], r, false)?;
             let mut request = super::copy_worker_options(r, r.source.clone());
             request.options.crop = None;

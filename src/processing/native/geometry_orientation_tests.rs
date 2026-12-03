@@ -208,3 +208,47 @@ fn quarter_turn_preserves_resize_admission_in_both_scratch_orders() {
     let error = apply(image, &request("rs:force:3000:1000/rot:90"), false, None).err();
     assert_eq!(error, Some("resize computation budget exceeded"));
 }
+
+#[test]
+fn stored_crop_matches_displayed_crop_for_quarter_turns_and_both_flips() {
+    use crate::ops::Rotation::*;
+    let image = source();
+    for (rotation, angle) in [
+        (R0, Angle::D0),
+        (R90, Angle::D90),
+        (R180, Angle::D180),
+        (R270, Angle::D270),
+    ] {
+        for horizontal in [false, true] {
+            for vertical in [false, true] {
+                let mut r = request("c:0.37:0.61:soea");
+                r.options.rotation = rotation;
+                r.options.flip_horizontal = horizontal;
+                r.options.flip_vertical = vertical;
+                r.extra.crop_offsets = [0.13, -2.0];
+                let orient = |input: &VipsImage| {
+                    let mut v = input.rot(angle).unwrap();
+                    if horizontal {
+                        v = v.flip(Direction::Horizontal).unwrap();
+                    }
+                    if vertical {
+                        v = v.flip(Direction::Vertical).unwrap();
+                    }
+                    v
+                };
+                let displayed = orient(&image);
+                let axes = [displayed.get_width(), displayed.get_height()];
+                let selected = super::selected_crop(axes, &r).unwrap();
+                let gravity = r.options.crop.unwrap().gravity;
+                let [x, y] =
+                    super::crop_origin(axes, selected, gravity, r.extra.crop_offsets).unwrap();
+                let expected = displayed.crop(x, y, selected[0], selected[1]).unwrap();
+                let ([left, top, w, h], out) =
+                    super::stored_crop([image.get_width(), image.get_height()], &r, gravity)
+                        .unwrap();
+                assert_eq!(out, selected);
+                same(&orient(&image.crop(left, top, w, h).unwrap()), &expected);
+            }
+        }
+    }
+}
