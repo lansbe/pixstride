@@ -76,7 +76,7 @@ def check(prefix):
         raise ValueError('wrong quantizr source identity')
     if stack.get('libvips') != '8.18.7' or stack.get('vips_source_sha256') != '5baaead3b0bb20ffdb9e9ff09aa9fda08620923df77b63b436654cb5e0b3bf94':
         raise ValueError('wrong libvips source identity')
-    if stack.get('vips_patch_sha256') != 'c60587af99121e5f12aa988d67be31b4d04abb3f163893eabc1387f54dc15130':
+    if stack.get('vips_patch_sha256') != '91ae9b5ab55749131ca915072514b26c84f03e6ddef7cc8e96e408e61af8c130':
         raise ValueError('wrong libvips operation patch identity')
     vips = c.CDLL('libvips.so.42')
     versions = {

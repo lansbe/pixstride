@@ -1018,3 +1018,67 @@ index e061526..6adb396 100644
  	if (!vips_object_argument_isset(object, "passes") &&
  		vips_object_argument_isset(object, "target_size"))
  		webp->passes = 3;
+diff --git a/libvips/foreign/libnsgif/lzw.c b/libvips/foreign/libnsgif/lzw.c
+--- a/libvips/foreign/libnsgif/lzw.c
++++ b/libvips/foreign/libnsgif/lzw.c
+@@ -9,6 +9,7 @@
+
+ #include <assert.h>
+ #include <stdint.h>
++#include <string.h>
+ #include <stdlib.h>
+ #include <stdbool.h>
+
+@@ -60,6 +61,7 @@
+ 	uint8_t  first;   /**< First value in entry's entire record. */
+ 	uint16_t count;   /**< Count of values in this entry's record. */
+ 	uint16_t extends; /**< Offset in table to previous entry. */
++	bool uniform; /**< All indices in the phrase are identical. */
+ };
+
+ /**
+@@ -289,6 +291,7 @@
+
+ 	/* Initialise the standard table entries */
+ 	for (uint16_t i = 0; i < ctx->clear_code; i++) {
++		table[i].uniform = true;
+ 		table[i].first = i;
+ 		table[i].value = i;
+ 		table[i].count = 1;
+@@ -360,6 +363,7 @@
+ 	entry->first = ctx->prev_code_first;
+ 	entry->count = ctx->prev_code_count + 1;
+ 	entry->extends = ctx->prev_code;
++	entry->uniform = ctx->table[ctx->prev_code].uniform && code == entry->first;
+
+ 	ctx->table_size++;
+ }
+@@ -476,6 +480,11 @@
+ 	ctx->output_code = code;
+ 	ctx->output_left = left;
+
++	if (table[code].uniform) {
++		memset(output_pos, table[code].first, count);
++		return count;
++	}
++
+ 	/* Skip over any values we don't have space for. */
+ 	for (unsigned i = left; i != 0; i--) {
+ 		const struct lzw_table_entry *entry = table + code;
+@@ -556,6 +565,16 @@
+
+ 	ctx->output_code = code;
+ 	ctx->output_left = left;
++
++	if (table[code].uniform) {
++		unsigned index = table[code].first;
++		if (!ctx->has_transparency || index != ctx->transparency_idx) {
++			uint32_t colour = ctx->colour_map[index];
++			for (unsigned i = 0; i < count; i++)
++				output_pos[i] = colour;
++		}
++		return count;
++	}
+
+ 	for (unsigned i = left; i != 0; i--) {
+ 		const struct lzw_table_entry *entry = table + code;
