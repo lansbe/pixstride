@@ -1,6 +1,6 @@
 # Benchmark V3
 
-V3 compares published Pixstride 0.8.0 and imgproxy 4.0.25 on 10,000 signed HTTP image requests. Both services receive the same fixture bytes and transformation options. The catalog and image identities are fixed before collection. [Catalog lock](benchmarks/cases-v3.json) · [OCI image pins](benchmarks/versions-v3.json)
+V3 compares Pixstride with imgproxy 4.0.25 on 10,000 signed HTTP image requests. Each campaign identifies its Pixstride release or unreleased candidate commit. Both services receive the same fixture bytes and transformation options. The catalog and image identities are fixed before collection. [Catalog lock](benchmarks/cases-v3.json) · [OCI image pins](benchmarks/versions-v3.json)
 
 ## Resource qualification in protocol 3.2
 
@@ -12,7 +12,32 @@ A case passes when Pixstride satisfies every condition across all twelve paired 
 | HTTP p50 and p95 | Both strictly faster than imgproxy |
 | Peak swap, disk bytes read and disk bytes written | Each at least 25% lower, or both measured values equal to zero |
 
-An unavailable counter or a positive tie fails its resource check. The report counts accepted zero pairs separately from strict savings. Input bytes, workload options, quality budgets, reference image, service limits and sampling are identical to 3.1. Replaying all 600 archived shards from candidate `666f80b` gives **1,899 joint passes (18.99%)** under 3.2. CPU qualified in 2,100 cases and RAM in 8,389. Of the failures, 4,748 missed CPU alone. Use the existing replay command for that campaign with the additional argument `--rescore-as 3.2`. [Original measurements](benchmarks/results/v3/resource-candidate-666f80b)
+An unavailable counter or a positive tie fails its resource check. The report counts accepted zero pairs separately from strict savings. Input bytes, workload options, quality budgets, reference image, service limits and sampling are identical to 3.1. Replaying all 600 archived shards from candidate `666f80b` gives **1,899 joint passes (18.99%)** under 3.2. CPU qualified in 2,100 cases and RAM in 8,389. Of the failures, 4,748 missed CPU alone. Use the existing replay command for that campaign with the additional argument `--rescore-as 3.2`. [Original measurements](benchmarks/results/v3/resource-candidate-666f80b) · [Protocol 3.2 replay](benchmarks/results/v3/resource-candidate-666f80b/summary-v3.2.json.gz)
+
+### Complete candidate campaign `3a2f4cd`
+
+Unreleased Pixstride `3a2f4cd` met every requirement in **5,329 of 10,000 workloads (53.29%)** against imgproxy 4.0.25. The target is 9,001. All 600 native shards passed validation. They contain 4,320,000 timed HTTP responses. Independent replay of the raw shards reproduced the collection report. [Raw observations, native image pins, fixture manifest and summary](benchmarks/results/v3/resource-candidate-3a2f4cd) · [Collection run](https://github.com/lansbe/pixstride/actions/runs/47002385949)
+
+| Required metric | Earlier candidate `666f80b` | Candidate `3a2f4cd` | Current share |
+| --- | ---: | ---: | ---: |
+| CPU per request, ≥25% lower | 2,100 | 5,631 | 56.31% |
+| Peak cgroup RAM, ≥25% lower | 8,389 | 8,941 | 89.41% |
+| HTTP p50, strictly faster | 7,851 | 8,842 | 88.42% |
+| HTTP p95, strictly faster | 7,569 | 8,773 | 87.73% |
+| Peak swap | 9,912 | 9,921 | 99.21% |
+| Physical disk reads | 9,902 | 9,908 | 99.08% |
+| Physical disk writes | 9,902 | 9,908 | 99.08% |
+| **All requirements on the same case** | **1,899** | **5,329** | **53.29%** |
+
+Compared with the earlier candidate on the same 10,000 workloads, 3,468 newly qualified and 38 previously qualifying workloads fell short. CPU alone accounted for 2,684 failures. All 9,921 cases qualifying for swap recorded zero on both services in at least one paired comparison. The same was true for all 9,908 cases qualifying for disk reads and all 9,908 qualifying for disk writes.
+
+To replay this campaign, use the raw measurements under `benchmarks/results/v3/resource-candidate-3a2f4cd` with the replay command below. Include `--versions "$archive/versions.json" --candidate-revision 3a2f4cd8c2f226412fae428f02b5ea7a06378a81`.
+
+The native crop correction also matched imgproxy's decoded pixels on all 288 explicit JPEG crops in a focused macOS ARM64 check against the pinned Linux ARM64 reference. The full Linux campaign recorded 79 workloads outside at least one frozen pixel tolerance and 13 with an unavailable resource counter in at least one trial. [JPEG crop output checks](benchmarks/results/v3/resource-candidate-3a2f4cd/jpeg-crop-verification.json.gz)
+
+### Intermediate candidate `9e81985`
+
+The first optimized candidate completed all twelve comparisons for 1,500 workloads. It won 590, compared with 296 for `666f80b` on those same workloads under protocol 3.2. Across the 1,700 workloads observed at least once, 1,022 already had a failing comparison. Its maximum possible score was therefore 8,978 of 10,000. Collection stopped after 96 completed shards and 691,200 timed responses so the runners could measure the next candidate. [Loss witnesses and raw shard hashes](benchmarks/results/v3/interim-9e81985/upper-bound.json) · [Collection run](https://github.com/lansbe/pixstride/actions/runs/46990449085)
 
 ## Historical resource qualification in protocol 3.1
 
