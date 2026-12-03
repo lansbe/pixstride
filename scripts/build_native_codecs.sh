@@ -26,8 +26,12 @@ mkdir aom
 tar -xzf aom.tar.gz -C aom
 tar -xzf libheif.tar.gz
 (cd libheif-1.23.7 && git apply ../libheif-dav1d-threads.patch)
+# Keep codec entry points externally visible while optimizing calls within libaom.
+aom_flags="-O3 -DNDEBUG -fno-semantic-interposition -flto=$jobs"
 cmake -S aom -B aom-build -G Ninja -DCMAKE_BUILD_TYPE=Release \
     -DCMAKE_INSTALL_PREFIX="$prefix" -DCMAKE_INSTALL_LIBDIR=lib \
+    "-DCMAKE_C_FLAGS_RELEASE=$aom_flags" "-DCMAKE_CXX_FLAGS_RELEASE=$aom_flags" \
+    "-DCMAKE_SHARED_LINKER_FLAGS=-flto=$jobs -Wl,-Bsymbolic-functions" \
     -DBUILD_SHARED_LIBS=ON -DCONFIG_PIC=1 \
     -DENABLE_TESTS=OFF -DENABLE_EXAMPLES=OFF -DENABLE_TOOLS=OFF -DENABLE_DOCS=OFF
 cmake --build aom-build --parallel "$jobs"

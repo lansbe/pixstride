@@ -6,6 +6,7 @@ Notable changes are recorded here for users, following [Keep a Changelog](https:
 
 ### Added
 
+- Read eligible large uncompressed BMPs directly from their validated source rows. Crops and downscales can avoid allocating the complete decoded image.
 - Decode stripped static WebP directly at the requested resolution, validate large PNG crops while retaining only their selected rows and columns, and omit generated EXIF in fully stripped still JPEG, AVIF and WebP exports.
 - Expand uniform GIF palette runs without walking each dictionary link.
 - Decode stripped RGB and grayscale JPEG regions with native scanlines and reuse the encoded TIFF allocation for eligible static RGB or grayscale strips.
@@ -27,6 +28,8 @@ Notable changes are recorded here for users, following [Keep a Changelog](https:
 
 ### Changed
 
+- Correct the order of native resizing and explicit rotations or mirrors when one axis grows and the other shrinks. Affected pixels and ETags may change.
+- Build the AVIF encoder with bounded link-time optimization in Linux images.
 - Downscale eligible eight-bit JPEGs in the decoder before applying a source crop. Crop lengths and offsets use the actual decoded dimensions, matching imgproxy sampling. This can change pixels, encoded bytes and ETags.
 - Match imgproxy source crop dimensions on native paths. Relative half-pixel lengths round up and absolute decimal lengths truncate. Affected crops can change pixels and ETags.
 - Decode AVIF inputs with dav1d in the Linux native worker. AOM continues to encode AVIF output.
