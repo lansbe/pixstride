@@ -27,16 +27,18 @@ from benchmark_v3_resources import SWAP_BYTES, host_swap_bytes
 from release_policy import version_key
 
 CASE_DEADLINE_SECONDS = 600
+PROTOCOL_VERSION = '3.2'
+SUPPORTED_PROTOCOLS = ('3.0', '3.1', PROTOCOL_VERSION)
 
 
-def protocol(mode, version='3.1'):
-    if version not in ('3.0', '3.1'):
+def protocol(mode, version=PROTOCOL_VERSION):
+    if version not in SUPPORTED_PROTOCOLS:
         raise ValueError('Unknown V3 protocol version')
     if mode not in ('pilot', 'measure', 'preflight'):
         raise ValueError('Unknown V3 mode')
     timed = mode != 'preflight'
     resources = (dict(swap_bytes=SWAP_BYTES, disk_scope='cgroup io.stat bytes after warmup through final batch',
-                      swap_scope='fresh container lifetime memory.swap.peak') if timed and version == '3.1' else {})
+                      swap_scope='fresh container lifetime memory.swap.peak') if timed and version != '3.0' else {})
     return {**resources, **v2_protocol('measure' if timed else 'preflight', '2.3'),
             'warmups': 2 if timed else 0, 'requests_per_batch': 4 if timed else 0,
             'engine_schedule': 'all six permutations once', 'case_deadline_seconds': CASE_DEADLINE_SECONDS,
@@ -204,7 +206,7 @@ def collect_shard(writer, cases, docker, images, fixtures, cpus, client, owner, 
 
 def run(args):
     settings = protocol(args.mode)
-    meta = dict(schema_version=3, protocol_version='3.1', suite_id=SUITE, mode=args.mode,
+    meta = dict(schema_version=3, protocol_version=PROTOCOL_VERSION, suite_id=SUITE, mode=args.mode,
                 profile='pilot' if args.mode == 'pilot' else 'complete-shard', repetition=args.repetition,
                 shard_index=args.shard_index, shard_count=SHARDS, started_at=now(), protocol=settings)
     args.output.parent.mkdir(parents=True, exist_ok=True)
@@ -237,7 +239,7 @@ def run(args):
                 if 'swap_bytes' in settings:
                     meta['host']['swap_total_bytes'] = host_swap_bytes()
                     if meta['host']['swap_total_bytes'] < settings['swap_bytes']:
-                        raise ValueError('V3.1 requires at least 1 GiB of host swap for both services')
+                        raise ValueError('Timed V3 resource measurement requires at least 1 GiB of host swap for both services')
                 meta['host']['docker'] = json.loads(docker.run('version', '--format', '{{json .Server}}'))['Version']
                 meta['images'] = inspect_images(docker, owner, pins, arch, revision,
                                                 args.candidate_revision, args.pixstride_image)

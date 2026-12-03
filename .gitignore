@@ -1,6 +1,7 @@
 # Public source allowlist. Unlisted local artifacts stay private.
 *
 !/.gitignore
+!/.gitattributes
 !/.dockerignore
 !/.editorconfig
 !/Cargo.toml
@@ -41,6 +42,7 @@
 !/scripts/*.py
 !/scripts/build_native_codecs.sh
 !/scripts/libheif-dav1d-threads.patch
+!/scripts/libvips-operation-work.patch
 !/scripts/build_native_vips.sh
 !/vendor/
 !/vendor/rs-vips/
@@ -58,6 +60,8 @@
 !/src/
 !/src/**/
 !/src/**/*.rs
+!/src/processing/native/rgba8.c
+!/src/processing/native/bmp_rows.c
 !/.github/
 !/.github/workflows/
 !/.github/workflows/container.yml

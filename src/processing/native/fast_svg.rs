@@ -84,7 +84,7 @@ pub(super) fn try_process(data: &[u8], r: &Request) -> Result<Option<NativeResul
     // Admission is shared with the native renderer, including CSS/active/DTD,
     // structural and reference restrictions. No raster-data resolver is reached
     // because images/non-fragment resource references fell back above.
-    super::svg::validate(data)?;
+    super::svg::validate_document(&doc)?;
     let source_pixels = width as usize * height as usize;
     crate::image::dimensions(width as usize, height as usize)?;
     if source_pixels > r.extra.max_source_pixels || source_pixels > r.extra.max_frame_pixels {
@@ -98,7 +98,7 @@ pub(super) fn try_process(data: &[u8], r: &Request) -> Result<Option<NativeResul
         },
         ..Default::default()
     };
-    let tree = usvg::Tree::from_data(data, &options).map_err(|_| "SVG render parse failed")?;
+    let tree = usvg::Tree::from_xmltree(&doc, &options).map_err(|_| "SVG render parse failed")?;
     let size = tree.size().to_int_size();
     if size.width() != width || size.height() != height {
         return Ok(None);
@@ -121,16 +121,18 @@ pub(super) fn try_process(data: &[u8], r: &Request) -> Result<Option<NativeResul
     if len > crate::MAX_FILE {
         return Ok(None);
     }
-    let mut pixmap = tiny_skia::Pixmap::new(dimensions[0] as u32, dimensions[1] as u32)
-        .ok_or("SVG raster allocation failed")?;
+    let mut pixels = Buffer::new(len)?;
+    let mut pixmap = tiny_skia::PixmapMut::from_bytes(
+        pixels.as_mut_slice(),
+        dimensions[0] as u32,
+        dimensions[1] as u32,
+    )
+    .ok_or("SVG raster allocation failed")?;
     resvg::render(
         &tree,
         tiny_skia::Transform::from_scale(plan.scale[0] as f32, plan.scale[1] as f32),
-        &mut pixmap.as_mut(),
+        &mut pixmap,
     );
-    let mut pixels = Buffer::new(len)?;
-    pixels.as_mut_slice().copy_from_slice(pixmap.data());
-    drop(pixmap);
     for pixel in pixels.as_mut_slice().chunks_exact_mut(4) {
         let alpha = u16::from(pixel[3]);
         if alpha == 0 {

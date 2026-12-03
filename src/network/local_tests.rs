@@ -13,9 +13,10 @@ fn nested_paths_are_pinned_and_symlinks_never_escape() {
     std::os::unix::fs::symlink(path.join("nested"), path.join("alias")).unwrap();
     let root = LocalRoot::open(&path).unwrap();
     assert_eq!(
-        root.read_with_modified("local:///nested/café image.ppm")
+        root.open_source("local:///nested/café image.ppm")
             .unwrap()
-            .0
+            .read()
+            .unwrap()
             .as_slice(),
         b"inside"
     );
@@ -28,8 +29,7 @@ fn nested_paths_are_pinned_and_symlinks_never_escape() {
         "/absolute",
     ] {
         assert!(
-            root.read_with_modified(&format!("local:///{name}"))
-                .is_err(),
+            root.open_source(&format!("local:///{name}")).is_err(),
             "{name}"
         );
     }
@@ -73,11 +73,13 @@ fn read_limit_is_applied_to_the_actual_read_snapshot() {
         .write_all(b"5678")
         .unwrap();
     assert_eq!(
-        read_checked_limit(file, 4, || {}).err().as_deref(),
+        LocalFile::new(file, 4).err(),
         Some("source exceeds read limit")
     );
     assert_eq!(
-        read_checked_limit(File::open(&fixture.0).unwrap(), 8, || {})
+        LocalFile::new(File::open(&fixture.0).unwrap(), 8)
+            .unwrap()
+            .read()
             .unwrap()
             .as_slice(),
         b"12345678"
@@ -87,16 +89,42 @@ fn read_limit_is_applied_to_the_actual_read_snapshot() {
 #[test]
 fn changes_after_the_read_snapshot_are_rejected() {
     let fixture = Fixture::new(b"1234");
-    let result = read_checked_limit(File::open(&fixture.0).unwrap(), 8, || {
+    let file = LocalFile::new(File::open(&fixture.0).unwrap(), 8).unwrap();
+    {
         OpenOptions::new()
             .append(true)
             .open(&fixture.0)
             .unwrap()
             .write_all(b"5")
             .unwrap();
+    }
+    assert_eq!(file.read().err(), Some("source file changed while reading"));
+}
+
+#[cfg(feature = "native-codecs")]
+#[test]
+fn streaming_rejects_changes_during_upload_and_keeps_a_pinned_snapshot() {
+    let bytes = (0..131_073).map(|i| (i % 127) as u8).collect::<Vec<_>>();
+    let fixture = Fixture::new(&bytes);
+    let file = LocalFile::new(File::open(&fixture.0).unwrap(), MAX_SOURCE).unwrap();
+    let mut received = Vec::new();
+    file.stream_from(0, |part| {
+        received.extend_from_slice(part);
+        Ok(())
+    })
+    .unwrap();
+    file.finish().unwrap();
+    assert_eq!(received, bytes);
+    let mut first = true;
+    let changed = file.stream_from(0, |_| {
+        if first {
+            std::fs::write(&fixture.0, b"replacement").unwrap();
+            first = false;
+        }
+        Ok(())
     });
     assert_eq!(
-        result.err().as_deref(),
-        Some("source file changed while reading")
+        changed.and_then(|_| file.finish()),
+        Err("source file changed while reading")
     );
 }

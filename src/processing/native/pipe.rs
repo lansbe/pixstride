@@ -115,27 +115,130 @@ pub(super) fn frame(
     Ok(bytes)
 }
 
+pub(super) enum Upload<S> {
+    Bytes(S),
+    Local(crate::local::LocalFile),
+}
+
+impl<S: AsRef<[u8]>> Upload<S> {
+    pub(super) fn len(&self) -> usize {
+        match self {
+            Self::Bytes(source) => source.as_ref().len(),
+            Self::Local(file) => file.len(),
+        }
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn send_file(
+    file: &crate::local::LocalFile,
+    input: &mut (impl Write + AsRawFd),
+    deadline: Instant,
+) -> Result<(), Error> {
+    let mut offset: libc::loff_t = 0;
+    while (offset as usize) < file.len() {
+        remaining(deadline)?;
+        // SAFETY: both descriptors remain live. The kernel advances the private
+        // positioned offset only for bytes actually queued into the worker pipe.
+        let n = unsafe {
+            libc::splice(
+                file.file().as_raw_fd(),
+                &mut offset,
+                input.as_raw_fd(),
+                std::ptr::null_mut(),
+                file.len() - offset as usize,
+                libc::SPLICE_F_NONBLOCK,
+            )
+        };
+        if n > 0 {
+            continue;
+        }
+        if n == 0 {
+            return Err("source file changed while reading");
+        }
+        let error = std::io::Error::last_os_error();
+        match error.kind() {
+            ErrorKind::Interrupted => continue,
+            ErrorKind::WouldBlock => wait(input, libc::POLLOUT, deadline)?,
+            _ if matches!(
+                error.raw_os_error(),
+                Some(libc::EINVAL | libc::ENOSYS | libc::EOPNOTSUPP | libc::EPERM | libc::EXDEV)
+            ) =>
+            {
+                break
+            }
+            _ => return Err("source read failed"),
+        }
+    }
+    if (offset as usize) < file.len() {
+        // Filesystems and container policies may implement only ordinary reads.
+        file.stream_from(offset as usize, |chunk| {
+            write_all(input, &mut [IoSlice::new(chunk)], deadline)
+        })?;
+    }
+    Ok(())
+}
+
 pub(super) fn exchange(
     input: &mut (impl Write + AsRawFd),
     output: &mut (impl Read + AsRawFd),
     options: &[u8],
-    source: impl AsRef<[u8]>,
+    source: Upload<impl AsRef<[u8]>>,
     mark: &[u8],
     deadline: Instant,
 ) -> Result<Vec<u8>, Error> {
-    let bytes = source.as_ref();
-    let sizes = [options, bytes, mark].map(|part| (part.len() as u64).to_le_bytes());
-    let mut frames = [
-        IoSlice::new(&sizes[0]),
+    let options_len = (options.len() as u64).to_le_bytes();
+    let source_len = source.len() as u64;
+    #[cfg(target_os = "linux")]
+    let source_len = if matches!(source, Upload::Local(_)) {
+        source_len | super::worker::ACK_SOURCE
+    } else {
+        source_len
+    };
+    let source_len = source_len.to_le_bytes();
+    let mark_len = (mark.len() as u64).to_le_bytes();
+    let mut header = [
+        IoSlice::new(&options_len),
         IoSlice::new(options),
-        IoSlice::new(&sizes[1]),
-        IoSlice::new(bytes),
-        IoSlice::new(&sizes[2]),
-        IoSlice::new(mark),
+        IoSlice::new(&source_len),
     ];
-    write_all(input, &mut frames, deadline)?;
-    // The pipe owns the uploaded bytes. Release any parent snapshot before awaiting the result.
-    drop(source);
+    match source {
+        Upload::Bytes(bytes) => {
+            let mut frames = [
+                header[0],
+                header[1],
+                header[2],
+                IoSlice::new(bytes.as_ref()),
+                IoSlice::new(&mark_len),
+                IoSlice::new(mark),
+            ];
+            write_all(input, &mut frames, deadline)?;
+        }
+        Upload::Local(file) => {
+            write_all(input, &mut header, deadline)?;
+            #[cfg(target_os = "linux")]
+            {
+                send_file(&file, input, deadline)?;
+                let mut ack = [0];
+                read_exact(output, &mut ack, deadline)?;
+                if &ack != b"S" {
+                    return Err("invalid native source acknowledgement");
+                }
+            }
+            #[cfg(not(target_os = "linux"))]
+            file.stream_from(0, |chunk| {
+                write_all(input, &mut [IoSlice::new(chunk)], deadline)
+            })?;
+            file.finish()?;
+            // The worker cannot begin decoding until the complete source has passed
+            // the EOF and identity checks and we send the final watermark frame.
+            write_all(
+                input,
+                &mut [IoSlice::new(&mark_len), IoSlice::new(mark)],
+                deadline,
+            )?;
+        }
+    }
     frame(output, super::worker::OUTPUT_LIMIT, deadline)
 }
 
@@ -186,13 +289,79 @@ mod tests {
             &mut client,
             &mut output,
             b"options",
-            source,
+            Upload::Bytes(source),
             b"mark",
             Instant::now() + Duration::from_secs(5),
         );
         drop((client, output));
         worker.join().unwrap();
         assert_eq!(result.unwrap(), b"done");
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn file_pages_are_private_before_the_parent_commits_the_request() {
+        // Use the real two-pipe topology. Mutate the inode after all source bytes
+        // reached the worker but before it acknowledges owning those private bytes.
+        for mutate in [false, true] {
+            let path = std::env::temp_dir()
+                .join(format!("pixstride-upload-{}-{mutate}", std::process::id()));
+            let mut opened = std::fs::File::options()
+                .read(true)
+                .write(true)
+                .create_new(true)
+                .open(&path)
+                .unwrap();
+            std::fs::remove_file(&path).unwrap();
+            let source = vec![0x8bu8; 2 * 1024 * 1024 + 17];
+            opened.write_all(&source).unwrap();
+            let file =
+                crate::local::LocalFile::new(opened.try_clone().unwrap(), crate::MAX_FILE as u64)
+                    .unwrap();
+            let (mut worker_in, mut input) = std::io::pipe().unwrap();
+            let (mut output, mut worker_out) = std::io::pipe().unwrap();
+            nonblocking(&input).unwrap();
+            nonblocking(&output).unwrap();
+            let child = std::thread::spawn(move || {
+                assert_eq!(
+                    super::super::worker::frame(&mut worker_in, 64)
+                        .unwrap()
+                        .unwrap(),
+                    b"options"
+                );
+                let mut ack = Vec::new();
+                let received =
+                    super::super::worker::source_frame(&mut worker_in, &mut ack, true).unwrap();
+                assert_eq!(received, source);
+                if mutate {
+                    opened.set_len(0).unwrap();
+                }
+                worker_out.write_all(&ack).unwrap();
+                let mark = super::super::worker::frame(&mut worker_in, 64).unwrap();
+                if mutate {
+                    assert!(mark.is_none(), "changed input must never be committed");
+                } else {
+                    assert_eq!(mark.unwrap(), b"mark");
+                    worker_out.write_all(&4u64.to_le_bytes()).unwrap();
+                    worker_out.write_all(b"done").unwrap();
+                }
+            });
+            let result = exchange(
+                &mut input,
+                &mut output,
+                b"options",
+                Upload::<&[u8]>::Local(file),
+                b"mark",
+                Instant::now() + Duration::from_secs(5),
+            );
+            drop(input);
+            child.join().unwrap();
+            if mutate {
+                assert_eq!(result, Err("source file changed while reading"));
+            } else {
+                assert_eq!(result.unwrap(), b"done");
+            }
+        }
     }
 
     #[cfg(target_os = "linux")]

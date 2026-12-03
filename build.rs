@@ -5,15 +5,26 @@ fn main() {
     if std::env::var_os("CARGO_FEATURE_NATIVE_CODECS").is_none() {
         return;
     }
+    #[cfg(feature = "native-codecs")]
+    {
+        let headers = pkg_config::Config::new()
+            .cargo_metadata(false)
+            .atleast_version("8.18")
+            .probe("vips")
+            .expect("native-codecs requires libvips 8.18 or newer development headers");
+        let sources = [
+            "src/processing/native/rgba8.c",
+            "src/processing/native/bmp_rows.c",
+        ];
+        for source in sources {
+            println!("cargo:rerun-if-changed={source}");
+        }
+        cc::Build::new()
+            .includes(headers.include_paths)
+            .files(sources)
+            .compile("pixstride_raster");
+    }
     let executable = std::env::var_os("PKG_CONFIG").unwrap_or_else(|| "pkg-config".into());
-    let version = std::process::Command::new(&executable)
-        .args(["--atleast-version=8.18", "vips"])
-        .status()
-        .expect("native-codecs requires pkg-config");
-    assert!(
-        version.success(),
-        "native-codecs requires libvips 8.18 or newer"
-    );
     let mut paths = std::collections::BTreeSet::new();
     for library in ["vips", "glib-2.0", "gobject-2.0"] {
         let output = std::process::Command::new(&executable)

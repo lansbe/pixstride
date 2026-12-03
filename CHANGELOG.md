@@ -6,6 +6,14 @@ Notable changes are recorded here for users, following [Keep a Changelog](https:
 
 ### Added
 
+- Archive the 600 native V3.2 shards from unreleased candidate `3a2f4cd`. It qualified in 5,329/10,000 cases (53.29%) against imgproxy 4.0.25. The previous candidate qualified in 1,899 under the same rule. [Benchmark results](BENCHMARKS_V3.md)
+- Benchmark V3 protocol 3.2 accepts measured zero pairs for swap, disk reads and disk writes. All twelve CPU, RAM, latency and output comparisons still apply. Historical campaigns retain their original scoring and can be replayed with the new rule.
+- For eligible JPEG crops, map gravity and offsets to the stored axes before resizing. The crop now accounts for EXIF orientation, requested quarter-turns and flips in their display order. This changes the pixels and ETags of previously misaligned crops.
+- Send image response headers and payload with a vectored write when the formatted headers fit the local buffer. Partial writes keep the original request deadline.
+- Avoid duplicate raster buffers when decoding still WebP and single GIF or HEIF pages. Vertical box shrinking now accumulates rows in bounded strips before the Lanczos pass. SVG rendering reuses parsed source documents within a request.
+- Reduce libvips operation setup costs with caching disabled and allocate resize coefficient tables in aligned blocks. The Linux images include the patch and the upstream sources.
+- Fuse alpha conversion and byte rounding around the native Lanczos resize for straight RGBA8 images. Large RGB and RGBA BMP outputs write strips into their final row positions.
+- Reduce memory and copying for large local files routed to isolated workers, static JPEG crops and native PNG output. Opaque canvases now fill their final background directly when their colour and geometry allow it.
 - Extend benchmark V3 with protocol 3.1 for CPU, peak RAM, peak swap, disk reads, disk writes and HTTP p50/p95. The report gives per-metric and joint win rates, keeps zero ties, and replays historical protocol 3.0 evidence. Candidate `666f80b` won 0/10,000 jointly, with 9,640 strict RAM wins and 8,367 strict CPU wins.
 - Add benchmark V3 for 10,000 frozen image workloads, including small images and admission-limit cases. A joint win requires correct output, at least 25% less peak memory, and lower CPU/request, p50 and p95 on both architectures in both modes across three repetitions. Published 0.8.0 won 3,529 cases and the unreleased `4bcba68` build won 6,710. [Benchmark protocol and results](BENCHMARKS_V3.md).
 

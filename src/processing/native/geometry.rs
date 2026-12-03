@@ -1,4 +1,6 @@
 //! Native geometry uses the same bounded plans as the builtin engine.
+#[path = "rgba8.rs"]
+mod rgba8;
 #[path = "geometry_transform.rs"]
 mod transform;
 
@@ -67,6 +69,13 @@ pub(super) fn resize_scale(
             Kernel::Lanczos3 as i32
         },
     );
+    if !nearest && rgba8::applies(image) {
+        let associated = rgba8::convert(image, false)?;
+        let resized = associated
+            .resize_with_opts(sx, options)
+            .map_err(|_| "native alpha resize failed")?;
+        return rgba8::convert(&resized, true);
+    }
     if image.hasalpha() {
         let format = image
             .get_format()
@@ -141,30 +150,44 @@ fn crop(
             .smartcrop(width, height)
             .map_err(|_| "native smart crop failed");
     }
-    let (ax, ay) = plan::alignments(gravity)?;
-    let position = |base: i32, child: i32, align: plan::Alignment, offset: f64| {
-        let offset = if offset.abs() < 1.0 {
-            offset * f64::from(base)
-        } else {
-            offset
-        };
-        let offset = offset.round_ties_even() as i128;
-        let offset = if matches!(align, plan::Alignment::End) {
-            -offset
-        } else {
-            offset
-        };
-        (plan::raw_axis_position(base as usize, child as usize, align) + offset)
-            .clamp(0, i128::from(base - child)) as i32
-    };
+    let [left, top] = crop_origin(
+        [image.get_width(), image.get_height()],
+        [width, height],
+        gravity,
+        offsets,
+    )?;
     image
-        .extract_area(
-            position(image.get_width(), width, ax, offsets[0]),
-            position(image.get_height(), height, ay, offsets[1]),
-            width,
-            height,
-        )
+        .extract_area(left, top, width, height)
         .map_err(|_| "native crop failed")
+}
+
+pub(super) fn crop_origin(
+    [width, height]: [i32; 2],
+    [crop_width, crop_height]: [i32; 2],
+    gravity: plan::Gravity,
+    offsets: [f64; 2],
+) -> Result<[i32; 2], Error> {
+    let (ax, ay) = plan::alignments(gravity)?;
+    Ok([
+        crop_axis_origin(width, crop_width, ax, offsets[0]),
+        crop_axis_origin(height, crop_height, ay, offsets[1]),
+    ])
+}
+
+pub(super) fn crop_axis_origin(base: i32, child: i32, align: plan::Alignment, offset: f64) -> i32 {
+    let offset = if offset.abs() < 1.0 {
+        offset * f64::from(base)
+    } else {
+        offset
+    };
+    let offset = offset.round_ties_even() as i128;
+    let offset = if matches!(align, plan::Alignment::End) {
+        -offset
+    } else {
+        offset
+    };
+    (plan::raw_axis_position(base as usize, child as usize, align) + offset)
+        .clamp(0, i128::from(base - child)) as i32
 }
 
 pub(super) fn apply(
@@ -212,9 +235,10 @@ pub(super) fn apply(
 
 /// Extend filtered content using the target and DPR from its resize plan.
 pub(super) fn extend(
-    mut image: VipsImage,
+    image: VipsImage,
     r: &Request,
     plan: &super::scale::Plan,
+    background: Option<[u8; 4]>,
 ) -> Result<VipsImage, Error> {
     let e = &r.extra;
     if !e.extend && !e.extend_aspect {
@@ -223,12 +247,13 @@ pub(super) fn extend(
     let o = &r.options;
     let dpr = plan.dpr;
     let [target_w, target_h] = plan.target;
+    let (mut width, mut height) = (image.get_width(), image.get_height());
+    let (mut left, mut top) = (0, 0);
     for aspect in [false, true] {
         if !(if aspect { e.extend_aspect } else { e.extend }) {
             continue;
         }
-        let mut w = image.get_width();
-        let mut h = image.get_height();
+        let (mut w, mut h) = (width, height);
         let tw = if o.width == 0 { w } else { target_w.max(1) };
         let th = if o.height == 0 { h } else { target_h.max(1) };
         if !aspect {
@@ -263,32 +288,77 @@ pub(super) fn extend(
         };
         let x = plan::watermark_position(
             w as usize,
-            image.get_width() as usize,
+            width as usize,
             ax,
             off(offsets[0], w).round_ties_even() as i32,
         )
-        .clamp(0, i128::from(w - image.get_width())) as i32;
+        .clamp(0, i128::from(w - width)) as i32;
         let y = plan::watermark_position(
             h as usize,
-            image.get_height() as usize,
+            height as usize,
             ay,
             off(offsets[1], h).round_ties_even() as i32,
         )
-        .clamp(0, i128::from(h - image.get_height())) as i32;
-        if !image.hasalpha() {
-            image = image.addalpha().map_err(|_| "native alpha failed")?;
-        }
-        image = image
-            .embed_with_opts(
-                x,
-                y,
-                w,
-                h,
-                VOption::new().set("extend", Extend::Black as i32),
-            )
-            .map_err(|_| "native extend failed")?;
+        .clamp(0, i128::from(h - height)) as i32;
+        left += x;
+        top += y;
+        (width, height) = (w, h);
     }
-    limit_dimension(image, e.max_result_dimension)
+    // A dimension limit may resample the transparent border. Keep it until
+    // after that convolution. Otherwise both extensions share one final fill.
+    let fill = background.filter(|_| width.max(height) as usize <= e.max_result_dimension);
+    limit_dimension(
+        embed(image, left, top, width, height, fill)?,
+        e.max_result_dimension,
+    )
+}
+
+fn embed(
+    mut image: VipsImage,
+    left: i32,
+    top: i32,
+    width: i32,
+    height: i32,
+    fill: Option<[u8; 4]>,
+) -> Result<VipsImage, Error> {
+    // For an opaque sRGB canvas the content and transparent border would be
+    // flattened onto the same constant colour. Composite the content once,
+    // then let embed emit the completed background directly.
+    if let Some(color) = fill.filter(|_| {
+        image.get_interpretation().ok() == Some(Interpretation::Srgb)
+            && image.get_format().ok() == Some(BandFormat::Uchar)
+            && matches!(image.get_bands(), 3 | 4)
+    }) {
+        image = background(image, color)?;
+        if (width, height) == (image.get_width(), image.get_height()) {
+            return Ok(image);
+        }
+        let [r, g, b, _] = color;
+        let rgb = [r, g, b].map(f64::from);
+        return image
+            .embed_with_opts(
+                left,
+                top,
+                width,
+                height,
+                VOption::new()
+                    .set("extend", Extend::Background as i32)
+                    .set("background", rgb.as_slice()),
+            )
+            .map_err(|_| "native canvas failed");
+    }
+    if !image.hasalpha() {
+        image = image.addalpha().map_err(|_| "native alpha failed")?;
+    }
+    image
+        .embed_with_opts(
+            left,
+            top,
+            width,
+            height,
+            VOption::new().set("extend", Extend::Black as i32),
+        )
+        .map_err(|_| "native canvas failed")
 }
 
 fn limit_dimension(mut image: VipsImage, limit: usize) -> Result<VipsImage, Error> {
@@ -305,7 +375,12 @@ fn limit_dimension(mut image: VipsImage, limit: usize) -> Result<VipsImage, Erro
     Ok(image)
 }
 
-pub(super) fn decorate(mut image: VipsImage, r: &Request, d: f64) -> Result<VipsImage, Error> {
+pub(super) fn decorate(
+    mut image: VipsImage,
+    r: &Request,
+    d: f64,
+    fill: Option<[u8; 4]>,
+) -> Result<VipsImage, Error> {
     let p = r.options.padding;
     let sides = [p.top, p.right, p.bottom, p.left].map(|n| (n as f64 * d).round_ties_even() as i32);
     if sides.iter().any(|&n| n > 0) {
@@ -320,20 +395,9 @@ pub(super) fn decorate(mut image: VipsImage, r: &Request, d: f64) -> Result<Vips
             .and_then(|n| n.checked_add(sides[2]))
             .ok_or("padding overflow")?;
         checked(w, h)?;
-        if !image.hasalpha() {
-            image = image.addalpha().map_err(|_| "native alpha failed")?;
-        }
-        image = image
-            .embed_with_opts(
-                sides[3],
-                sides[0],
-                w,
-                h,
-                VOption::new().set("extend", Extend::Black as i32),
-            )
-            .map_err(|_| "native padding failed")?;
+        image = embed(image, sides[3], sides[0], w, h, fill)?;
     }
-    if let Some(color) = r.options.background {
+    if let Some(color) = fill {
         image = background(image, color)?;
     }
     Ok(image)
@@ -383,92 +447,5 @@ pub(super) fn background(mut image: VipsImage, color: [u8; 4]) -> Result<VipsIma
 mod orientation_tests;
 
 #[cfg(test)]
-mod alpha_tests {
-    use super::*;
-
-    fn background_request(color: &str) -> Request {
-        crate::request::parse(
-            &format!("/unsafe/bg:{color}/plain/local:///fixture.png@png"),
-            &crate::request::Config::unsafe_local(),
-        )
-        .unwrap()
-    }
-
-    #[test]
-    fn background_preserves_opaque_rgb_and_gray_samples_and_bands() {
-        super::super::engine::initialize().unwrap();
-        for (pixels, bands, space) in [
-            (vec![9u8, 27, 81], 3, libvips::enums::Interpretation::Srgb),
-            (vec![91u8], 1, libvips::enums::Interpretation::BW),
-        ] {
-            let image = VipsImage::new_from_memory_copy(
-                &pixels,
-                1,
-                1,
-                bands,
-                libvips::enums::BandFormat::Uchar,
-            )
-            .unwrap()
-            .copy_with_opts(VOption::new().set("interpretation", space as i32))
-            .unwrap();
-            for color in ["ffffff", "080b12"] {
-                let result = decorate(image.clone(), &background_request(color), 1.0).unwrap();
-                assert_eq!(result.get_bands(), bands);
-                assert_eq!(
-                    result.getpoint(0, 0).unwrap(),
-                    pixels.iter().map(|p| f64::from(*p)).collect::<Vec<_>>()
-                );
-            }
-        }
-    }
-
-    #[test]
-    fn background_still_flattens_real_transparency() {
-        super::super::engine::initialize().unwrap();
-        let image = VipsImage::new_from_memory_copy(
-            &[100u8, 50, 10, 0],
-            1,
-            1,
-            4,
-            libvips::enums::BandFormat::Uchar,
-        )
-        .unwrap()
-        .copy_with_opts(VOption::new().set(
-            "interpretation",
-            libvips::enums::Interpretation::Srgb as i32,
-        ))
-        .unwrap();
-        let result = decorate(image, &background_request("080b12"), 1.0).unwrap();
-        assert_eq!(result.get_bands(), 3);
-        assert_eq!(result.getpoint(0, 0).unwrap(), [8.0, 11.0, 18.0]);
-    }
-
-    #[test]
-    fn identity_geometry_does_not_charge_nonexistent_convolution_work() {
-        super::super::engine::initialize().unwrap();
-        let image = VipsImage::black(4096, 4096).unwrap();
-        let result = resize_scale(&image, 1.0, 1.0, false).unwrap();
-        assert_eq!([result.get_width(), result.get_height()], [4096, 4096]);
-        let cross_axis = VipsImage::black(1, 4001).unwrap();
-        assert!(matches!(
-            resize_scale(&cross_axis, 4001.0, 1.0 / 4001.0, false),
-            Err("resize computation budget exceeded")
-        ));
-    }
-
-    #[test]
-    fn alpha_resize_uses_the_input_precision_for_premultiplied_samples() {
-        super::super::engine::initialize().unwrap();
-        let data = [128u8, 64, 32, 128].repeat(64);
-        let image =
-            VipsImage::new_from_memory_copy(&data, 8, 8, 4, libvips::enums::BandFormat::Uchar)
-                .unwrap()
-                .copy_with_opts(VOption::new().set(
-                    "interpretation",
-                    libvips::enums::Interpretation::Srgb as i32,
-                ))
-                .unwrap();
-        let resized = resize_scale(&image, 0.5, 0.5, false).unwrap();
-        assert_eq!(resized.getpoint(0, 0).unwrap(), [127., 63., 31., 128.]);
-    }
-}
+#[path = "geometry_alpha_tests.rs"]
+mod alpha_tests;

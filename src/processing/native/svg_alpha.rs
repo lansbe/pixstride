@@ -27,11 +27,15 @@ pub(super) fn prepare(
     // A lazy minimum would render the SVG again during geometry. Keep one
     // bounded raster for both consumers, including genuinely transparent SVGs.
     let image = super::shared::materialize(image)?;
-    let alpha = image
-        .extract_band(3)
-        .and_then(|band| band.min())
-        .map_err(|_| "native SVG opacity validation failed")?;
-    if alpha != 255.0 {
+    // copy_memory() owns contiguous four-band UCHAR pixels. Inspect that
+    // allocation while its VipsImage is alive, without creating another graph.
+    let len = image.get_width() as usize * image.get_height() as usize * 4;
+    let data = unsafe { libvips::bindings::vips_image_get_data(image.as_mut_ptr()) }.cast::<u8>();
+    if data.is_null() {
+        return Err("native SVG opacity validation failed");
+    }
+    let pixels = unsafe { std::slice::from_raw_parts(data, len) };
+    if pixels.chunks_exact(4).any(|pixel| pixel[3] != 255) {
         return Ok(image);
     }
     image

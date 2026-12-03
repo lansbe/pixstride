@@ -192,38 +192,6 @@ fn reason(status: u16) -> &'static str {
         _ => "Bad Gateway",
     }
 }
-fn formatted_header(
-    status: u16,
-    mime: &str,
-    len: u64,
-    extra: fmt::Arguments<'_>,
-) -> Option<HeaderBuffer> {
-    let reason = reason(status);
-    let connection = connection_header();
-    let mut header = HeaderBuffer {
-        bytes: [0; 1024],
-        used: 0,
-    };
-    let formatted = std::fmt::write(&mut header, format_args!("HTTP/1.1 {status} {reason}\r\nContent-Type: {mime}\r\nContent-Length: {len}\r\nConnection: {connection}\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nReferrer-Policy: no-referrer\r\nContent-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox\r\n{extra}\r\n"));
-    if formatted.is_ok() {
-        Some(header)
-    } else {
-        None
-    }
-}
-fn long_header_to<W: Write>(
-    s: &mut W,
-    status: u16,
-    mime: &str,
-    len: u64,
-    extra: fmt::Arguments<'_>,
-) -> io::Result<()> {
-    let reason = reason(status);
-    let connection = connection_header();
-    // Preserve the existing fallback for internal values exceeding 1024 bytes.
-    write!(s,"HTTP/1.1 {status} {reason}\r\nContent-Type: {mime}\r\nContent-Length: {len}\r\nConnection: {connection}\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nReferrer-Policy: no-referrer\r\nContent-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox\r\n{extra}\r\n")
-}
-
 fn write_all_pair<W: Write>(s: &mut W, mut head: &[u8], mut body: &[u8]) -> io::Result<()> {
     while !head.is_empty() && !body.is_empty() {
         match s.write_vectored(&[IoSlice::new(head), IoSlice::new(body)]) {
@@ -247,18 +215,33 @@ fn write_all_pair<W: Write>(s: &mut W, mut head: &[u8], mut body: &[u8]) -> io::
     s.write_all(body)
 }
 fn response_to<W: Write>(
-    s: &mut W,
+    stream: &mut W,
     status: u16,
     mime: &str,
     extra: fmt::Arguments<'_>,
     body: &[u8],
+    content_length: Option<usize>,
+    cache: &str,
 ) -> io::Result<()> {
-    let len = body.len() as u64;
-    if let Some(header) = formatted_header(status, mime, len, extra) {
-        write_all_pair(s, &header.bytes[..header.used], body)
+    let reason = reason(status);
+    let connection = connection_header();
+    let fields = fmt::from_fn(|f| {
+        write!(f, "HTTP/1.1 {status} {reason}\r\nContent-Type: {mime}\r\n")?;
+        if let Some(length) = content_length {
+            write!(f, "Content-Length: {length}\r\n")?;
+        }
+        write!(f, "Connection: {connection}\r\nCache-Control: {cache}\r\nX-Content-Type-Options: nosniff\r\nReferrer-Policy: no-referrer\r\nContent-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox\r\n{extra}\r\n")
+    });
+    let mut header = HeaderBuffer {
+        bytes: [0; 1024],
+        used: 0,
+    };
+    if fmt::write(&mut header, format_args!("{fields}")).is_ok() {
+        write_all_pair(stream, &header.bytes[..header.used], body)
     } else {
-        long_header_to(s, status, mime, len, extra)?;
-        s.write_all(body)
+        // Oversized headers stream through the same deadline-aware writer.
+        write!(stream, "{fields}")?;
+        stream.write_all(body)
     }
 }
 pub(crate) struct DeadlineWriter<'a> {
@@ -312,7 +295,15 @@ pub fn response(
         socket: s,
         deadline: Instant::now() + timeout,
     };
-    response_to(&mut writer, status, mime, extra, body)
+    response_to(
+        &mut writer,
+        status,
+        mime,
+        extra,
+        body,
+        Some(body.len()),
+        "no-store",
+    )
 }
 
 #[cfg(test)]
@@ -344,20 +335,13 @@ pub fn image_response(
         socket: s,
         deadline: Instant::now() + Duration::from_secs(15),
     };
-    write!(
-        writer,
-        "HTTP/1.1 {} {}\r\nContent-Type: {}\r\n",
+    response_to(
+        &mut writer,
         status,
-        reason(status),
-        mime
-    )?;
-    if !matches!(status, 304 | 204) {
-        write!(writer, "Content-Length: {}\r\n", body.len())?;
-    }
-    let connection = connection_header();
-    write!(writer,"Connection: {connection}\r\nCache-Control: {}\r\nX-Content-Type-Options: nosniff\r\nReferrer-Policy: no-referrer\r\nContent-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox\r\n{}\r\n",cache,extra)?;
-    if !head {
-        writer.write_all(body)?;
-    }
-    Ok(())
+        mime,
+        format_args!("{extra}"),
+        if head { &[] } else { body },
+        (!matches!(status, 304 | 204)).then_some(body.len()),
+        cache,
+    )
 }

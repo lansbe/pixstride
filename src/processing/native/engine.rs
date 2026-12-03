@@ -236,13 +236,19 @@ pub(super) fn process(mut data: Vec<u8>, r: &Request, mark: &[u8]) -> Result<Nat
     );
     let data = encoded.as_slice();
     let source_format = sniff(data).unwrap_or(OutputFormat::Png);
-    let head = load_with_owner(
-        data,
-        1,
-        r.extra.enforce_thumbnail,
-        Some(&encoded),
-        super::jpeg_decode::first_page_access(source_format, r),
-    )?;
+    let (head, svg_source) = if source_format == OutputFormat::Svg {
+        let (head, source) = super::svg::header(&encoded, r.extra.encoding.sanitize_svg)?;
+        (head, Some(source))
+    } else {
+        let head = load_with_owner(
+            data,
+            1,
+            r.extra.enforce_thumbnail,
+            Some(&encoded),
+            super::jpeg_decode::first_page_access(source_format, r),
+        )?;
+        (head, None)
+    };
     let frame_height = head.get_page_height().max(1);
     let origin = [head.get_width() as usize, frame_height as usize];
     checked(head.get_width(), frame_height)?;
@@ -332,7 +338,7 @@ pub(super) fn process(mut data: Vec<u8>, r: &Request, mark: &[u8]) -> Result<Nat
                 Access::Random,
             )?
         } else if let Some(loaded) =
-            super::scaled_decode::try_load(&encoded, &head, r, source_format)?
+            super::scaled_decode::try_load(&encoded, &head, r, source_format, svg_source.as_ref())?
         {
             decoded_plan = Some(loaded.plan);
             decoded_request = Some(loaded.request);
@@ -372,6 +378,7 @@ pub(super) fn process(mut data: Vec<u8>, r: &Request, mark: &[u8]) -> Result<Nat
             head
         }
     };
+    drop(svg_source);
     let input = super::svg_alpha::prepare(input, r, source_format)?;
     // Lazy source graphs retain their own Arc; independent rasters can now
     // release the outer encoded allocation before filtering and encoding.
@@ -400,13 +407,12 @@ pub(super) fn process(mut data: Vec<u8>, r: &Request, mark: &[u8]) -> Result<Nat
             decoded_plan.take(),
         )?;
         let frame = super::filters::effects(frame, r)?;
-        let frame = geometry::extend(frame, r, &plan)?;
-        let frame = geometry::decorate(frame, r, plan.dpr)?;
-        let frame = if format == OutputFormat::Jpeg {
-            geometry::background(frame, r.options.background.unwrap_or([255; 4]))?
-        } else {
-            frame
-        };
+        let fill = r
+            .options
+            .background
+            .or((format == OutputFormat::Jpeg).then_some([255; 4]));
+        let frame = geometry::extend(frame, r, &plan, fill)?;
+        let frame = geometry::decorate(frame, r, plan.dpr, fill)?;
         let mut frame = super::composite::watermark(frame, mark, r, plan.dpr)?;
         let limit = match format {
             OutputFormat::Ico => 256,
@@ -483,18 +489,5 @@ mod scaled_pipeline_tests;
 mod bmp_load_tests;
 
 #[cfg(test)]
-mod cleanup_tests {
-    use super::*;
-    #[test]
-    fn failed_native_request_clears_the_codec_thread_error_state() {
-        initialize().unwrap();
-        Vips::error_clear();
-        let r = crate::request::parse(
-            "/unsafe/plain/local:///broken.jpg@jpg",
-            &crate::request::Config::unsafe_local(),
-        )
-        .unwrap();
-        assert!(process(vec![0xff, 0xd8, 0, 0], &r, &[]).is_err());
-        assert!(Vips::error_buffer().unwrap().is_empty());
-    }
-}
+#[path = "engine_cleanup_tests.rs"]
+mod cleanup_tests;

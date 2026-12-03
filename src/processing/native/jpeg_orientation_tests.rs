@@ -268,3 +268,94 @@ fn reduced_source_crop_validates_jpeg_tail_before_returning_top_rows() {
         assert!(engine::process(data[..end].to_vec(), &r, &[]).is_err());
     }
 }
+
+#[test]
+fn small_source_crop_streams_every_row_and_keeps_the_exact_source_samples() {
+    let data = fixture(1024, 512, 1, false);
+    let bytes = Arc::new(data);
+    let head = engine::load(&bytes, 1, false).unwrap();
+    for (options, left, top) in [
+        ("c:41:37:nowe", 0, 0),
+        ("c:41:37:soea:4:3", 1024 - 41 - 4, 512 - 37 - 3),
+    ] {
+        let r = request(options);
+        let expected = head
+            .extract_area(left, top, 41, 37)
+            .unwrap()
+            .write_to_memory();
+        let image = super::stream_crop(&bytes, &head, &r, [41, 37])
+            .unwrap()
+            .unwrap();
+        assert_eq!(image.write_to_memory(), expected);
+        let damaged = Arc::new(bytes[..bytes.len() * 9 / 10].to_vec());
+        assert!(super::stream_crop(&damaged, &head, &r, [41, 37]).is_err());
+    }
+    let mut r = request("c:41:37:nowe");
+    r.strip_metadata = false;
+    assert!(super::stream_crop(&bytes, &head, &r, [41, 37])
+        .unwrap()
+        .is_none());
+}
+
+#[test]
+fn exif_source_crop_resamples_stored_rows_then_rotates() {
+    // For a displayed top-right crop, these are the stored origins in each
+    // EXIF orientation of an 80 x 60 half-IDCT raster.
+    for (index, [left, top]) in [
+        [40, 0],
+        [0, 0],
+        [0, 30],
+        [40, 30],
+        [0, 30],
+        [0, 0],
+        [40, 0],
+        [40, 30],
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let exif = index as i32 + 1;
+        let bytes = fixture(160, 120, exif, false);
+        let source =
+            VipsImage::new_from_buffer_with_opts(&bytes, "", VOption::new().set("shrink", 2))
+                .unwrap();
+        let [w, h] = if exif < 5 { [30., 20.] } else { [20., 30.] };
+        let expected = source
+            .extract_area(left, top, 40, 30)
+            .unwrap()
+            .resize_with_opts(w / 40., VOption::new().set("vscale", h / 30.))
+            .unwrap()
+            .autorot()
+            .unwrap();
+        let r = request("c:0.5:0.5:noea/rs:force:30:20:1");
+        let out = engine::process(bytes.clone(), &r, &[]).unwrap();
+        let actual = VipsImage::new_from_buffer(&out.body, "").unwrap();
+        same_pixels(&actual.write_to_memory(), &expected.write_to_memory());
+        assert!(engine::process(bytes[..bytes.len() - 2].to_vec(), &r, &[]).is_err());
+    }
+}
+
+#[test]
+fn jpeg_crop_composes_exif_before_the_requested_turn_and_flip() {
+    // EXIF 6 followed by a clockwise turn and horizontal flip is a vertical
+    // flip. EXIF 2 with the same requested operations is a 270-degree turn.
+    for (exif, net_orientation, stored_size) in [(6, 4, [30., 20.]), (2, 8, [20., 30.])] {
+        let bytes = fixture(160, 120, exif, false);
+        let raw = VipsImage::new_from_buffer_with_opts(&bytes, "", VOption::new().set("shrink", 2))
+            .unwrap();
+        // Both transformations map display top-right to stored bottom-right.
+        let cropped = raw.extract_area(40, 30, 40, 30).unwrap();
+        let scaled = cropped
+            .resize_with_opts(
+                stored_size[0] / 40.,
+                VOption::new().set("vscale", stored_size[1] / 30.),
+            )
+            .unwrap();
+        let expected = exif_transform(scaled, net_orientation);
+        let r = request("c:0.5:0.5:noea/rs:force:30:20:1/rot:90/fl:1:0");
+        let out = engine::process(bytes, &r, &[]).unwrap();
+        assert_eq!(out.dimensions, [30, 20]);
+        let actual = VipsImage::new_from_buffer(&out.body, "").unwrap();
+        same_pixels(&actual.write_to_memory(), &expected.write_to_memory());
+    }
+}

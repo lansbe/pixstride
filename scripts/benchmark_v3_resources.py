@@ -12,7 +12,7 @@ LABELS = ('CPU/request', 'HTTP p50', 'HTTP p95', 'Peak RAM', 'Peak swap',
 RESOURCE_METRICS = {'cpu_per_request', 'peak_memory', *EXTRA}
 DEVICE = re.compile(r'[0-9]+:[0-9]+')
 # Per-case flags accumulate across all required comparisons.
-UNKNOWN, WORSE, EQUAL, BELOW_MARGIN = 1, 2, 4, 8
+UNKNOWN, WORSE, EQUAL, BELOW_MARGIN, ZERO_PAIR = 1, 2, 4, 8, 16
 
 
 def host_swap_bytes(meminfo=Path('/proc/meminfo')):
@@ -101,24 +101,28 @@ def extra_values(entry):
     return (peak, *io_delta(evidence['io_before'], evidence['io_after']))
 
 
-def comparison(actual, reference):
+def comparison(actual, reference, allow_zero=False):
     if actual is None or reference is None:
         return UNKNOWN
     if actual > reference:
         return WORSE
     if actual == reference:
-        return EQUAL
+        return ZERO_PAIR if allow_zero and actual == 0 else EQUAL
     return BELOW_MARGIN if actual * 4 > reference * 3 else 0
 
 
-def record_flags(flags, names, actual, reference):
-    for name, a, b in zip(names, actual, reference, strict=True):
-        flags[name] = flags.get(name, 0) | comparison(a, b)
+def record_comparison(flags, name, actual, reference, allow_zero=False):
+    flag = comparison(actual, reference, allow_zero)
+    flags[name] = flags.get(name, 0) | flag
+    return flag
 
 
 def scorecard(scores, invalid_mask, version, mode):
     rows = {key: dict(strict_wins=0, quarter_wins=0, ties=0, regressions=0,
                          unavailable=0, invalid=0) for key in (*METRICS, SIZE)}
+    if version == '3.2':
+        for name in EXTRA:
+            rows[name]['zero_zero_accepted'] = 0
     joint_strict = 0
     for score in scores.values():
         valid = not any(mask & invalid_mask for mask in score.trials.values())
@@ -133,8 +137,10 @@ def scorecard(scores, invalid_mask, version, mode):
                 bucket = 'unavailable'
             elif flags & WORSE:
                 bucket = 'regressions'
-            elif flags & EQUAL:
+            elif flags & EQUAL or (flags & ZERO_PAIR and flags & BELOW_MARGIN):
                 bucket = 'ties'
+            elif flags & ZERO_PAIR:
+                bucket = 'zero_zero_accepted'
             else:
                 bucket = 'strict_wins'
                 row['quarter_wins'] += int(not flags & BELOW_MARGIN)
@@ -149,14 +155,20 @@ def scorecard(scores, invalid_mask, version, mode):
         else:
             row.update(strict_percent=100 * row['strict_wins'] / total,
                        quarter_percent=100 * row['quarter_wins'] / total)
-        if version == '3.1' and name != SIZE:
+        if version != '3.0' and name != SIZE:
             required = row['quarter_wins'] if name in RESOURCE_METRICS else row['strict_wins']
-            row.update(required_wins=required, required_percent=100 * required / total,
+            if version == '3.2':
+                required += row.get('zero_zero_accepted', 0)
+                row['required_passes'] = required
+            else:
+                row['required_wins'] = required
+            row.update(required_percent=100 * required / total,
                        qualified=required * 100 > total * 90 if mode == 'measure' else None)
-    result = dict(metrics=rows, all_strict_wins=joint_strict if version == '3.1' else None)
-    if version == '3.1':
+    result = dict(metrics=rows, all_strict_wins=joint_strict if version != '3.0' else None)
+    if version != '3.0':
         reference_floors = Counter(name for score in scores.values() for name in score.reference_zero)
         cases_at_floor = sum(bool(score.reference_zero) for score in scores.values())
         result.update(reference_zero_cases={name: reference_floors[name] for name in EXTRA},
-                      cases_with_reference_zero=cases_at_floor, joint_win_ceiling=total - cases_at_floor)
+                      cases_with_reference_zero=cases_at_floor)
+        result['strict_win_ceiling' if version == '3.2' else 'joint_win_ceiling'] = total - cases_at_floor
     return result

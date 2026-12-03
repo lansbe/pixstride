@@ -23,6 +23,8 @@
 !src/
 !src/**/
 !src/**/*.rs
+!src/processing/native/rgba8.c
+!src/processing/native/bmp_rows.c
 !/.github/
 !/.github/checks/
 !/.github/checks/abi/
@@ -34,6 +36,7 @@
 
 !scripts/build_native_codecs.sh
 !scripts/libheif-dav1d-threads.patch
+!scripts/libvips-operation-work.patch
 !scripts/native_codecs_check.py
 !scripts/native_pool_check.py
 !/.github/checks/project/

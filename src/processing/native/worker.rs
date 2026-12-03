@@ -10,7 +10,13 @@ type Resource = libc::c_int;
 
 pub(super) const OUTPUT_LIMIT: usize = crate::MAX_FILE + 37;
 
-pub(super) fn frame(input: &mut impl Read, limit: usize) -> Result<Option<Vec<u8>>, Error> {
+// For a spliced file the kernel may hold live file pages until the child reads
+// them. Signal when all source bytes are private so the parent can check its
+// snapshot before granting the worker the final (watermark) frame.
+#[cfg(target_os = "linux")]
+pub(super) const ACK_SOURCE: u64 = 1 << 63;
+
+fn frame_size(input: &mut impl Read) -> Result<Option<u64>, Error> {
     let mut size = [0; 8];
     match input.read_exact(&mut size[..1]) {
         Err(error) if error.kind() == std::io::ErrorKind::UnexpectedEof => return Ok(None),
@@ -20,7 +26,10 @@ pub(super) fn frame(input: &mut impl Read, limit: usize) -> Result<Option<Vec<u8
     input
         .read_exact(&mut size[1..])
         .map_err(|_| "truncated native frame")?;
-    let size = u64::from_le_bytes(size);
+    Ok(Some(u64::from_le_bytes(size)))
+}
+
+fn frame_body(input: &mut impl Read, size: u64, limit: usize) -> Result<Vec<u8>, Error> {
     if size > limit as u64 {
         return Err("native frame exceeds limit");
     }
@@ -28,7 +37,31 @@ pub(super) fn frame(input: &mut impl Read, limit: usize) -> Result<Option<Vec<u8
     input
         .read_exact(&mut data)
         .map_err(|_| "truncated native frame")?;
-    Ok(Some(data))
+    Ok(data)
+}
+
+pub(super) fn frame(input: &mut impl Read, limit: usize) -> Result<Option<Vec<u8>>, Error> {
+    frame_size(input)?
+        .map(|size| frame_body(input, size, limit))
+        .transpose()
+}
+
+#[cfg(target_os = "linux")]
+pub(super) fn source_frame(
+    input: &mut impl Read,
+    out: &mut impl Write,
+    persistent: bool,
+) -> Result<Vec<u8>, Error> {
+    let size = frame_size(input)?.ok_or("truncated native request")?;
+    let flagged = persistent && size & ACK_SOURCE != 0;
+    let size = if flagged { size ^ ACK_SOURCE } else { size };
+    let source = frame_body(input, size, crate::MAX_FILE)?;
+    if flagged {
+        out.write_all(b"S")
+            .and_then(|_| out.flush())
+            .map_err(|_| "native source acknowledgement failed")?;
+    }
+    Ok(source)
 }
 
 fn required(input: &mut impl Read, limit: usize) -> Result<Vec<u8>, Error> {
@@ -80,6 +113,9 @@ pub(super) fn run(persistent: bool) -> Result<(), Error> {
     while let Some(options) = frame(&mut input, 65536)? {
         let request: Request =
             serde_json::from_slice(&options).map_err(|_| "invalid native request")?;
+        #[cfg(target_os = "linux")]
+        let source = source_frame(&mut input, &mut out, persistent)?;
+        #[cfg(not(target_os = "linux"))]
         let source = required(&mut input, crate::MAX_FILE)?;
         let mark = required(&mut input, 16 * 1024 * 1024)?;
         renew_cpu_budget(persistent)?;

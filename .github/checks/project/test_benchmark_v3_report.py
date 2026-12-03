@@ -153,16 +153,20 @@ class V3EvidenceTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'catalog lock'):
             self.run_pilot([{**r, 'versions': bad_catalog} for r in self.shards], bad_catalog)
 
-    def test_resource_qualification_requires_each_metric_in_every_trial(self):
+    def resource_cohort(self, version):
         data = copy.deepcopy(self.shards)
         for shard in data:
-            shard.update(protocol_version='3.1', protocol=protocol('pilot'))
+            shard.update(protocol_version=version, protocol=protocol('pilot', version))
             shard['host']['swap_total_bytes'] = 2**30
             for case in shard['cases']:
                 for engine, entry in case['engines'].items():
                     value = 4 if engine == 'imgproxy' else 3
                     entry['resources'] = dict(io_before={}, swap_peak_bytes=value,
                         io_after={'8:0': dict(disk='8:0', read=value, write=value)})
+        return data
+
+    def test_resource_qualification_requires_each_metric_in_every_trial(self):
+        data = self.resource_cohort('3.1')
         engine = data[1]['cases'][0]['engines']
         for entry in engine.values():
             entry['resources']['swap_peak_bytes'] = 0
@@ -186,6 +190,61 @@ class V3EvidenceTests(unittest.TestCase):
         data[1]['host']['swap_total_bytes'] = 0
         with self.assertRaisesRegex(ValueError, 'host swap'):
             self.run_pilot(data)
+
+    def test_zero_pairs_pass_only_when_all_other_pairs_meet_the_margin(self):
+        data = self.resource_cohort('3.1')
+        def swap(arch, case, reference, own):
+            for engine, entry in data[arch]['cases'][case]['engines'].items():
+                entry['resources']['swap_peak_bytes'] = reference if engine == 'imgproxy' else own
+
+        # Case 0 mixes zero pairs with 3/4 reductions. Case 1 has only zero pairs.
+        for arch, index in [(1, 0), (0, 1), (1, 1)]:
+            for entry in data[arch]['cases'][index]['engines'].values():
+                entry['resources'].update(swap_peak_bytes=0, io_after={})
+        swap(1, 2, 4, 4)
+        swap(1, 3, 0, 1)
+        data[0]['cases'][4]['engines']['imgproxy']['resources']['io_before'] = None
+        swap(0, 5, 0, 0)
+        swap(1, 5, 8, 7)
+        # A zero pair cannot rescue an expired case.
+        swap(0, 6, 0, 0)
+        data[0]['cases'][6]['deadline_exceeded'] = True
+        original = self.run_pilot(data)
+        self.assertEqual(original['passing_cases'], 1)
+        rescored = self.run_pilot(data, rescore_as='3.2')
+        self.assertEqual((rescored['protocol_version'], rescored['scoring_protocol_version']), ('3.1', '3.2'))
+        for field in ('raw_reports', 'workflow_run_id', 'harness_revision', 'paired_performance'):
+            self.assertEqual(rescored[field], original[field])
+        self.assertIn('Rescored V3.1 pilot (V3.2 rules)', report.markdown(rescored))
+        self.assertEqual(rescored['passing_cases'], 3)
+        self.assertEqual(rescored['quarter_lower_all_metrics_cases'], original['quarter_lower_all_metrics_cases'])
+        self.assertEqual(rescored['loss_reasons'], dict(swap_peak_bytes=3, disk_read_bytes=1,
+                         disk_write_bytes=1, resource_unavailable=1, deadline=1))
+        card = rescored['resource_scorecard']
+        self.assertEqual(card['strict_win_ceiling'], 3)
+        self.assertEqual(card['all_strict_wins'], 1)
+        metrics = card['metrics']
+        for name in ('swap_peak_bytes', 'disk_read_bytes', 'disk_write_bytes'):
+            self.assertEqual(metrics[name]['zero_zero_accepted'], 2)
+            self.assertEqual(metrics[name]['required_passes'], 2 + metrics[name]['quarter_wins'])
+            self.assertEqual(metrics[name]['invalid'], 1)
+        self.assertEqual(metrics['swap_peak_bytes']['ties'], 2)
+        self.assertEqual(metrics['swap_peak_bytes']['regressions'], 1)
+        self.assertEqual(metrics['disk_read_bytes']['unavailable'], 1)
+        for name in ('cpu_per_request', 'peak_memory', 'latency_p50', 'latency_p95', 'encoded_bytes'):
+            self.assertNotIn('zero_zero_accepted', metrics[name])
+        native = self.run_pilot([{**s, 'protocol_version': '3.2'} for s in data])
+        self.assertEqual(native['resource_scorecard'], card)
+        self.assertEqual(native['passing_cases'], rescored['passing_cases'])
+        self.assertNotIn('Rescored', report.markdown(native))
+
+    def test_only_timed_v31_evidence_can_be_rescored_as_v32(self):
+        for version, mode, scoring in [('3.0', 'pilot', '3.2'), ('3.1', 'preflight', '3.2'),
+                                       ('3.2', 'pilot', '3.2'), ('3.1', 'pilot', '3.0')]:
+            with self.subTest(version=version, mode=mode, scoring=scoring), \
+                    self.assertRaisesRegex(ValueError, 'Rescoring requires timed V3.1'):
+                data = ({**self.shards[0], 'protocol_version': version}, 'a'*64)
+                report.aggregate([data], mode, rescore_as=scoring)
 
     def test_historical_published_pins_replay_from_their_original_baseline(self):
         old = {k: v for k, v in self.shards[0]['versions'].items() if k not in ('catalog_sha256', 'corpus_sha256')}

@@ -74,7 +74,7 @@ impl Worker {
     fn exchange(
         &mut self,
         options: &[u8],
-        source: impl AsRef<[u8]>,
+        source: pipe::Upload<impl AsRef<[u8]>>,
         mark: &[u8],
     ) -> Result<Processed, Error> {
         let deadline = Instant::now() + Duration::from_secs(self.timeout);
@@ -182,7 +182,7 @@ impl Drop for Lease<'_> {
 
 pub(super) fn process(
     options: &[u8],
-    source: impl AsRef<[u8]>,
+    source: pipe::Upload<impl AsRef<[u8]>>,
     mark: &[u8],
 ) -> Result<Processed, Error> {
     let timeout = timeout()?;

@@ -48,6 +48,8 @@ class RunnerV3Tests(unittest.TestCase):
         self.assertEqual((measure['repetitions'], pilot['repetitions']), (3, 1))
         self.assertEqual({**measure, 'repetitions': 1}, pilot)
         self.assertEqual(measure['case_deadline_seconds'], 600)
+        for mode in ('pilot', 'measure', 'preflight'):
+            self.assertEqual(runner.protocol(mode, '3.1'), runner.protocol(mode, '3.2'))
         self.assertEqual(runner.protocol('preflight')['requests_per_batch'], 0)
         for mode, shard, rep in [('pilot', 1, 1), ('pilot', 0, 2), ('preflight', 0, 2), ('measure', 0, 4)]:
             with self.subTest(mode=mode, shard=shard, rep=rep), self.assertRaises(ValueError):
@@ -146,7 +148,7 @@ class RunnerV3Tests(unittest.TestCase):
                 patch.object(benchmark_v2_collect, 'Server', side_effect=factory):
             self.run_pilot([case], root)
             report = json.loads((root / 'report.json').read_text())
-        self.assertEqual((report['mode'], report['status']), ('pilot', 'complete'))
+        self.assertEqual((report['protocol_version'], report['mode'], report['status']), ('3.2', 'pilot', 'complete'))
         entry = report['cases'][0]
         self.assertGreater(entry['elapsed_seconds'], 0)
         self.assertEqual(set(closed), set(ENGINES))
