@@ -126,7 +126,19 @@ pub(super) fn try_load(
         }
         super::shared::materialize(image)?
     } else {
-        load_webp_or_svg(data, source, 1.0 / preshrink, vector, svg_source)?
+        #[cfg(pixstride_plain_webp)]
+        let direct = if vector {
+            None
+        } else {
+            super::webp_decode::decode(data, head, r, 1.0 / preshrink)?
+        };
+        #[cfg(not(pixstride_plain_webp))]
+        let direct = None;
+        if let Some(image) = direct {
+            image
+        } else {
+            load_webp_or_svg(data, source, 1.0 / preshrink, vector, svg_source)?
+        }
     };
     let decoded = oriented(image.get_width(), image.get_height());
     super::engine::checked(decoded[0], decoded[1])?;

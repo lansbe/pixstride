@@ -39,6 +39,7 @@ The native crop correction also matched imgproxy's decoded pixels on all 288 exp
 
 The first optimized candidate completed all twelve comparisons for 1,500 workloads. It won 590, compared with 296 for `666f80b` on those same workloads under protocol 3.2. Across the 1,700 workloads observed at least once, 1,022 already had a failing comparison. Its maximum possible score was therefore 8,978 of 10,000. Collection stopped after 96 completed shards and 691,200 timed responses so the runners could measure the next candidate. [Loss witnesses and raw shard hashes](benchmarks/results/v3/interim-9e81985/upper-bound.json) · [Collection run](https://github.com/lansbe/pixstride/actions/runs/46990449085)
 
+### Intermediate candidate `5811ccd`
 
 Candidate `5811ccd` reduced repeated loader and encoder work. Across 142 retained protocol 3.2 shards, 1,044 distinct cases already missed at least one required comparison. That caps its full-catalog score at 8,956/10,000. Of the 2,300 cases with all 12 comparisons, 1,303 passed. The campaign ended early once the 9,001-case target was out of reach. The archive records the individual loss witnesses and 1,022,400 timed requests. [Raw measurements and loss witnesses](benchmarks/results/v3/interim-5811ccd/upper-bound.json) · [Native campaign](https://github.com/lansbe/pixstride/actions/runs/47177816958)
 

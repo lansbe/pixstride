@@ -16,6 +16,12 @@ pub(super) struct NativeResult {
     pub format: OutputFormat,
 }
 
+pub(super) struct Prepared {
+    pub image: VipsImage,
+    pub origin: [i32; 2],
+    pub adjusted: Option<(super::scale::Plan, Request)>,
+}
+
 pub(super) fn checked(width: i32, height: i32) -> Result<(), Error> {
     if width <= 0
         || height <= 0
@@ -241,12 +247,26 @@ pub(super) fn process(mut data: Vec<u8>, r: &Request, mark: &[u8]) -> Result<Nat
         },
     );
     let data = encoded.as_slice();
-    let decoded_png = if source_format == OutputFormat::Png {
+    let prepared = match source_format {
+        OutputFormat::Png => super::png_decode::crop_source(data, r)?,
+        #[cfg(pixstride_plain_webp)]
+        OutputFormat::Webp => super::webp_decode::prepare(&encoded, r)?,
+        _ => None,
+    };
+    let mut decoded_plan = None;
+    let mut decoded_request = None;
+    let decoded_origin = prepared.as_ref().map(|p| p.origin);
+    let decoded_static = if let Some(prepared) = prepared {
+        if let Some((plan, request)) = prepared.adjusted {
+            decoded_plan = Some(plan);
+            decoded_request = Some(request);
+        }
+        Some(prepared.image)
+    } else if source_format == OutputFormat::Png {
         super::png_decode::static_source(data, r)?
     } else {
-        None
+        decoded_tiff
     };
-    let decoded_static = decoded_tiff.or(decoded_png);
     let ready_static = decoded_static.is_some();
     let (head, svg_source) = if let Some(image) = decoded_static {
         (image, None)
@@ -263,17 +283,18 @@ pub(super) fn process(mut data: Vec<u8>, r: &Request, mark: &[u8]) -> Result<Nat
         )?;
         (head, None)
     };
-    let frame_height = head.get_page_height().max(1);
-    let origin = [head.get_width() as usize, frame_height as usize];
-    checked(head.get_width(), frame_height)?;
+    let [source_width, frame_height] =
+        decoded_origin.unwrap_or_else(|| [head.get_width(), head.get_page_height().max(1)]);
+    let origin = [source_width as usize, frame_height as usize];
+    checked(source_width, frame_height)?;
     let total = head.get_n_pages().max(1) as usize;
     let count = total.min(r.extra.max_frames).min(256);
-    let pixels = (head.get_width() as usize)
+    let pixels = (source_width as usize)
         .checked_mul(frame_height as usize)
         .and_then(|n| n.checked_mul(count))
         .ok_or("animation dimensions overflow")?;
     if pixels > r.extra.max_source_pixels.min(crate::MAX_PIXELS)
-        || (head.get_width() as usize) * (frame_height as usize) > r.extra.max_frame_pixels
+        || (source_width as usize) * (frame_height as usize) > r.extra.max_frame_pixels
     {
         return Err("native source pixel budget exceeded");
     }
@@ -337,8 +358,6 @@ pub(super) fn process(mut data: Vec<u8>, r: &Request, mark: &[u8]) -> Result<Nat
             format,
             OutputFormat::Gif | OutputFormat::Webp | OutputFormat::Tiff
         );
-    let mut decoded_plan = None;
-    let mut decoded_request = None;
     let input = {
         // Scope the header owner here: a reduced loader must not leave a second
         // source graph alive through encoding.

@@ -74,6 +74,8 @@ mod svg_alpha;
 mod svg_geometry;
 #[cfg(feature = "native-codecs")]
 mod tiff_strips;
+#[cfg(all(feature = "native-codecs", pixstride_plain_webp))]
+mod webp_decode;
 #[cfg(feature = "native-codecs")]
 mod worker;
 

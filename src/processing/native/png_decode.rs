@@ -24,7 +24,7 @@ pub(super) struct Palette {
 pub(super) fn indices(data: &[u8], request: &Request) -> Result<Option<Palette>, Error> {
     let mut colors = [0; 768];
     Ok(
-        decode_raster(data, request, Some(&mut colors))?.map(|decoded| Palette {
+        decode_raster(data, request, Some(&mut colors), None)?.map(|decoded| Palette {
             dimensions: decoded.dimensions,
             pixels: decoded.pixels,
             colors,
@@ -87,13 +87,14 @@ fn palette_chunks_plain(data: &[u8]) -> Result<bool, Error> {
 }
 
 fn decode(data: &[u8], r: &Request) -> Result<Option<Decoded>, Error> {
-    decode_raster(data, r, None)
+    decode_raster(data, r, None, None)
 }
 
 fn decode_raster(
     data: &[u8],
     r: &Request,
     palette: Option<&mut [u8; 768]>,
+    window: Option<[usize; 4]>,
 ) -> Result<Option<Decoded>, Error> {
     if !data.starts_with(b"\x89PNG\r\n\x1a\n")
         || !r.strip_metadata
@@ -153,22 +154,54 @@ fn decode_raster(
     if reader.output_buffer_size() != Some(expected) {
         return Err("inconsistent PNG raster size");
     }
-    let mut pixels = Vec::new();
-    pixels
-        .try_reserve_exact(expected)
-        .map_err(|_| "PNG decode allocation failed")?;
-    pixels.resize(expected, 0);
-    let output = reader
-        .next_frame(&mut pixels)
-        .map_err(|_| "PNG frame decode failed")?;
-    if output.width as usize != width
-        || output.height as usize != height
-        || output.bit_depth != BitDepth::Eight
-        || output.color_type != output_color
-        || output.buffer_size() != expected
-    {
-        return Err("inconsistent PNG decoded frame");
-    }
+    let (dimensions, pixels) = if let Some([left, top, w, h]) = window {
+        if left.checked_add(w).is_none_or(|n| n > width)
+            || top.checked_add(h).is_none_or(|n| n > height)
+        {
+            return Err("PNG crop exceeds source bounds");
+        }
+        let mut kept = Vec::new();
+        kept.try_reserve_exact(w * h * bands)
+            .map_err(|_| "PNG crop allocation failed")?;
+        for y in 0..height {
+            let row = reader
+                .next_row()
+                .map_err(|_| "PNG row decode failed")?
+                .ok_or("missing PNG row")?;
+            if row.data().len() != width * bands {
+                return Err("invalid PNG row length");
+            }
+            if (top..top + h).contains(&y) {
+                kept.extend_from_slice(&row.data()[left * bands..(left + w) * bands]);
+            }
+        }
+        if reader
+            .next_row()
+            .map_err(|_| "PNG row validation failed")?
+            .is_some()
+        {
+            return Err("extra PNG rows");
+        }
+        ([w as i32, h as i32], kept)
+    } else {
+        let mut pixels = Vec::new();
+        pixels
+            .try_reserve_exact(expected)
+            .map_err(|_| "PNG decode allocation failed")?;
+        pixels.resize(expected, 0);
+        let output = reader
+            .next_frame(&mut pixels)
+            .map_err(|_| "PNG frame decode failed")?;
+        if output.width as usize != width
+            || output.height as usize != height
+            || output.bit_depth != BitDepth::Eight
+            || output.color_type != output_color
+            || output.buffer_size() != expected
+        {
+            return Err("inconsistent PNG decoded frame");
+        }
+        ([width as i32, height as i32], pixels)
+    };
     // Validate the final image/chunk checksums and late metadata before exposing pixels.
     reader
         .finish()
@@ -177,7 +210,7 @@ fn decode_raster(
         return Ok(None);
     }
     Ok(Some(Decoded {
-        dimensions: [width as i32, height as i32],
+        dimensions,
         bands: bands as i32,
         pixels,
         indexed,
@@ -208,10 +241,20 @@ pub(super) fn static_source(data: &[u8], r: &Request) -> Result<Option<VipsImage
     {
         return Ok(None);
     }
+    if !bare_chunks(data)? {
+        return Ok(None);
+    }
+    Ok(try_load(data, r)?.map(|(image, plan)| {
+        debug_assert!(plan.is_none());
+        image
+    }))
+}
+
+fn bare_chunks(data: &[u8]) -> Result<bool, Error> {
     let mut at = 8;
     loop {
         let Some(header) = data.get(at..at + 8) else {
-            return Ok(None);
+            return Ok(false);
         };
         let size = u32::from_be_bytes(header[..4].try_into().unwrap()) as usize;
         let Some(next) = at
@@ -224,12 +267,71 @@ pub(super) fn static_source(data: &[u8], r: &Request) -> Result<Option<VipsImage
         match &header[4..] {
             b"IHDR" | b"PLTE" | b"IDAT" => at = next,
             b"IEND" if next == data.len() => break,
-            _ => return Ok(None),
+            _ => return Ok(false),
         }
     }
-    Ok(try_load(data, r)?.map(|(image, plan)| {
-        debug_assert!(plan.is_none());
-        image
+    Ok(true)
+}
+
+/// Validate every filtered row but retain only a regular crop of a large static PNG.
+pub(super) fn crop_source(
+    data: &[u8],
+    r: &Request,
+) -> Result<Option<super::engine::Prepared>, Error> {
+    use crate::{ops::Rotation, request::OutputFormat};
+    let Some(crop) = r.options.crop else {
+        return Ok(None);
+    };
+    if !r.strip_metadata
+        || !r.strip_color_profile
+        || r.extra.keep_copyright
+        || r.extra.preserve_hdr
+        || r.extra.raw
+        || r.extra.enforce_thumbnail
+        || r.extra.skip.contains(&OutputFormat::Png)
+        || r.effects.trim.is_some()
+        || r.options.rotation != Rotation::R0
+        || r.options.flip_horizontal
+        || r.options.flip_vertical
+        || r.extra.crop_smart
+        || !data.starts_with(b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR")
+        || data.get(24) != Some(&8)
+        || data.get(26..29) != Some(&[0, 0, 0])
+    {
+        return Ok(None);
+    }
+    let bands = match data[25] {
+        0 => 1,
+        2 | 3 => 3,
+        4 => 2,
+        6 => 4,
+        _ => return Ok(None),
+    };
+    let width = i32::from_be_bytes(data[16..20].try_into().unwrap());
+    let height = i32::from_be_bytes(data[20..24].try_into().unwrap());
+    super::engine::checked(width, height)?;
+    let source = [width, height];
+    let full = i64::from(width) * i64::from(height);
+    if full * bands < 1024 * 1024 {
+        return Ok(None);
+    }
+    let selected = super::geometry::selected_crop(source, r)?;
+    if i64::from(selected[0]) * i64::from(selected[1]) > full / 2 || !bare_chunks(data)? {
+        return Ok(None);
+    }
+    let [left, top] =
+        super::geometry::crop_origin(source, selected, crop.gravity, r.extra.crop_offsets)?;
+    let window = [left, top, selected[0], selected[1]].map(|i| i as usize);
+    let Some(decoded) = decode_raster(data, r, None, Some(window))? else {
+        return Ok(None);
+    };
+    let plan = super::scale::Plan::new(selected[0], selected[1], r, false)?;
+    let mut request = super::copy_worker_options(r, r.source.clone());
+    request.options.crop = None;
+    Ok(Some(super::engine::Prepared {
+        image: import(decoded)?,
+        origin: source,
+        adjusted: Some((plan, request)),
     }))
 }
 
@@ -250,6 +352,24 @@ pub(super) fn try_load(
     if let Some(plan) = &mut plan {
         (dimensions, pixels) = super::png_resize::resize(pixels, dimensions, plan)?;
     }
+    Ok(Some((
+        import(Decoded {
+            dimensions,
+            bands,
+            pixels,
+            indexed,
+        })?,
+        plan,
+    )))
+}
+
+fn import(decoded: Decoded) -> Result<VipsImage, Error> {
+    let Decoded {
+        dimensions,
+        bands,
+        pixels,
+        indexed,
+    } = decoded;
     VipsImage::new_from_owned_u8(pixels, dimensions[0], dimensions[1], bands)
         .and_then(|image| {
             image.copy_with_opts(VOption::new().set(
@@ -268,7 +388,6 @@ pub(super) fn try_load(
             }
             Ok(image)
         })
-        .map(|image| Some((image, plan)))
         .map_err(|_| "native PNG raster import failed")
 }
 
@@ -315,6 +434,37 @@ mod tests {
         );
     }
 
+    #[test]
+    fn cropped_png_checks_source_budget_and_validates_discarded_rows() {
+        super::super::engine::initialize().unwrap();
+        let (width, height) = (1024, 512);
+        let pixels = (0..width * height * 3)
+            .map(|i| (i / 7) as u8)
+            .collect::<Vec<_>>();
+        let source = crate::png_encode::encode_pixels(width, height, &pixels[..], 3).unwrap();
+        let mut request = request::parse(
+            "/unsafe/c:63:37:nowe/plain/local:///fixture.png@png",
+            &Config::unsafe_local(),
+        )
+        .unwrap();
+        let result = crop_source(&source, &request).unwrap().unwrap();
+        assert_eq!(result.origin, [1024, 512]);
+        assert!(result.adjusted.as_ref().unwrap().1.options.crop.is_none());
+        let bytes = super::super::raster::export(&result.image).unwrap();
+        for row in 0..37 {
+            assert_eq!(
+                &bytes[row * 63 * 3..(row + 1) * 63 * 3],
+                &pixels[row * width * 3..(row * width + 63) * 3]
+            );
+        }
+        request.extra.max_frame_pixels = width * height - 1;
+        assert!(crop_source(&source, &request).is_err());
+        request.extra.max_frame_pixels = width * height;
+        let mut corrupt = source.clone();
+        let n = corrupt.len();
+        corrupt[n - 1] ^= 1;
+        assert!(crop_source(&corrupt, &request).is_err());
+    }
     fn request() -> request::Request {
         request::parse(
             "/unsafe/plain/local:///fixture.png@png",
