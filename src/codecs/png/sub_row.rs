@@ -3,7 +3,7 @@ fn carried_lanes(bands: usize) -> [u8; 16] {
     std::array::from_fn(|lane| (16 - bands + lane % bands) as u8)
 }
 
-pub(super) fn unfilter(row: &mut [u8], bands: usize) {
+pub(crate) fn unfilter(row: &mut [u8], bands: usize) {
     let mut done = 0;
     if row.len() >= 16 && (1..=4).contains(&bands) {
         #[cfg(target_arch = "aarch64")]

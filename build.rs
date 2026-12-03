@@ -2,11 +2,25 @@
 fn main() {
     println!("cargo:rerun-if-env-changed=PKG_CONFIG_PATH");
     println!("cargo:rerun-if-env-changed=PKG_CONFIG");
+    println!("cargo:rustc-check-cfg=cfg(pixstride_jpeg_region)");
     if std::env::var_os("CARGO_FEATURE_NATIVE_CODECS").is_none() {
         return;
     }
     #[cfg(feature = "native-codecs")]
     {
+        if let Ok(jpeg) = pkg_config::Config::new()
+            .cargo_metadata(false)
+            .probe("libjpeg")
+        {
+            let file = "src/processing/native/jpeg_region.c";
+            println!("cargo:rerun-if-changed={file}");
+            cc::Build::new()
+                .includes(jpeg.include_paths)
+                .file(file)
+                .compile("pixstride_jpeg_region");
+            pkg_config::probe_library("libjpeg").expect("cannot link discovered JPEG SDK");
+            println!("cargo:rustc-cfg=pixstride_jpeg_region");
+        }
         let headers = pkg_config::Config::new()
             .cargo_metadata(false)
             .atleast_version("8.18")

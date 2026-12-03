@@ -227,6 +227,12 @@ pub(super) fn process(mut data: Vec<u8>, r: &Request, mark: &[u8]) -> Result<Nat
     // Declared before every image: their last references drop first, then
     // libvips releases this reused thread's private regions and error state.
     let _cleanup = ThreadCleanup;
+    let source_format = sniff(&data).unwrap_or(OutputFormat::Png);
+    let decoded_tiff = if source_format == OutputFormat::Tiff {
+        super::tiff_strips::image(&mut data, r)?
+    } else {
+        None
+    };
     let encoded = std::sync::Arc::new(
         if r.extra.encoding.sanitize_svg && sniff(&data) == Some(OutputFormat::Svg) {
             super::svg::sanitize(&data)?
@@ -235,14 +241,14 @@ pub(super) fn process(mut data: Vec<u8>, r: &Request, mark: &[u8]) -> Result<Nat
         },
     );
     let data = encoded.as_slice();
-    let source_format = sniff(data).unwrap_or(OutputFormat::Png);
     let decoded_png = if source_format == OutputFormat::Png {
         super::png_decode::static_source(data, r)?
     } else {
         None
     };
-    let ready_png = decoded_png.is_some();
-    let (head, svg_source) = if let Some(image) = decoded_png {
+    let decoded_static = decoded_tiff.or(decoded_png);
+    let ready_static = decoded_static.is_some();
+    let (head, svg_source) = if let Some(image) = decoded_static {
         (image, None)
     } else if source_format == OutputFormat::Svg {
         let (head, source) = super::svg::header(&encoded, r.extra.encoding.sanitize_svg)?;
@@ -337,7 +343,7 @@ pub(super) fn process(mut data: Vec<u8>, r: &Request, mark: &[u8]) -> Result<Nat
         // Scope the header owner here: a reduced loader must not leave a second
         // source graph alive through encoding.
         let head = head;
-        if ready_png {
+        if ready_static {
             head
         } else if animated {
             load_with_owner(

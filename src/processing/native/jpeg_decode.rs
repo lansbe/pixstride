@@ -135,6 +135,16 @@ pub(super) fn stream_crop(
     }
     let [left, top] =
         super::geometry::crop_origin(source, selected, crop.gravity, r.extra.crop_offsets)?;
+    #[cfg(pixstride_jpeg_region)]
+    if let Some(image) = super::jpeg_region::decode(
+        data,
+        head,
+        r,
+        1,
+        Some([left, top, selected[0], selected[1]]),
+    )? {
+        return Ok(Some(image));
+    }
     let bottom = top + selected[1];
     let image = load(data, 1, Access::Sequential)?;
     let region = libvips::VipsRegion::new(&image).map_err(|_| "native JPEG crop region failed")?;
@@ -214,6 +224,20 @@ pub(super) fn load(
     Ok(image)
 }
 
+pub(super) fn load_plain(
+    data: &std::sync::Arc<Vec<u8>>,
+    _head: &VipsImage,
+    _r: &Request,
+    shrink: i32,
+    access: Access,
+) -> Result<VipsImage, Error> {
+    #[cfg(pixstride_jpeg_region)]
+    if let Some(image) = super::jpeg_region::decode(data, _head, _r, shrink, None)? {
+        return Ok(image);
+    }
+    load(data, shrink, access)
+}
+
 fn axes<T>([x, y]: [T; 2], swap: bool) -> [T; 2] {
     if swap {
         [y, x]
@@ -228,6 +252,7 @@ fn oriented_load(
     p: Plan,
     source: [i32; 2],
     swap: bool,
+    r: &Request,
 ) -> Result<Option<(VipsImage, Plan)>, Error> {
     // Prepare normally applies the embedded profile before resampling.
     if head.get_typeof("icc-profile-data").unwrap_or(0) != 0 {
@@ -246,7 +271,7 @@ fn oriented_load(
     if !super::geometry::resize_work_fits(source, target) {
         return Ok(None);
     }
-    let image = load(data, shrink, Access::Sequential)?;
+    let image = load_plain(data, head, r, shrink, Access::Sequential)?;
     if !super::shared::fits_memory(&image) {
         return Ok(None);
     }
@@ -360,7 +385,7 @@ pub(super) fn try_load(
         return Ok(None);
     };
     if oriented {
-        return oriented_load(data, head, p, source, swap);
+        return oriented_load(data, head, p, source, swap, r);
     }
     let shrink = jpeg_shrink(p.scale[0].max(p.scale[1]));
     let access = if sequential(r) && reads_all_rows(&p, head.get_height()) {
@@ -368,10 +393,18 @@ pub(super) fn try_load(
     } else {
         Access::Random
     };
-    if shrink == 1 && access == Access::Random {
+    let image = if shrink == 1 && access == Access::Random {
+        #[cfg(pixstride_jpeg_region)]
+        if let Some(image) = super::jpeg_region::decode(data, head, r, shrink, None)? {
+            image
+        } else {
+            return Ok(None);
+        }
+        #[cfg(not(pixstride_jpeg_region))]
         return Ok(None);
-    }
-    let image = load(data, shrink, access)?;
+    } else {
+        load_plain(data, head, r, shrink, access)?
+    };
     let p = adjust(
         p,
         [head.get_width(), head.get_height()],

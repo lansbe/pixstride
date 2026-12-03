@@ -30,6 +30,8 @@ mod graph_boundary_tests;
 mod indexed_bmp;
 #[cfg(feature = "native-codecs")]
 mod jpeg_decode;
+#[cfg(all(feature = "native-codecs", pixstride_jpeg_region))]
+mod jpeg_region;
 #[cfg(feature = "native-codecs")]
 mod metadata;
 #[cfg(feature = "native-codecs")]
@@ -70,6 +72,8 @@ mod svg_alpha;
     target_endian = "little"
 ))]
 mod svg_geometry;
+#[cfg(feature = "native-codecs")]
+mod tiff_strips;
 #[cfg(feature = "native-codecs")]
 mod worker;
 

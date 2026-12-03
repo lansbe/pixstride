@@ -6,6 +6,7 @@ Notable changes are recorded here for users, following [Keep a Changelog](https:
 
 ### Added
 
+- Decode stripped RGB and grayscale JPEG regions with native scanlines and reuse the encoded TIFF allocation for eligible static RGB or grayscale strips.
 - Render supported static SVG geometry with a bounded CPU renderer in Linux images. Fonts, external resources, complex paint and other viewports retain their existing handling.
 - Reduce native codec discovery, still AVIF and WebP encoding overhead, and intermediate RGBA filter work.
 

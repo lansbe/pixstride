@@ -119,7 +119,7 @@ pub(super) fn try_load(
         {
             return Ok(None);
         }
-        let image = super::jpeg_decode::load(data, shrink, Access::Sequential)?;
+        let image = super::jpeg_decode::load_plain(data, head, r, shrink, Access::Sequential)?;
         // Finish every JPEG scanline before a crop can discard the tail.
         if !super::shared::fits_memory(&image) {
             return Ok(None);

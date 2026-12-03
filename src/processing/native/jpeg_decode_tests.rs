@@ -236,3 +236,60 @@ fn tiff_vertical_crop_requires_complete_source_access() {
         );
     }
 }
+
+#[cfg(pixstride_jpeg_region)]
+#[test]
+fn scanline_regions_match_odd_native_reductions_and_validate_the_tail() {
+    super::super::engine::initialize().unwrap();
+    if !super::super::jpeg_region::available() {
+        return;
+    }
+    let (w, h) = (131, 97);
+    let pixels = (0..w * h * 3)
+        .map(|i| ((i * 31 + i / 29) % 251) as u8)
+        .collect();
+    let seed = VipsImage::new_from_owned_u8(pixels, w, h, 3).unwrap();
+    let source = std::sync::Arc::new(seed.write_to_buffer(".jpg").unwrap());
+    let head = super::super::engine::load(&source, 1, false).unwrap();
+    let r = request("rs:fit:33:27");
+    for shrink in [1, 2, 4, 8] {
+        let original = load(&source, shrink, Access::Random).unwrap();
+        let full = super::super::jpeg_region::decode(&source, &head, &r, shrink, None)
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            (full.get_width(), full.get_height()),
+            (original.get_width(), original.get_height())
+        );
+        let samples = |im: &VipsImage| super::super::raster::export(im).unwrap().as_ref().to_vec();
+        assert_eq!(samples(&full), samples(&original));
+        let rect = [3, 2, original.get_width() - 5, original.get_height() - 3];
+        let section = super::super::jpeg_region::decode(&source, &head, &r, shrink, Some(rect))
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            samples(&section),
+            samples(
+                &original
+                    .extract_area(rect[0], rect[1], rect[2], rect[3])
+                    .unwrap()
+            )
+        );
+    }
+    assert!(super::super::jpeg_region::decode(
+        &source[..source.len() - 7],
+        &head,
+        &r,
+        1,
+        Some([5, 3, 8, 7])
+    )
+    .unwrap()
+    .is_none());
+    let mut keep = r;
+    keep.strip_metadata = false;
+    assert!(
+        super::super::jpeg_region::decode(&source, &head, &keep, 1, None)
+            .unwrap()
+            .is_none()
+    );
+}

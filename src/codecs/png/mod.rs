@@ -147,5 +147,7 @@ pub(crate) use stream_rows::*;
 mod parsed_png;
 mod sub_row;
 pub(crate) use parsed_png::*;
+#[cfg(feature = "native-codecs")]
+pub(crate) use sub_row::unfilter as undo_horizontal_prediction;
 mod decode;
 pub(crate) use decode::*;

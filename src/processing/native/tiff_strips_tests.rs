@@ -1,0 +1,123 @@
+use super::*;
+use crate::request::{self, Config};
+use std::io::Write;
+
+fn example(le: bool, compressed: bool) -> (Vec<u8>, Vec<u8>) {
+    let u16b = |v: u16| if le { v.to_le_bytes() } else { v.to_be_bytes() };
+    let u32b = |v: u32| if le { v.to_le_bytes() } else { v.to_be_bytes() };
+    let (w, h, rows, bands) = (64usize, 7usize, 2usize, 3usize);
+    let pixels = (0..w * h * bands)
+        .map(|i| ((i / bands * 3 + i % bands * 17) % 251) as u8)
+        .collect::<Vec<_>>();
+    let mut bytes = vec![0; 8];
+    bytes[..4].copy_from_slice(if le { b"II\x2a\x00" } else { b"MM\0\x2a" });
+    let mut offsets = vec![];
+    let mut lengths = vec![];
+    for strip in pixels.chunks(rows * w * bands) {
+        let mut values = strip.to_vec();
+        if compressed {
+            for row in values.chunks_exact_mut(w * bands) {
+                for i in (bands..row.len()).rev() {
+                    row[i] = row[i].wrapping_sub(row[i - bands]);
+                }
+            }
+            let mut z = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::default());
+            z.write_all(&values).unwrap();
+            values = z.finish().unwrap();
+        }
+        offsets.push(bytes.len() as u32);
+        lengths.push(values.len() as u32);
+        bytes.extend(values);
+    }
+    let bits = bytes.len() as u32;
+    for _ in 0..3 {
+        bytes.extend(u16b(8));
+    }
+    let where_offsets = bytes.len() as u32;
+    for v in &offsets {
+        bytes.extend(u32b(*v));
+    }
+    let where_lengths = bytes.len() as u32;
+    for v in &lengths {
+        bytes.extend(u32b(*v));
+    }
+    let ifd = bytes.len() as u32;
+    bytes[4..8].copy_from_slice(&u32b(ifd));
+    bytes.extend(u16b(11));
+    let tags = [
+        (256, 3, 1, w as u32),
+        (257, 3, 1, h as u32),
+        (258, 3, 3, bits),
+        (259, 3, 1, if compressed { 8 } else { 1 }),
+        (262, 3, 1, 2),
+        (273, 4, offsets.len() as u32, where_offsets),
+        (277, 3, 1, 3),
+        (278, 3, 1, rows as u32),
+        (279, 4, lengths.len() as u32, where_lengths),
+        (284, 3, 1, 1),
+        (317, 3, 1, if compressed { 2 } else { 1 }),
+    ];
+    for (tag, ty, count, value) in tags {
+        bytes.extend(u16b(tag));
+        bytes.extend(u16b(ty));
+        bytes.extend(u32b(count));
+        if ty == 3 && count == 1 {
+            bytes.extend(u16b(value as u16));
+            bytes.extend([0; 2]);
+        } else {
+            bytes.extend(u32b(value));
+        }
+    }
+    bytes.extend([0; 4]);
+    (bytes, pixels)
+}
+fn req() -> Request {
+    request::parse(
+        "/unsafe/plain/local:///fixture.tiff@png",
+        &Config::unsafe_local(),
+    )
+    .unwrap()
+}
+
+#[test]
+fn direct_strips_preserve_rgb_and_horizontal_prediction_in_both_byte_orders() {
+    super::super::engine::initialize().unwrap();
+    for le in [true, false] {
+        for compressed in [true, false] {
+            let (mut bytes, target) = example(le, compressed);
+            let image = image(&mut bytes, &req()).unwrap().unwrap();
+            assert!(bytes.is_empty());
+            assert_eq!(
+                super::super::raster::export(&image).unwrap().as_ref(),
+                target
+            );
+        }
+    }
+}
+
+#[test]
+fn layout_fallbacks_preserve_input_and_invalid_strips_fail() {
+    super::super::engine::initialize().unwrap();
+    let (original, _) = example(true, true);
+    let ifd = u32::from_le_bytes(original[4..8].try_into().unwrap()) as usize;
+    let mut pages = original.clone();
+    pages[ifd + 2 + 11 * 12] = 8;
+    assert!(image(&mut pages, &req()).unwrap().is_none());
+    let mut extra = original.clone();
+    extra[ifd + 2..ifd + 4].copy_from_slice(&34675u16.to_le_bytes());
+    assert!(image(&mut extra, &req()).unwrap().is_none());
+    assert_eq!(extra.len(), original.len());
+    let mut raw = req();
+    raw.extra.raw = true;
+    let mut bytes = original.clone();
+    assert!(image(&mut bytes, &raw).unwrap().is_none());
+    assert_eq!(bytes, original);
+    let last = parse(&bytes).unwrap().strips.pop().unwrap().end;
+    bytes[last - 1] ^= 1;
+    assert!(image(&mut bytes, &req()).is_err());
+    let mut limit = req();
+    limit.extra.max_frame_pixels = 2;
+    let mut bytes = original.clone();
+    assert!(image(&mut bytes, &limit).is_err());
+    assert_eq!(bytes, original);
+}
