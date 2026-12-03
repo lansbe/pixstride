@@ -136,7 +136,7 @@ fn source_crop_rounds_relative_half_pixels_up_and_truncates_absolute_lengths() {
 }
 
 #[test]
-fn explicit_source_crop_mixed_scale_and_decoder_plan_keep_existing_sample_order() {
+fn mixed_scales_sample_stored_rows_while_explicit_crops_and_decoder_plans_keep_their_axes() {
     let input = source();
     let turned = input.rot(Angle::D90).unwrap();
     let cropped = turned.extract_area(14, 36, 23, 31).unwrap();
@@ -157,7 +157,12 @@ fn explicit_source_crop_mixed_scale_and_decoder_plan_keep_existing_sample_order(
         None,
     )
     .unwrap();
-    same(&actual, &reference_resize(&turned, 40.0 / 37.0, 17.0 / 67.));
+    same(
+        &actual,
+        &reference_resize(&input, 17.0 / 67.0, 40.0 / 37.0)
+            .rot(Angle::D90)
+            .unwrap(),
+    );
 
     let plan = Plan {
         scale: [11.0 / 37.0, 17.0 / 67.],
