@@ -296,3 +296,41 @@ fn small_source_crop_streams_every_row_and_keeps_the_exact_source_samples() {
         .unwrap()
         .is_none());
 }
+
+#[test]
+fn exif_source_crop_resamples_stored_rows_then_rotates() {
+    // For a displayed top-right crop, these are the stored origins in each
+    // EXIF orientation of an 80 x 60 half-IDCT raster.
+    for (index, [left, top]) in [
+        [40, 0],
+        [0, 0],
+        [0, 30],
+        [40, 30],
+        [0, 30],
+        [0, 0],
+        [40, 0],
+        [40, 30],
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let exif = index as i32 + 1;
+        let bytes = fixture(160, 120, exif, false);
+        let source =
+            VipsImage::new_from_buffer_with_opts(&bytes, "", VOption::new().set("shrink", 2))
+                .unwrap();
+        let [w, h] = if exif < 5 { [30., 20.] } else { [20., 30.] };
+        let expected = source
+            .extract_area(left, top, 40, 30)
+            .unwrap()
+            .resize_with_opts(w / 40., VOption::new().set("vscale", h / 30.))
+            .unwrap()
+            .autorot()
+            .unwrap();
+        let r = request("c:0.5:0.5:noea/rs:force:30:20:1");
+        let out = engine::process(bytes.clone(), &r, &[]).unwrap();
+        let actual = VipsImage::new_from_buffer(&out.body, "").unwrap();
+        same_pixels(&actual.write_to_memory(), &expected.write_to_memory());
+        assert!(engine::process(bytes[..bytes.len() - 2].to_vec(), &r, &[]).is_err());
+    }
+}

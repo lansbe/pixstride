@@ -269,6 +269,49 @@ fn oriented_load(
     Ok(Some((image, p)))
 }
 
+/// Crop on the stored JPEG rows. EXIF describes the coordinate permutation
+/// from these rows to the display. Mirror the gravity before calculating its
+/// integer origin, including asymmetric round-to-even centre positions.
+pub(super) fn crop_stored_axes(
+    image: &VipsImage,
+    crop: &crate::ops::Crop,
+    offsets: [f64; 2],
+    exif: i32,
+) -> Result<VipsImage, Error> {
+    use crate::ops::Alignment;
+    let (ax, ay) = crate::ops::alignments(crop.gravity)?;
+    let mut axes = [
+        (crop.width as i32, ax, offsets[0]),
+        (crop.height as i32, ay, offsets[1]),
+    ];
+    if exif >= 5 {
+        axes.swap(0, 1);
+    }
+    let dims = [image.get_width(), image.get_height()];
+    let mirrored = [matches!(exif, 2 | 3 | 7 | 8), matches!(exif, 3 | 4 | 6 | 7)];
+    let mut origin = [0; 2];
+    let mut size = [0; 2];
+    for i in 0..2 {
+        let (length, mut align, mut offset) = axes[i];
+        if mirrored[i] {
+            align = match align {
+                Alignment::Start => Alignment::End,
+                Alignment::End => Alignment::Start,
+                Alignment::Center => {
+                    offset = -offset;
+                    Alignment::Center
+                }
+                Alignment::Focus(p) => Alignment::Focus(1.0 - p),
+            };
+        }
+        size[i] = length.clamp(1, dims[i]);
+        origin[i] = super::geometry::crop_axis_origin(dims[i], size[i], align, offset);
+    }
+    image
+        .extract_area(origin[0], origin[1], size[0], size[1])
+        .map_err(|_| "native JPEG source crop failed")
+}
+
 pub(super) fn source_orientation(head: &VipsImage) -> Option<i32> {
     match head.get_int("orientation") {
         Ok(value) => (1..=8).contains(&value).then_some(value),

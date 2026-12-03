@@ -168,25 +168,26 @@ pub(super) fn crop_origin(
     offsets: [f64; 2],
 ) -> Result<[i32; 2], Error> {
     let (ax, ay) = plan::alignments(gravity)?;
-    let position = |base: i32, child: i32, align: plan::Alignment, offset: f64| {
-        let offset = if offset.abs() < 1.0 {
-            offset * f64::from(base)
-        } else {
-            offset
-        };
-        let offset = offset.round_ties_even() as i128;
-        let offset = if matches!(align, plan::Alignment::End) {
-            -offset
-        } else {
-            offset
-        };
-        (plan::raw_axis_position(base as usize, child as usize, align) + offset)
-            .clamp(0, i128::from(base - child)) as i32
-    };
     Ok([
-        position(width, crop_width, ax, offsets[0]),
-        position(height, crop_height, ay, offsets[1]),
+        crop_axis_origin(width, crop_width, ax, offsets[0]),
+        crop_axis_origin(height, crop_height, ay, offsets[1]),
     ])
+}
+
+pub(super) fn crop_axis_origin(base: i32, child: i32, align: plan::Alignment, offset: f64) -> i32 {
+    let offset = if offset.abs() < 1.0 {
+        offset * f64::from(base)
+    } else {
+        offset
+    };
+    let offset = offset.round_ties_even() as i128;
+    let offset = if matches!(align, plan::Alignment::End) {
+        -offset
+    } else {
+        offset
+    };
+    (plan::raw_axis_position(base as usize, child as usize, align) + offset)
+        .clamp(0, i128::from(base - child)) as i32
 }
 
 pub(super) fn apply(

@@ -29,13 +29,18 @@ pub(super) fn try_load(
         r.options.rotation != Rotation::R0 || r.options.flip_horizontal || r.options.flip_vertical;
     let oriented_webp = format == OutputFormat::Webp && orientation_requested;
     let jpeg_crop = format == OutputFormat::Jpeg && r.options.crop.is_some();
+    let exif = if r.auto_rotate && jpeg_crop {
+        let Some(orientation) = super::jpeg_decode::source_orientation(head) else {
+            return Ok(None);
+        };
+        orientation
+    } else {
+        1
+    };
+    let oriented_crop = exif != 1;
     if !(jpeg_crop || matches!(format, OutputFormat::Webp | OutputFormat::Svg))
-        || (r.auto_rotate
-            && if jpeg_crop {
-                super::jpeg_decode::source_orientation(head) != Some(1)
-            } else {
-                head.get_int("orientation").unwrap_or(1) != 1
-            })
+        || (!jpeg_crop && r.auto_rotate && head.get_int("orientation").unwrap_or(1) != 1)
+        || (oriented_crop && r.extra.crop_smart)
         || (orientation_requested && r.options.crop.is_some())
         || (oriented_webp
             && (r.extra.preserve_hdr
@@ -52,9 +57,13 @@ pub(super) fn try_load(
     }
     // The public plan and result gravity use final axes. The loaders take
     // one uniform scale in the stored orientation.
-    let oriented = |width, height| match r.options.rotation {
-        Rotation::R90 | Rotation::R270 => [height, width],
-        _ => [width, height],
+    let swap_axes = (exif >= 5) != matches!(r.options.rotation, Rotation::R90 | Rotation::R270);
+    let oriented = |width, height| {
+        if swap_axes {
+            [height, width]
+        } else {
+            [width, height]
+        }
     };
     let source = oriented(head.get_width(), head.get_height());
     super::engine::checked(source[0], source[1])?;
@@ -68,7 +77,7 @@ pub(super) fn try_load(
             .max(1.0)
     });
     let preshrink = (f64::from(source[0]) / rendered[0]).min(f64::from(source[1]) / rendered[1]);
-    if jpeg_crop && super::jpeg_decode::jpeg_shrink(1.0 / preshrink) == 1 {
+    if jpeg_crop && !oriented_crop && super::jpeg_decode::jpeg_shrink(1.0 / preshrink) == 1 {
         if let Some(image) = super::jpeg_decode::stream_crop(data, head, r, selected)? {
             let mut request = super::copy_worker_options(r, r.source.clone());
             request.options.crop = None;
@@ -79,7 +88,7 @@ pub(super) fn try_load(
             }));
         }
     }
-    if preshrink == 1.0 || (!vector && preshrink < 1.0) {
+    if !oriented_crop && (preshrink == 1.0 || (!vector && preshrink < 1.0)) {
         return Ok(None);
     }
     if oriented_webp {
@@ -95,14 +104,19 @@ pub(super) fn try_load(
     }
     let image = if jpeg_crop {
         let shrink = super::jpeg_decode::jpeg_shrink(1.0 / preshrink);
-        if shrink == 1
+        if (shrink == 1 && !oriented_crop)
             || !super::jpeg_decode::plain_pixels(head)
             || head.get_typeof("icc-profile-data").unwrap_or(0) != 0
         {
             return Ok(None);
         }
         let target = super::geometry::scaled_dimensions(selected, plan.scale)?;
-        if !super::geometry::resize_work_fits(selected, target) {
+        if !super::geometry::resize_work_fits(selected, target)
+            || !super::geometry::resize_work_fits(
+                oriented(selected[0], selected[1]),
+                oriented(target[0], target[1]),
+            )
+        {
             return Ok(None);
         }
         let image = super::jpeg_decode::load(data, shrink, Access::Sequential)?;
@@ -120,7 +134,9 @@ pub(super) fn try_load(
         std::array::from_fn::<_, 2, _>(|axis| f64::from(source[axis]) / f64::from(decoded[axis]));
     for axis in 0..2 {
         plan.scale[axis] *= axis_preshrink[axis];
-        if (f64::from(decoded[axis]) * plan.scale[axis]).round() == f64::from(decoded[axis]) {
+        if (!oriented_crop || source != decoded)
+            && (f64::from(decoded[axis]) * plan.scale[axis]).round() == f64::from(decoded[axis])
+        {
             plan.scale[axis] = 1.0;
         }
     }
@@ -153,6 +169,20 @@ pub(super) fn try_load(
             }
         }
     }
+    let image = if let Some(crop) = request.options.crop.filter(|_| oriented_crop) {
+        request.options.crop = None;
+        let image =
+            super::jpeg_decode::crop_stored_axes(&image, &crop, request.extra.crop_offsets, exif)?;
+        let mut scale = plan.scale;
+        if swap_axes {
+            scale.swap(0, 1);
+        }
+        let image = super::geometry::resize_scale(&image, scale[0], scale[1], false)?;
+        plan.scale = [1.0; 2];
+        image
+    } else {
+        image
+    };
     Ok(Some(Loaded {
         image,
         plan,
