@@ -334,3 +334,28 @@ fn exif_source_crop_resamples_stored_rows_then_rotates() {
         assert!(engine::process(bytes[..bytes.len() - 2].to_vec(), &r, &[]).is_err());
     }
 }
+
+#[test]
+fn jpeg_crop_composes_exif_before_the_requested_turn_and_flip() {
+    // EXIF 6 followed by a clockwise turn and horizontal flip is a vertical
+    // flip. EXIF 2 with the same requested operations is a 270-degree turn.
+    for (exif, net_orientation, stored_size) in [(6, 4, [30., 20.]), (2, 8, [20., 30.])] {
+        let bytes = fixture(160, 120, exif, false);
+        let raw = VipsImage::new_from_buffer_with_opts(&bytes, "", VOption::new().set("shrink", 2))
+            .unwrap();
+        // Both transformations map display top-right to stored bottom-right.
+        let cropped = raw.extract_area(40, 30, 40, 30).unwrap();
+        let scaled = cropped
+            .resize_with_opts(
+                stored_size[0] / 40.,
+                VOption::new().set("vscale", stored_size[1] / 30.),
+            )
+            .unwrap();
+        let expected = exif_transform(scaled, net_orientation);
+        let r = request("c:0.5:0.5:noea/rs:force:30:20:1/rot:90/fl:1:0");
+        let out = engine::process(bytes, &r, &[]).unwrap();
+        assert_eq!(out.dimensions, [30, 20]);
+        let actual = VipsImage::new_from_buffer(&out.body, "").unwrap();
+        same_pixels(&actual.write_to_memory(), &expected.write_to_memory());
+    }
+}

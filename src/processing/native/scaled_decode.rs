@@ -37,11 +37,11 @@ pub(super) fn try_load(
     } else {
         1
     };
-    let oriented_crop = exif != 1;
+    let oriented_crop = jpeg_crop && (exif != 1 || orientation_requested);
     if !(jpeg_crop || matches!(format, OutputFormat::Webp | OutputFormat::Svg))
         || (!jpeg_crop && r.auto_rotate && head.get_int("orientation").unwrap_or(1) != 1)
         || (oriented_crop && r.extra.crop_smart)
-        || (orientation_requested && r.options.crop.is_some())
+        || (!jpeg_crop && orientation_requested && r.options.crop.is_some())
         || (oriented_webp
             && (r.extra.preserve_hdr
                 || ["icc-profile-data", "exif-data", "loop"]
@@ -171,8 +171,7 @@ pub(super) fn try_load(
     }
     let image = if let Some(crop) = request.options.crop.filter(|_| oriented_crop) {
         request.options.crop = None;
-        let image =
-            super::jpeg_decode::crop_stored_axes(&image, &crop, request.extra.crop_offsets, exif)?;
+        let image = super::jpeg_decode::crop_stored_axes(&image, &crop, &request, exif)?;
         let mut scale = plan.scale;
         if swap_axes {
             scale.swap(0, 1);

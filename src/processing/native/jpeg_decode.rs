@@ -269,41 +269,55 @@ fn oriented_load(
     Ok(Some((image, p)))
 }
 
-/// Crop on the stored JPEG rows. EXIF describes the coordinate permutation
-/// from these rows to the display. Mirror the gravity before calculating its
-/// integer origin, including asymmetric round-to-even centre positions.
+/// Undo the displayed crop's transformations before rounding its stored origin.
 pub(super) fn crop_stored_axes(
     image: &VipsImage,
     crop: &crate::ops::Crop,
-    offsets: [f64; 2],
+    r: &Request,
     exif: i32,
 ) -> Result<VipsImage, Error> {
     use crate::ops::Alignment;
     let (ax, ay) = crate::ops::alignments(crop.gravity)?;
-    let mut axes = [
-        (crop.width as i32, ax, offsets[0]),
-        (crop.height as i32, ay, offsets[1]),
-    ];
-    if exif >= 5 {
-        axes.swap(0, 1);
-    }
+    let [dx, dy] = r.extra.crop_offsets;
+    let mut axes = [(crop.width as i32, ax, dx), (crop.height as i32, ay, dy)];
+    let mut undo = |swap_axes: bool, mirrored: [bool; 2]| {
+        if swap_axes {
+            axes.swap(0, 1);
+        }
+        for ((_, align, offset), mirror) in axes.iter_mut().zip(mirrored) {
+            if mirror {
+                *align = match *align {
+                    Alignment::Start => Alignment::End,
+                    Alignment::End => Alignment::Start,
+                    Alignment::Center => {
+                        *offset = -*offset;
+                        Alignment::Center
+                    }
+                    Alignment::Focus(p) => Alignment::Focus(1.0 - p),
+                };
+            }
+        }
+    };
+    // Rendering applies EXIF, the requested turn, then the requested flips.
+    // Map gravity and offsets back through these stages in reverse order.
+    undo(false, [r.options.flip_horizontal, r.options.flip_vertical]);
+    let turn = r.options.rotation;
+    undo(
+        matches!(turn, Rotation::R90 | Rotation::R270),
+        [
+            matches!(turn, Rotation::R180 | Rotation::R270),
+            matches!(turn, Rotation::R90 | Rotation::R180),
+        ],
+    );
+    undo(
+        exif >= 5,
+        [matches!(exif, 2 | 3 | 7 | 8), matches!(exif, 3 | 4 | 6 | 7)],
+    );
     let dims = [image.get_width(), image.get_height()];
-    let mirrored = [matches!(exif, 2 | 3 | 7 | 8), matches!(exif, 3 | 4 | 6 | 7)];
     let mut origin = [0; 2];
     let mut size = [0; 2];
     for i in 0..2 {
-        let (length, mut align, mut offset) = axes[i];
-        if mirrored[i] {
-            align = match align {
-                Alignment::Start => Alignment::End,
-                Alignment::End => Alignment::Start,
-                Alignment::Center => {
-                    offset = -offset;
-                    Alignment::Center
-                }
-                Alignment::Focus(p) => Alignment::Focus(1.0 - p),
-            };
-        }
+        let (length, align, offset) = axes[i];
         size[i] = length.clamp(1, dims[i]);
         origin[i] = super::geometry::crop_axis_origin(dims[i], size[i], align, offset);
     }

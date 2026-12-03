@@ -7,7 +7,7 @@ Notable changes are recorded here for users, following [Keep a Changelog](https:
 ### Added
 
 - Benchmark V3 protocol 3.2 accepts measured zero pairs for swap, disk reads and disk writes. All twelve CPU, RAM, latency and output comparisons still apply. Historical campaigns retain their original scoring and can be replayed with the new rule.
-- For eligible JPEG crops with EXIF orientation, map gravity and offsets to the stored axes and resize before applying orientation. This changes the pixels and ETags of previously misaligned crops.
+- For eligible JPEG crops, map gravity and offsets to the stored axes before resizing. The crop now accounts for EXIF orientation, requested quarter-turns and flips in their display order. This changes the pixels and ETags of previously misaligned crops.
 - Send image response headers and payload with a vectored write when the formatted headers fit the local buffer. Partial writes keep the original request deadline.
 - Avoid duplicate raster buffers when decoding still WebP and single GIF or HEIF pages. Vertical box shrinking now accumulates rows in bounded strips before the Lanczos pass. SVG rendering reuses parsed source documents within a request.
 - Reduce libvips operation setup costs with caching disabled and allocate resize coefficient tables in aligned blocks. The Linux images include the patch and the upstream sources.
