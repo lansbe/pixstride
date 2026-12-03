@@ -6,6 +6,8 @@ Notable changes are recorded here for users, following [Keep a Changelog](https:
 
 ### Added
 
+- Reuse contiguous argument storage in native operations. Decode opaque GIF phrases from their already expanded prefixes and pack RGB rows in blocks. Share chroma arithmetic across adjacent AVIF input pixels.
+- Retain only selected rows and columns when cropping eligible stripped TIFFs. The reader validates every strip, including strips outside the crop.
 - Read eligible large uncompressed BMPs directly from their validated source rows. Crops and downscales can avoid allocating the complete decoded image.
 - Decode stripped static WebP directly at the requested resolution, validate large PNG crops while retaining only their selected rows and columns, and omit generated EXIF in fully stripped still JPEG, AVIF and WebP exports.
 - Expand uniform GIF palette runs without walking each dictionary link.

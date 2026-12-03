@@ -8,3 +8,71 @@
 +  decoder->settings.n_threads = 1;
 +
    const heif_security_limits* limits = options->limits ? options->limits : heif_get_global_security_limits();
+diff --git a/libheif/color-conversion/yuv2rgb.cc b/libheif/color-conversion/yuv2rgb.cc
+index 0073527..5059c38 100644
+--- a/libheif/color-conversion/yuv2rgb.cc
++++ b/libheif/color-conversion/yuv2rgb.cc
+@@ -391,34 +391,35 @@ Op_YCbCr420_to_RGB24::convert_colorspace(const std::shared_ptr<const HeifPixelIm
+   in_cr = input->get_channel_memory(heif_channel_Cr, &in_cr_stride);
+   out_p = outimg->get_channel_memory(heif_channel_interleaved, &out_p_stride);
+ 
+-  uint32_t x, y;
+-  for (y = 0; y < height; y++) {
+-    // Row pointers for input and output
+-    const uint8_t* y_row = &in_y[y * in_y_stride];
+-    const uint8_t* cb_row = &in_cb[(y / 2) * in_cb_stride];
+-    const uint8_t* cr_row = &in_cr[(y / 2) * in_cr_stride];
+-    uint8_t* out_row = &out_p[y * out_p_stride];
+-
+-    int cb = 0;
+-    int cr = 0;
+-    int r_offset = 0;
+-    int g_offset = 0;
+-    int b_offset = 0;
+-
+-    for (x = 0; x < width; x++) {
+-      // Update color offsets every other pixel
+-      if ((x & 1) == 0) {
+-        cb = cb_row[x / 2] - 128;
+-        cr = cr_row[x / 2] - 128;
+-        r_offset = ((r_cr * cr + 128) >> 8);
+-        g_offset = ((g_cb * cb + g_cr * cr + 128) >> 8);
+-        b_offset = ((b_cb * cb + 128) >> 8);
++  // A 4:2:0 sample supplies the same chroma offsets to two neighbouring
++  // pixels. Split the odd tail so the row loop can process whole pairs.
++  for (uint32_t y = 0; y < height; y++) {
++    const uint8_t* y_row = in_y + y * in_y_stride;
++    const uint8_t* cb_row = in_cb + (y / 2) * in_cb_stride;
++    const uint8_t* cr_row = in_cr + (y / 2) * in_cr_stride;
++    uint8_t* __restrict rgb = out_p + y * out_p_stride;
++    auto pair = [&](uint32_t column, bool second) {
++      const int cb = cb_row[column] - 128;
++      const int cr = cr_row[column] - 128;
++      const int dr = (r_cr * cr + 128) >> 8;
++      const int dg = (g_cb * cb + g_cr * cr + 128) >> 8;
++      const int db = (b_cb * cb + 128) >> 8;
++      const uint32_t x = column * 2;
++      const int first = y_row[x];
++      rgb[6 * size_t(column)] = clip_int_u8(first + dr);
++      rgb[6 * size_t(column) + 1] = clip_int_u8(first + dg);
++      rgb[6 * size_t(column) + 2] = clip_int_u8(first + db);
++      if (second) {
++        const int next = y_row[x + 1];
++        rgb[6 * size_t(column) + 3] = clip_int_u8(next + dr);
++        rgb[6 * size_t(column) + 4] = clip_int_u8(next + dg);
++        rgb[6 * size_t(column) + 5] = clip_int_u8(next + db);
+       }
+-
+-      int yv = y_row[x];
+-      uint8_t* rgb = &out_row[3 * x];
+-      rgb[0] = clip_int_u8(yv + r_offset);
+-      rgb[1] = clip_int_u8(yv + g_offset);
+-      rgb[2] = clip_int_u8(yv + b_offset);
++    };
++    for (uint32_t column = 0; column < width / 2; ++column) {
++      pair(column, true);
++    }
++    if (width & 1) {
++      pair(width / 2, false);
+     }
+   }

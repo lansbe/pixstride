@@ -85,7 +85,7 @@ fn direct_strips_preserve_rgb_and_horizontal_prediction_in_both_byte_orders() {
     for le in [true, false] {
         for compressed in [true, false] {
             let (mut bytes, target) = example(le, compressed);
-            let image = image(&mut bytes, &req()).unwrap().unwrap();
+            let image = prepare(&mut bytes, &req()).unwrap().unwrap().image;
             assert!(bytes.is_empty());
             assert_eq!(
                 super::super::raster::export(&image).unwrap().as_ref(),
@@ -102,22 +102,43 @@ fn layout_fallbacks_preserve_input_and_invalid_strips_fail() {
     let ifd = u32::from_le_bytes(original[4..8].try_into().unwrap()) as usize;
     let mut pages = original.clone();
     pages[ifd + 2 + 11 * 12] = 8;
-    assert!(image(&mut pages, &req()).unwrap().is_none());
+    assert!(prepare(&mut pages, &req()).unwrap().is_none());
     let mut extra = original.clone();
     extra[ifd + 2..ifd + 4].copy_from_slice(&34675u16.to_le_bytes());
-    assert!(image(&mut extra, &req()).unwrap().is_none());
+    assert!(prepare(&mut extra, &req()).unwrap().is_none());
     assert_eq!(extra.len(), original.len());
     let mut raw = req();
     raw.extra.raw = true;
     let mut bytes = original.clone();
-    assert!(image(&mut bytes, &raw).unwrap().is_none());
+    assert!(prepare(&mut bytes, &raw).unwrap().is_none());
     assert_eq!(bytes, original);
     let last = parse(&bytes).unwrap().strips.pop().unwrap().end;
     bytes[last - 1] ^= 1;
-    assert!(image(&mut bytes, &req()).is_err());
+    assert!(prepare(&mut bytes, &req()).is_err());
     let mut limit = req();
     limit.extra.max_frame_pixels = 2;
     let mut bytes = original.clone();
-    assert!(image(&mut bytes, &limit).is_err());
+    assert!(prepare(&mut bytes, &limit).is_err());
     assert_eq!(bytes, original);
+}
+
+#[test]
+fn windows_match_rgb_and_check_compressed_strips_beyond_the_crop() {
+    for le in [true, false] {
+        for compressed in [true, false] {
+            let (mut bytes, target) = example(le, compressed);
+            let t = parse(&bytes).unwrap();
+            let expected: Vec<_> = target
+                .chunks_exact(t.width * t.bands)
+                .skip(1)
+                .take(3)
+                .flat_map(|row| row[9..30].iter().copied())
+                .collect();
+            assert_eq!(cropped_strips(&bytes, &t, 3, 1, 7, 3).unwrap(), expected);
+            if compressed {
+                bytes[t.strips.last().unwrap().end - 1] ^= 1;
+                assert!(cropped_strips(&bytes, &t, 3, 1, 7, 3).is_err());
+            }
+        }
+    }
 }

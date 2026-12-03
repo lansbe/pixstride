@@ -240,7 +240,7 @@ pub(super) fn process(mut data: Vec<u8>, r: &Request, mark: &[u8]) -> Result<Nat
     let _cleanup = ThreadCleanup;
     let source_format = sniff(&data).unwrap_or(OutputFormat::Png);
     let decoded_tiff = if source_format == OutputFormat::Tiff {
-        super::tiff_strips::image(&mut data, r)?
+        super::tiff_strips::prepare(&mut data, r)?
     } else {
         None
     };
@@ -253,6 +253,7 @@ pub(super) fn process(mut data: Vec<u8>, r: &Request, mark: &[u8]) -> Result<Nat
     );
     let data = encoded.as_slice();
     let prepared = match source_format {
+        OutputFormat::Tiff => decoded_tiff,
         OutputFormat::Png => super::png_decode::crop_source(data, r)?,
         #[cfg(pixstride_plain_webp)]
         OutputFormat::Webp => super::webp_decode::prepare(&encoded, r)?,
@@ -270,7 +271,7 @@ pub(super) fn process(mut data: Vec<u8>, r: &Request, mark: &[u8]) -> Result<Nat
     } else if source_format == OutputFormat::Png {
         super::png_decode::static_source(data, r)?
     } else {
-        decoded_tiff
+        None
     };
     let ready_static = decoded_static.is_some();
     let (head, svg_source) = if let Some(image) = decoded_static {

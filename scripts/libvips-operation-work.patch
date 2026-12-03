@@ -300,7 +300,27 @@ diff --git a/libvips/foreign/nsgifload.c b/libvips/foreign/nsgifload.c
  }
  
  static gboolean
-@@ -517,8 +520,9 @@
+@@ -473,6 +476,19 @@
+ 	return 0;
+ }
+ 
++/* The nsgif canvas and the output region are separate allocations. Holding the
++ * width in a local and declaring that ownership lets the compiler deinterleave
++ * complete vectors. Keep the three-byte tail within the caller's region. */
++static inline void
++vips_nsgif_rgb_row(VipsPel *restrict dst, const VipsPel *restrict src, int width)
++{
++	for (int x = 0; x < width; x++) {
++		dst[3 * x] = src[4 * x];
++		dst[3 * x + 1] = src[4 * x + 1];
++		dst[3 * x + 2] = src[4 * x + 2];
++	}
++}
++
+ static int
+ vips_foreign_load_nsgif_generate(VipsRegion *out_region,
+ 	void *seq, void *a, void *b, gboolean *stop)
+@@ -517,22 +533,13 @@
  			gif->frame_number = page;
  		}
  
@@ -311,12 +331,27 @@ diff --git a/libvips/foreign/nsgifload.c b/libvips/foreign/nsgifload.c
 +		q = VIPS_REGION_ADDR(out_region, r->left, r->top + y);
  		if (gif->has_transparency)
  			memcpy(q, p, VIPS_REGION_SIZEOF_LINE(out_region));
- 		else {
-@@ -576,6 +580,24 @@
- 	t[0] = vips_image_new();
+-		else {
+-			int i;
+-
+-			for (i = 0; i < r->width; i++) {
+-				q[0] = p[0];
+-				q[1] = p[1];
+-				q[2] = p[2];
+-
+-				q += 3;
+-				p += 4;
+-			}
+-		}
++		else
++			vips_nsgif_rgb_row(q, p, r->width);
+ 	}
+ 
+ 	return 0;
+@@ -577,6 +584,24 @@
  	if (vips_foreign_load_nsgif_set_header(gif, t[0]))
  		return -1;
-+
+ 
 +	/* Decode the requested page once before any parallel region reads.
 +	 * Its immutable bitmap already has the entire canvas in memory.
 +	 */
@@ -334,9 +369,10 @@ diff --git a/libvips/foreign/nsgifload.c b/libvips/foreign/nsgifload.c
 +
 +		return 0;
 +	}
- 
++
  	/* Strips 8 pixels high to avoid too many tiny regions.
  	 */
+ 	if (vips_image_generate(t[0],
 diff --git a/libvips/foreign/svgload.c b/libvips/foreign/svgload.c
 --- a/libvips/foreign/svgload.c
 +++ b/libvips/foreign/svgload.c
@@ -1022,41 +1058,102 @@ diff --git a/libvips/foreign/libnsgif/lzw.c b/libvips/foreign/libnsgif/lzw.c
 --- a/libvips/foreign/libnsgif/lzw.c
 +++ b/libvips/foreign/libnsgif/lzw.c
 @@ -9,6 +9,7 @@
-
+ 
  #include <assert.h>
  #include <stdint.h>
 +#include <string.h>
  #include <stdlib.h>
  #include <stdbool.h>
-
+ 
 @@ -60,6 +61,7 @@
  	uint8_t  first;   /**< First value in entry's entire record. */
  	uint16_t count;   /**< Count of values in this entry's record. */
  	uint16_t extends; /**< Offset in table to previous entry. */
 +	bool uniform; /**< All indices in the phrase are identical. */
  };
-
+ 
  /**
-@@ -289,6 +291,7 @@
-
+@@ -92,6 +94,11 @@
+ 	/** LZW code table. Generated during decode. */
+ 	struct lzw_table_entry table[LZW_TABLE_ENTRY_MAX];
+ 
++	/* Source offsets for prefixes already emitted in the first opaque
++	 * mapping call. No caller-owned pointer survives that call. */
++	uint32_t prefix_offset[LZW_TABLE_ENTRY_MAX];
++	bool first_map;
++
+ 	/** Output value stack. */
+ 	uint8_t stack_base[LZW_TABLE_ENTRY_MAX];
+ };
+@@ -286,9 +293,11 @@
+ 	ctx->eoi_code   = (1 << minimum_code_size) + 1;
+ 
+ 	ctx->output_left = 0;
++	ctx->first_map = true;
+ 
  	/* Initialise the standard table entries */
  	for (uint16_t i = 0; i < ctx->clear_code; i++) {
 +		table[i].uniform = true;
  		table[i].first = i;
  		table[i].value = i;
  		table[i].count = 1;
-@@ -360,6 +363,7 @@
+@@ -360,6 +369,7 @@
  	entry->first = ctx->prev_code_first;
  	entry->count = ctx->prev_code_count + 1;
  	entry->extends = ctx->prev_code;
 +	entry->uniform = ctx->table[ctx->prev_code].uniform && code == entry->first;
-
+ 
  	ctx->table_size++;
  }
-@@ -476,6 +480,11 @@
+@@ -372,6 +382,35 @@
+ 		uint16_t code,
+ 		uint16_t left);
+ 
++/* Each added phrase is the previous phrase plus a single index. Its
++ * prefix therefore already exists in this contiguous opaque output.
++ * Transparent overlays and subsequent buffers use index-chain expansion. */
++static inline uint32_t lzw__opaque_write(struct lzw_ctx *ctx,
++		void *restrict output_data, uint32_t capacity, uint32_t used,
++		uint16_t code, uint16_t length)
++{
++	uint32_t *pixels = output_data;
++	const struct lzw_table_entry *entry = &ctx->table[code];
++	uint32_t take = capacity - used;
++	if (take > length)
++		take = length;
++	ctx->output_code = code;
++	ctx->output_left = length - take;
++	if (entry->uniform) {
++		uint32_t colour = ctx->colour_map[entry->first];
++		for (uint32_t i = 0; i < take; i++)
++			pixels[used + i] = colour;
++	} else {
++		uint32_t prefix = length - 1;
++		uint32_t copied = take < prefix ? take : prefix;
++		memcpy(pixels + used, pixels + ctx->prefix_offset[code],
++				copied * sizeof(*pixels));
++		if (take > prefix)
++			pixels[used + prefix] = ctx->colour_map[entry->value];
++	}
++	return take;
++}
++
+ /**
+  * Get the next LZW code and write its value(s) to output buffer.
+  *
+@@ -415,6 +454,8 @@
+ 
+ 	} else if (ctx->table_size < LZW_TABLE_ENTRY_MAX) {
+ 		uint16_t size = ctx->table_size;
++		if (write_fn == lzw__opaque_write)
++			ctx->prefix_offset[size] = *output_written - ctx->prev_code_count;
+ 		lzw__table_add_entry(ctx, (code < size) ?
+ 				ctx->table[code].first :
+ 				ctx->prev_code_first);
+@@ -476,6 +517,11 @@
  	ctx->output_code = code;
  	ctx->output_left = left;
-
+ 
 +	if (table[code].uniform) {
 +		memset(output_pos, table[code].first, count);
 +		return count;
@@ -1065,11 +1162,18 @@ diff --git a/libvips/foreign/libnsgif/lzw.c b/libvips/foreign/libnsgif/lzw.c
  	/* Skip over any values we don't have space for. */
  	for (unsigned i = left; i != 0; i--) {
  		const struct lzw_table_entry *entry = table + code;
-@@ -556,6 +565,16 @@
-
+@@ -499,6 +545,7 @@
+ {
+ 	const uint32_t output_length = sizeof(ctx->stack_base);
+ 
++	ctx->first_map = false;
+ 	*output_written = 0;
+ 	*output_data = ctx->stack_base;
+ 
+@@ -557,6 +604,16 @@
  	ctx->output_code = code;
  	ctx->output_left = left;
-+
+ 
 +	if (table[code].uniform) {
 +		unsigned index = table[code].first;
 +		if (!ctx->has_transparency || index != ctx->transparency_idx) {
@@ -1079,6 +1183,186 @@ diff --git a/libvips/foreign/libnsgif/lzw.c b/libvips/foreign/libnsgif/lzw.c
 +		}
 +		return count;
 +	}
-
++
  	for (unsigned i = left; i != 0; i--) {
  		const struct lzw_table_entry *entry = table + code;
+ 		code = entry->extends;
+@@ -601,6 +658,19 @@
+ 				ctx->output_code, ctx->output_left);
+ 	}
+ 
++	if (ctx->first_map) {
++		ctx->first_map = false;
++		if (!ctx->has_transparency) {
++			while (*output_written != output_length) {
++				lzw_result res = lzw__decode(ctx, lzw__opaque_write,
++						output_data, output_length, output_written);
++				if (res != LZW_OK)
++					return res;
++			}
++			return LZW_OK;
++		}
++	}
++
+ 	while (*output_written != output_length) {
+ 		lzw_result res = lzw__decode(ctx, lzw__map_write_fn,
+ 				output_data, output_length, output_written);
+diff --git a/libvips/iofuncs/object.c b/libvips/iofuncs/object.c
+--- a/libvips/iofuncs/object.c
++++ b/libvips/iofuncs/object.c
+@@ -225,7 +225,17 @@
+  */
+ static GHashTable *vips__object_nickname_table = NULL;
+ 
+-G_DEFINE_ABSTRACT_TYPE(VipsObject, vips_object, G_TYPE_OBJECT);
++/* Keep stable, contiguous instance arguments in the class traversal order.
++ * The public argument table still maps every GParamSpec to its live instance. */
++typedef struct {
++	VipsArgumentInstance *slots;
++	guint length;
++} VipsObjectPrivate;
++
++G_DEFINE_ABSTRACT_TYPE_WITH_PRIVATE(VipsObject, vips_object, G_TYPE_OBJECT);
++
++static void vips_argument_init(VipsObject *object);
++static GMutex vips_instance_init_lock;
+ 
+ /**
+  * vips_argument_get_id: (skip)
+@@ -540,15 +550,6 @@
+ 	}
+ }
+ 
+-/* Free a VipsArgumentInstance ... VipsArgumentClass can just be g_free()d.
+- */
+-static void
+-vips_argument_instance_free(VipsArgumentInstance *argument_instance)
+-{
+-	vips_argument_instance_detach(argument_instance);
+-	g_free(argument_instance);
+-}
+-
+ VipsArgument *
+ vips__argument_table_lookup(VipsArgumentTable *table, GParamSpec *pspec)
+ {
+@@ -595,22 +596,22 @@
+ 	 */
+ 	g_object_ref(object);
+ 
+-	VIPS_ARGUMENT_FOR_ALL(object,
+-		pspec, argument_class, argument_instance)
+-	{
+-		void *result;
+-
+-		/* argument_instance should not be NULL.
+-		 */
+-		g_assert(argument_instance);
+-
+-		if ((result = fn(object, pspec,
+-				 argument_class, argument_instance, a, b))) {
++	VipsObjectPrivate *priv = vips_object_get_instance_private(object);
++	GSList *p = VIPS_OBJECT_GET_CLASS(object)->argument_table_traverse;
++	for (guint i = 0; p; i++, p = p->next) {
++		vips_argument_init(object);
++		VipsArgumentClass *arg = p->data;
++		VipsArgumentInstance *instance = i < priv->length ? &priv->slots[i] : NULL;
++		/* Preserve lookup semantics if a callback changes class metadata. */
++		if (!instance || instance->argument_class != arg)
++			instance = vips__argument_get_instance(arg, object);
++		g_assert(instance);
++		void *result = fn(object, arg->parent.pspec, arg, instance, a, b);
++		if (result) {
+ 			g_object_unref(object);
+ 			return result;
+ 		}
+ 	}
+-	VIPS_ARGUMENT_FOR_ALL_END
+ 
+ 	g_object_unref(object);
+ 
+@@ -686,53 +687,29 @@
+ static void
+ vips_argument_init(VipsObject *object)
+ {
++	if (g_atomic_pointer_get(&object->argument_table))
++		return;
++	g_mutex_lock(&vips_instance_init_lock);
+ 	if (!object->argument_table) {
+-#ifdef DEBUG
+-		printf("vips_argument_init: ");
+-		vips_object_print_name(object);
+-		printf("\n");
+-#endif /*DEBUG*/
+-
+-		object->argument_table = g_hash_table_new_full(g_direct_hash,
+-			g_direct_equal, NULL,
+-			(GDestroyNotify) vips_argument_instance_free);
+-
+-		/* Make a VipsArgumentInstance for each installed argument
+-		 * property. We can't use vips_argument_map() since that does
+-		 * some sanity checks that won't pass until all arg instance
+-		 * are built.
+-		 */
+-		VIPS_ARGUMENT_FOR_ALL(object,
+-			pspec, argument_class, argument_instance)
+-		{
+-#ifdef DEBUG
+-			printf("vips_argument_init: adding instance argument for %s\n",
+-				g_param_spec_get_name(pspec));
+-#endif /*DEBUG*/
+-
+-			/* argument_instance should be NULL since we've not
+-			 * set it yet.
+-			 */
+-			g_assert(argument_instance == NULL);
+-
+-			argument_instance = g_new(VipsArgumentInstance, 1);
+-
+-			((VipsArgument *) argument_instance)->pspec = pspec;
+-			argument_instance->argument_class = argument_class;
+-			argument_instance->object = object;
+-			/* SET_ALWAYS args default to assigned.
+-			 */
+-			argument_instance->assigned =
+-				argument_class->flags &
+-				VIPS_ARGUMENT_SET_ALWAYS;
+-			argument_instance->close_id = 0;
+-			argument_instance->invalidate_id = 0;
+-
+-			vips_argument_table_replace(object->argument_table,
+-				(VipsArgument *) argument_instance);
++		VipsObjectPrivate *priv = vips_object_get_instance_private(object);
++		GSList *args = VIPS_OBJECT_GET_CLASS(object)->argument_table_traverse;
++		priv->length = g_slist_length(args);
++		priv->slots = g_new0(VipsArgumentInstance, priv->length);
++		VipsArgumentTable *table = g_hash_table_new_full(g_direct_hash,
++			g_direct_equal, NULL, (GDestroyNotify) vips_argument_instance_detach);
++		guint i = 0;
++		for (GSList *p = args; p; p = p->next, i++) {
++			VipsArgumentClass *arg = p->data;
++			VipsArgumentInstance *instance = &priv->slots[i];
++			instance->parent.pspec = arg->parent.pspec;
++			instance->argument_class = arg;
++			instance->object = object;
++			instance->assigned = arg->flags & VIPS_ARGUMENT_SET_ALWAYS;
++			vips_argument_table_replace(table, (VipsArgument *) instance);
+ 		}
+-		VIPS_ARGUMENT_FOR_ALL_END
++		g_atomic_pointer_set(&object->argument_table, table);
+ 	}
++	g_mutex_unlock(&vips_instance_init_lock);
+ }
+ 
+ /**
+@@ -1022,7 +999,11 @@
+ 
+ 	vips_argument_free_all(object);
+ 
++	VipsObjectPrivate *priv = vips_object_get_instance_private(object);
++	VipsArgumentInstance *old = g_steal_pointer(&priv->slots);
++	priv->length = 0;
+ 	VIPS_FREEF(vips_argument_table_destroy, object->argument_table);
++	g_free(old);
+ 
+ 	G_OBJECT_CLASS(vips_object_parent_class)->dispose(gobject);
+ }

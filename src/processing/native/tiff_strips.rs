@@ -180,7 +180,10 @@ impl Drop for Inflater {
     }
 }
 
-pub(super) fn image(data: &mut Vec<u8>, r: &Request) -> Result<Option<VipsImage>, Error> {
+pub(super) fn prepare(
+    data: &mut Vec<u8>,
+    r: &Request,
+) -> Result<Option<super::engine::Prepared>, Error> {
     if !r.strip_metadata
         || !r.strip_color_profile
         || r.extra.keep_copyright
@@ -205,6 +208,40 @@ pub(super) fn image(data: &mut Vec<u8>, r: &Request) -> Result<Option<VipsImage>
     }
     let stride = t.width * t.bands;
     let strip = t.rows * stride;
+    let origin = [t.width as i32, t.height as i32];
+    if let Some(crop) = r.options.crop.filter(|_| {
+        size >= 1024 * 1024
+            && strip <= 2 * 1024 * 1024
+            && r.options.rotation == crate::ops::Rotation::R0
+            && !r.options.flip_horizontal
+            && !r.options.flip_vertical
+            && r.effects.trim.is_none()
+            && !r.extra.crop_smart
+    }) {
+        let selected = super::geometry::selected_crop(origin, r)?;
+        if i64::from(selected[0]) * i64::from(selected[1]) <= pixels as i64 / 2 {
+            let [left, top] =
+                super::geometry::crop_origin(origin, selected, crop.gravity, r.extra.crop_offsets)?;
+            let raster = cropped_strips(
+                data,
+                &t,
+                left as usize,
+                top as usize,
+                selected[0] as usize,
+                selected[1] as usize,
+            )?;
+            let image = import(raster, selected, t.bands)?;
+            let plan = super::scale::Plan::new(selected[0], selected[1], r, false)?;
+            let mut request = super::copy_worker_options(r, r.source.clone());
+            request.options.crop = None;
+            *data = Vec::new();
+            return Ok(Some(super::engine::Prepared {
+                image,
+                origin,
+                adjusted: Some((plan, request)),
+            }));
+        }
+    }
     // Keep unread compressed bytes intact. Some layouts (including raw TIFF)
     // must move forward, and typical compressed strips expand backwards.
     let backward = (1..t.strips.len()).all(|i| i * strip >= t.strips[i - 1].end);
@@ -259,20 +296,81 @@ pub(super) fn image(data: &mut Vec<u8>, r: &Request) -> Result<Option<VipsImage>
         }
     }
     data.truncate(size);
-    let space = if t.bands == 1 {
+    let image = import(std::mem::take(data), origin, t.bands)?;
+    Ok(Some(super::engine::Prepared {
+        image,
+        origin,
+        adjusted: None,
+    }))
+}
+
+fn import(raster: Vec<u8>, dimensions: [i32; 2], bands: usize) -> Result<VipsImage, Error> {
+    let space = if bands == 1 {
         Interpretation::BW
     } else {
         Interpretation::Srgb
     };
-    VipsImage::new_from_owned_u8(
-        std::mem::take(data),
-        t.width as i32,
-        t.height as i32,
-        t.bands as i32,
-    )
-    .and_then(|im| im.copy_with_opts(VOption::new().set("interpretation", space as i32)))
-    .map(Some)
-    .map_err(|_| "native TIFF strip import failed")
+    VipsImage::new_from_owned_u8(raster, dimensions[0], dimensions[1], bands as i32)
+        .and_then(|im| im.copy_with_opts(VOption::new().set("interpretation", space as i32)))
+        .map_err(|_| "native TIFF strip import failed")
+}
+
+/// Validate the sizes and compressed payloads of every strip. Horizontal
+/// prediction only needs reconstruction up to the right edge of visible rows.
+fn cropped_strips(
+    data: &[u8],
+    t: &Raster,
+    left: usize,
+    top: usize,
+    width: usize,
+    height: usize,
+) -> Result<Vec<u8>, Error> {
+    let stride = t.width * t.bands;
+    let out_stride = width * t.bands;
+    let mut output = Vec::new();
+    output
+        .try_reserve_exact(out_stride * height)
+        .map_err(|_| "TIFF crop allocation failed")?;
+    let mut decoder = if t.deflate {
+        Some(Inflater::new()?)
+    } else {
+        None
+    };
+    let mut scratch = if t.deflate {
+        vec![0; t.rows * stride]
+    } else {
+        Vec::new()
+    };
+    let right = (left + width) * t.bands;
+    for (i, src) in t.strips.iter().enumerate() {
+        let start = i * t.rows;
+        let count = t.rows.min(t.height - start);
+        let len = count * stride;
+        let kept =
+            top.saturating_sub(start).min(count)..(top + height).saturating_sub(start).min(count);
+        let rows = if let Some(inflater) = &mut decoder {
+            inflater.bytes(&data[src.clone()], &mut scratch[..len])?;
+            if t.predictor {
+                for y in kept.clone() {
+                    crate::png::undo_horizontal_prediction(
+                        &mut scratch[y * stride..y * stride + right],
+                        t.bands,
+                    );
+                }
+            }
+            &scratch[..len]
+        } else {
+            if src.len() != len {
+                return Err("invalid TIFF uncompressed strip");
+            }
+            &data[src.clone()]
+        };
+        for y in kept {
+            let begin = y * stride;
+            output.extend_from_slice(&rows[begin + left * t.bands..begin + right]);
+        }
+    }
+    Ok(output)
 }
 
 #[cfg(test)]

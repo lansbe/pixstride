@@ -74,7 +74,7 @@ the runtime image. Replaceable shared libraries live in `/opt/pixstride-codecs/l
 libheif registers dav1d and AOM for AV1 and x265/libde265 for HEVC internally.
 The Linux build includes a Pixstride modification dated 2026-11-29 to the
 libheif dav1d adapter. It uses one codec thread when the caller leaves the count
-unspecified. The patch and checksum accompany libheif's original source under
+unspecified. A second change pairs adjacent pixels in the full-range YCbCr 4:2:0 to RGB24 conversion and retains per-channel rounding and clipping. The patch and checksum accompany libheif's original source under
 `/usr/share/doc/pixstride/codecs/`.
 
 Ubuntu supplies `libdav1d7` (BSD-2-Clause, VideoLAN and dav1d authors). The
@@ -92,7 +92,7 @@ Rust implementation.
 The Docker image dynamically links libvips 8.18.7 (LGPL-2.1) and
 Quantizr 1.4.3 (MIT, Sergey Alexandrovich). Quantizr supplies the general PNG
 palette quantization backend. libvips and its modules are rebuilt together;
-the build applies `libvips-operation-work.patch` to bypass operation-cache bookkeeping when its entry limit is zero, allocate aligned reduction coefficients in contiguous blocks and reuse uncoded inputs during resampling, and accumulate vertical integer reductions in bounded strips. Single-page GIF and HEIF loads read from the decoded canvas or plane. The GIF decoder expands uniform LZW phrases in bounded runs and preserves transparent indices. Still WebP can decode into its final memory buffer. The SVG loader reuses an exclusively owned header document when reopening the same immutable source at a different scale. The source and target registries reuse sorted codec descriptors. Small still HEIF images can render into the encoder plane. Still WebP can import a complete output strip and omit remuxing when there are no metadata chunks. The patch is distributed with libvips under its LGPL-2.1 terms. All native format capabilities are checked before packaging.
+the build applies `libvips-operation-work.patch` to bypass operation-cache bookkeeping when its entry limit is zero, allocate aligned reduction coefficients in contiguous blocks and reuse uncoded inputs during resampling, and accumulate vertical integer reductions in bounded strips. Single-page GIF and HEIF loads read from the decoded canvas or plane. The GIF decoder expands uniform runs and reuses already decoded phrase prefixes on the first opaque canvas. Opaque GIF rows can pack multiple RGB pixels at a time. Native objects allocate stable argument instances in one block. Still WebP can decode into its final memory buffer. The SVG loader reuses an exclusively owned header document when reopening the same immutable source at a different scale. The source and target registries reuse sorted codec descriptors. Small still HEIF images can render into the encoder plane. Still WebP can import a complete output strip and omit remuxing when there are no metadata chunks. The patch is distributed with libvips under its LGPL-2.1 terms. All native format capabilities are checked before packaging.
 
 Exact corresponding source archives, the downstream patch, checksums, license texts, upstream source
 URLs and `scripts/build_native_vips.sh` are included under
