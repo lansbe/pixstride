@@ -6,6 +6,8 @@ Notable changes are recorded here for users, following [Keep a Changelog](https:
 
 ### Added
 
+- Reduce native codec discovery, still AVIF and WebP encoding overhead, and intermediate RGBA filter work.
+
 - Archive the 600 native V3.2 shards from unreleased candidate `3a2f4cd`. It qualified in 5,329/10,000 cases (53.29%) against imgproxy 4.0.25. The previous candidate qualified in 1,899 under the same rule. [Benchmark results](BENCHMARKS_V3.md)
 - Benchmark V3 protocol 3.2 accepts measured zero pairs for swap, disk reads and disk writes. All twelve CPU, RAM, latency and output comparisons still apply. Historical campaigns retain their original scoring and can be replayed with the new rule.
 - For eligible JPEG crops, map gravity and offsets to the stored axes before resizing. The crop now accounts for EXIF orientation, requested quarter-turns and flips in their display order. This changes the pixels and ETags of previously misaligned crops.

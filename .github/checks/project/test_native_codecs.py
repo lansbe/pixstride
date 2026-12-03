@@ -47,6 +47,27 @@ class NativeCodecsTests(unittest.TestCase):
 
     @unittest.skipUnless(os.environ.get('PIXSTRIDE_CODEC_TEST_PREFIX'),
                          'requires the native Linux codec build')
+    def test_saver_discovery_observes_block_and_unblock(self):
+        import ctypes as c
+        vips = c.CDLL('libvips.so.42')
+        vips.vips_init.argtypes = [c.c_char_p]
+        self.assertEqual(vips.vips_init(b'pixstride-discovery-test'), 0)
+        find = vips.vips_foreign_find_save_target
+        find.argtypes, find.restype = [c.c_char_p], c.c_char_p
+        block = vips.vips_operation_block_set
+        block.argtypes, block.restype = [c.c_char_p, c.c_int], None
+        saver = find(b'.webp')
+        self.assertTrue(saver)
+        try:
+            block(saver, 1)
+            self.assertIsNone(find(b'.webp'))
+        finally:
+            block(saver, 0)
+            vips.vips_error_clear()
+        self.assertEqual(find(b'.webp'), saver)
+
+    @unittest.skipUnless(os.environ.get('PIXSTRIDE_CODEC_TEST_PREFIX'),
+                         'requires the native Linux codec build')
     def test_installed_stack_encodes_and_decodes_avif_and_heic(self):
         result = subprocess.run([sys.executable, str(CHECK), '--codec-prefix',
                                  os.environ['PIXSTRIDE_CODEC_TEST_PREFIX']],

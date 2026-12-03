@@ -1,10 +1,8 @@
 //! Native geometry uses the same bounded plans as the builtin engine.
-#[path = "rgba8.rs"]
-mod rgba8;
 #[path = "geometry_transform.rs"]
 mod transform;
 
-use super::engine::checked;
+use super::{engine::checked, rgba8};
 use crate::{ops as plan, request::Request, Error};
 use libvips::{
     enums::{BandFormat, Extend, Interpretation, Kernel},
