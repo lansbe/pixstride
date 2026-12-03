@@ -57,6 +57,11 @@ fn load_with_owner(
         if data.len() > crate::MAX_FILE {
             return Err("input exceeds file limit");
         }
+        // Small BMPs fit comfortably in one packed raster. For larger sources,
+        // retain the validated file and convert only the rows a region requests.
+        if let Some(bytes) = owner.filter(|b| b.len() >= 1024 * 1024) {
+            return super::bmp_source::load(bytes);
+        }
         let (width, height, bands, pixels) = crate::image::BmpView::parse(data)?.decode_native()?;
         return VipsImage::new_from_owned_u8(pixels, width as i32, height as i32, bands)
             .and_then(|i| {

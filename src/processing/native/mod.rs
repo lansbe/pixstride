@@ -9,6 +9,8 @@ use crate::{
 mod bmp_encode;
 #[cfg(feature = "native-codecs")]
 mod bmp_gray;
+#[cfg(feature = "native-codecs")]
+mod bmp_source;
 pub(crate) mod capabilities;
 #[cfg(feature = "native-codecs")]
 mod composite;
