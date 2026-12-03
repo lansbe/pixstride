@@ -43,8 +43,14 @@ The first optimized candidate completed all twelve comparisons for 1,500 workloa
 
 Candidate `5811ccd` reduced repeated loader and encoder work. Across 142 retained protocol 3.2 shards, 1,044 distinct cases already missed at least one required comparison. That caps its full-catalog score at 8,956/10,000. Of the 2,300 cases with all 12 comparisons, 1,303 passed. The campaign ended early once the 9,001-case target was out of reach. The archive records the individual loss witnesses and 1,022,400 timed requests. [Raw measurements and loss witnesses](benchmarks/results/v3/interim-5811ccd/upper-bound.json) · [Native campaign](https://github.com/lansbe/pixstride/actions/runs/47177816958)
 
-The next candidate, `7e19a55`, was stopped after 149 native shards. They cover 2,600 distinct cases and 1,072,800 timed responses. Of the 2,400 cases with all twelve comparisons, 1,461 qualified. Among these fully measured cases, 668 had previously missed CPU alone on `3a2f4cd` and 198 now passed every criterion. The 1,012 distinct witnessed failures cap the full-catalog result at 8,988 wins. [Raw observations and per-case witnesses](benchmarks/results/v3/interim-7e19a55) · [Native campaign](https://github.com/lansbe/pixstride/actions/runs/47192106302)
+### Intermediate candidate `7e19a55`
 
+Candidate `7e19a55` was stopped after 149 native shards. They cover 2,600 distinct cases and 1,072,800 timed responses. Of the 2,400 cases with all twelve comparisons, 1,461 qualified. Among these fully measured cases, 668 had previously missed CPU alone on `3a2f4cd` and 198 now passed every criterion. The 1,012 distinct witnessed failures cap the full-catalog result at 8,988 wins. [Raw observations and per-case witnesses](benchmarks/results/v3/interim-7e19a55) · [Native campaign](https://github.com/lansbe/pixstride/actions/runs/47192106302)
+
+
+### Intermediate candidate `f6a8e9c`
+
+The 181 completed native shards cover 3,100 distinct cases and 1,303,200 timed responses. Of the 3,000 cases with all twelve comparisons, 2,001 passed. This includes 382 of the 840 fully measured cases that previously missed CPU alone on `3a2f4cd`. The 1,024 distinct witnessed failures cap this candidate at 8,976 wins across the frozen catalog. [Raw observations and per-case witnesses](benchmarks/results/v3/interim-f6a8e9c) · [Native campaign](https://github.com/lansbe/pixstride/actions/runs/47200209728)
 
 ## Historical resource qualification in protocol 3.1
 
