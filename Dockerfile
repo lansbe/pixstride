@@ -29,6 +29,11 @@ COPY scripts/libvips-operation-work.patch /usr/local/bin/
 RUN sh /usr/local/bin/build-native-vips /opt/pixstride-codecs
 ENV VIPS_PLUGIN_PATH=/opt/pixstride-codecs/lib/vips-modules-8.18
 
+FROM vips-build AS vector-build
+COPY scripts/build_native_svg.sh scripts/thorvg-fractional-rectangle.patch /src/
+COPY src/processing/native/svg_geometry.c /src/
+RUN sh /src/build_native_svg.sh /vector-runtime
+
 FROM ubuntu:26.04@sha256:d66b366dac61b575bee2aef07e9c26e8070096fbe84a3d4d3eb0da069b5d76db AS codec-runtime
 # The base image includes Pebble, while Pixstride is the runtime entry point.
 RUN apt-get update && apt-get upgrade -y && apt-get install -y --no-install-recommends \
@@ -40,6 +45,8 @@ COPY --from=codecs-build /runtime/lib/ /opt/pixstride-codecs/lib/
 COPY --from=codecs-build /runtime/share/ /usr/share/
 COPY --from=vips-build /vips-runtime/lib/ /opt/pixstride-codecs/lib/
 COPY --from=vips-build /vips-runtime/share/ /usr/share/
+COPY --from=vector-build /vector-runtime/lib/ /opt/pixstride-codecs/lib/
+COPY --from=vector-build /vector-runtime/share/ /usr/share/
 COPY scripts/build_native_vips.sh /usr/share/doc/pixstride/vips/build_native_vips.sh
 COPY scripts/build_native_codecs.sh /usr/share/doc/pixstride/codecs/build_native_codecs.sh
 COPY THIRD_PARTY_NOTICES.md /usr/share/doc/pixstride/THIRD_PARTY_NOTICES.md
@@ -54,6 +61,8 @@ RUN PIXSTRIDE_CODEC_TEST_PREFIX=/opt/pixstride-codecs python3 -m unittest discov
     && python3 /checks/scripts/native_codecs_check.py > /codec-check.json
 
 FROM vips-build AS compile
+COPY --from=vector-build /vector-runtime/lib/ /opt/pixstride-codecs/lib/
+RUN test -s /opt/pixstride-codecs/lib/libpixstride-svg.so.1
 WORKDIR /build
 COPY Cargo.toml Cargo.lock build.rs ./
 COPY vendor ./vendor

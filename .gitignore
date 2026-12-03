@@ -44,6 +44,8 @@
 !/scripts/libheif-dav1d-threads.patch
 !/scripts/libvips-operation-work.patch
 !/scripts/build_native_vips.sh
+!/scripts/build_native_svg.sh
+!/scripts/thorvg-fractional-rectangle.patch
 !/vendor/
 !/vendor/rs-vips/
 !/vendor/rs-vips/Cargo.toml
@@ -62,6 +64,7 @@
 !/src/**/*.rs
 !/src/processing/native/rgba8.c
 !/src/processing/native/bmp_rows.c
+!/src/processing/native/svg_geometry.c
 !/.github/
 !/.github/workflows/
 !/.github/workflows/container.yml

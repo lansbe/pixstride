@@ -6,6 +6,7 @@ Notable changes are recorded here for users, following [Keep a Changelog](https:
 
 ### Added
 
+- Render supported static SVG geometry with a bounded CPU renderer in Linux images. Fonts, external resources, complex paint and other viewports retain their existing handling.
 - Reduce native codec discovery, still AVIF and WebP encoding overhead, and intermediate RGBA filter work.
 
 - Decode plain 16-bit grayscale PNGs directly to the requested eight-bit intensity. Large inputs use bounded strips, and every row and checksum is validated before cropping. Reuse decoded static PNGs for header information when their metadata and dimensions permit it.

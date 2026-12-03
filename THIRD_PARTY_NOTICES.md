@@ -101,3 +101,12 @@ stages. Runtime libraries and modules live in `/opt/pixstride-codecs/lib/`.
 
 - libvips source: https://github.com/libvips/libvips/releases/tag/v8.18.7
 - Quantizr source commit: https://github.com/DarthSim/quantizr/tree/cfb26aaf3039ac1179d42a66cc7988c8c6feeba9
+
+
+## ThorVG
+
+The Linux image uses ThorVG 1.1.4 (MIT, ThorVG Project) for static SVG geometry.
+Its CPU renderer is built with the SVG loader, file access disabled, and a patch
+that preserves fractional edge coverage on axis-aligned rectangles. The runtime
+contains the license, upstream source, patch, and build inputs under
+`/usr/share/doc/pixstride/svg/`. [Upstream release](https://github.com/thorvg/thorvg/releases/tag/v1.1.4)

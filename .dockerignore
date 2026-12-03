@@ -25,6 +25,7 @@
 !src/**/*.rs
 !src/processing/native/rgba8.c
 !src/processing/native/bmp_rows.c
+!src/processing/native/svg_geometry.c
 !/.github/
 !/.github/checks/
 !/.github/checks/abi/
@@ -42,3 +43,5 @@
 !/.github/checks/project/
 !/.github/checks/project/test_native_codecs.py
 !scripts/build_native_vips.sh
+!scripts/build_native_svg.sh
+!scripts/thorvg-fractional-rectangle.patch

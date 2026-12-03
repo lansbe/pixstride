@@ -64,6 +64,12 @@ mod shared;
 mod svg;
 #[cfg(feature = "native-codecs")]
 mod svg_alpha;
+#[cfg(all(
+    feature = "native-codecs",
+    target_os = "linux",
+    target_endian = "little"
+))]
+mod svg_geometry;
 #[cfg(feature = "native-codecs")]
 mod worker;
 
