@@ -1528,6 +1528,7 @@ dependencies = [
  "crc32fast",
  "dotenvy",
  "fast_image_resize",
+ "flate2",
  "futures-util",
  "gif",
  "http",

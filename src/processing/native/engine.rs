@@ -236,7 +236,15 @@ pub(super) fn process(mut data: Vec<u8>, r: &Request, mark: &[u8]) -> Result<Nat
     );
     let data = encoded.as_slice();
     let source_format = sniff(data).unwrap_or(OutputFormat::Png);
-    let (head, svg_source) = if source_format == OutputFormat::Svg {
+    let decoded_png = if source_format == OutputFormat::Png {
+        super::png_decode::static_source(data, r)?
+    } else {
+        None
+    };
+    let ready_png = decoded_png.is_some();
+    let (head, svg_source) = if let Some(image) = decoded_png {
+        (image, None)
+    } else if source_format == OutputFormat::Svg {
         let (head, source) = super::svg::header(&encoded, r.extra.encoding.sanitize_svg)?;
         (head, Some(source))
     } else {
@@ -329,7 +337,9 @@ pub(super) fn process(mut data: Vec<u8>, r: &Request, mark: &[u8]) -> Result<Nat
         // Scope the header owner here: a reduced loader must not leave a second
         // source graph alive through encoding.
         let head = head;
-        if animated {
+        if ready_png {
+            head
+        } else if animated {
             load_with_owner(
                 data,
                 count,
@@ -366,9 +376,7 @@ pub(super) fn process(mut data: Vec<u8>, r: &Request, mark: &[u8]) -> Result<Nat
             && head.get_typeof("icc-profile-data").unwrap_or(0) == 0
             && (!r.auto_rotate || head.get_int("orientation").unwrap_or(1) == 1)
         {
-            if let Some(image) = super::png_gray16::try_load(&encoded, &head, r)? {
-                image
-            } else if let Some((image, plan)) = super::png_decode::try_load(data, r)? {
+            if let Some((image, plan)) = super::png_decode::try_load(data, r)? {
                 decoded_plan = plan;
                 image
             } else {

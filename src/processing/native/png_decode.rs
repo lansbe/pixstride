@@ -184,6 +184,55 @@ fn decode_raster(
     }))
 }
 
+/// A completely decoded static raster can supply the native header as well
+/// as the pixels. Ancillary chunks keep the libvips header's metadata policy.
+pub(super) fn static_source(data: &[u8], r: &Request) -> Result<Option<VipsImage>, Error> {
+    use crate::request::OutputFormat;
+    if !data.starts_with(b"\x89PNG\r\n\x1a\n")
+        || r.extra.raw
+        || r.extra.skip.contains(&OutputFormat::Png)
+        || !r.strip_metadata
+        || !r.strip_color_profile
+        || r.extra.preserve_hdr
+        || r.extra.keep_copyright
+    {
+        return Ok(None);
+    }
+    if data.get(24) == Some(&16) {
+        return super::png_gray16::try_load(data, r);
+    }
+    // RGBA-to-JPEG may be resized during import. The header must describe the
+    // original image in that case, for source accounting and response metadata.
+    if data.get(24) != Some(&8)
+        || (data.get(25) == Some(&6) && r.format == Some(OutputFormat::Jpeg))
+    {
+        return Ok(None);
+    }
+    let mut at = 8;
+    loop {
+        let Some(header) = data.get(at..at + 8) else {
+            return Ok(None);
+        };
+        let size = u32::from_be_bytes(header[..4].try_into().unwrap()) as usize;
+        let Some(next) = at
+            .checked_add(12)
+            .and_then(|i| i.checked_add(size))
+            .filter(|&i| i <= data.len())
+        else {
+            return Err("truncated PNG chunk");
+        };
+        match &header[4..] {
+            b"IHDR" | b"PLTE" | b"IDAT" => at = next,
+            b"IEND" if next == data.len() => break,
+            _ => return Ok(None),
+        }
+    }
+    Ok(try_load(data, r)?.map(|(image, plan)| {
+        debug_assert!(plan.is_none());
+        image
+    }))
+}
+
 pub(super) fn try_load(
     data: &[u8],
     r: &Request,
@@ -280,6 +329,31 @@ mod tests {
         assert_eq!(decoded.dimensions, [2, 1]);
         assert_eq!(decoded.bands, 4);
         assert_eq!(decoded.pixels, [255, 0, 0, 128, 2, 3, 4, 0]);
+    }
+
+    #[test]
+    fn static_header_reuse_respects_source_and_metadata_semantics() {
+        super::super::engine::initialize().unwrap();
+        let source = sample();
+        let mut r = request();
+        let header = static_source(&source, &r).unwrap().unwrap();
+        assert_eq!((header.get_width(), header.get_height()), (2, 1));
+        assert!(static_source(b"P6\n1 1\n255\nabc", &r).unwrap().is_none());
+        let mut corrupt = source.clone();
+        corrupt[29] ^= 1;
+        assert!(static_source(&corrupt, &r).is_err());
+        let mut annotated = source[..source.len() - 12].to_vec();
+        let text = b"tEXtk\0v";
+        annotated.extend_from_slice(&3u32.to_be_bytes());
+        annotated.extend_from_slice(text);
+        annotated.extend_from_slice(&crc32fast::hash(text).to_be_bytes());
+        annotated.extend_from_slice(&source[source.len() - 12..]);
+        assert!(static_source(&annotated, &r).unwrap().is_none());
+        r.extra.raw = true;
+        assert!(static_source(&source, &r).unwrap().is_none());
+        r.extra.raw = false;
+        r.extra.skip.push(request::OutputFormat::Png);
+        assert!(static_source(&source, &r).unwrap().is_none());
     }
 
     #[test]

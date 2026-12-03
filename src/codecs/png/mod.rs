@@ -145,6 +145,7 @@ pub(crate) use inflate_icc_bounded::*;
 mod stream_rows;
 pub(crate) use stream_rows::*;
 mod parsed_png;
+mod sub_row;
 pub(crate) use parsed_png::*;
 mod decode;
 pub(crate) use decode::*;

@@ -4,9 +4,7 @@ use libvips::{enums::Interpretation, VipsImage};
 
 fn decode(data: &[u8], r: &Request) -> Result<Option<VipsImage>, crate::Error> {
     engine::initialize()?;
-    let owned = std::sync::Arc::new(data.to_vec());
-    let head = super::super::shared::load(&owned, libvips::voption::VOption::new())?;
-    super::try_load(&owned, &head, r)
+    super::try_load(data, r)
 }
 
 fn request(ops: &str, format: &str) -> Request {
@@ -106,7 +104,7 @@ fn gray16_declines_metadata_transparency_animation_and_other_precision() {
     let bare = samples(512, 512);
     assert!(decode(&samples(511, 512), &request("", "png"))
         .unwrap()
-        .is_none());
+        .is_some());
     let r = request("", "png");
     for (kind, payload) in [
         (b"gAMA", &45455u32.to_be_bytes()[..]),
@@ -210,4 +208,63 @@ fn gray16_rows_and_trailer_are_validated_before_cropping() {
     limited.extra.max_source_pixels = crate::MAX_PIXELS;
     limited.extra.max_frame_pixels = 512 * 512 - 1;
     assert!(decode(&data, &limited).is_err());
+}
+
+#[test]
+fn split_idat_preserves_pixels_and_rejects_unused_compressed_bytes() {
+    let original = samples(7, 11);
+    let len = u32::from_be_bytes(original[33..37].try_into().unwrap()) as usize;
+    let payload = &original[41..41 + len];
+    let r = request("", "png");
+    let reference = decode(&original, &r).unwrap().unwrap().write_to_memory();
+    let build = |tail: &[u8]| {
+        let mut data = original[..33].to_vec();
+        for part in [&payload[..1], &[], &payload[1..], tail] {
+            chunk(&mut data, b"IDAT", part);
+        }
+        chunk(&mut data, b"IEND", &[]);
+        data
+    };
+    assert_eq!(
+        decode(&build(&[]), &r).unwrap().unwrap().write_to_memory(),
+        reference
+    );
+    assert!(decode(&build(&[1]), &r).is_err());
+}
+
+#[test]
+fn strips_validate_filter_history_length_and_the_final_checksum() {
+    let (w, h) = (413, 257);
+    let row = 2 * w + 1;
+    let mut filtered: Vec<u8> = (0..row * h).map(|i| (i * 173 + i / 17) as u8).collect();
+    for (y, scan) in filtered.chunks_exact_mut(row).enumerate() {
+        scan[0] = (y % 5) as u8;
+    }
+    let table: Vec<_> = (0..65536usize).map(|v| (v / 257) as u8).collect();
+    let zlib = crate::deflate_encode::compress(&filtered).unwrap();
+    let full = super::stream_gray(&zlib, w, h, &table).unwrap();
+    let mut expected = filtered.clone();
+    crate::png::reconstruct(&mut expected, h, row - 1, 2).unwrap();
+    let expected: Vec<_> = expected
+        .chunks_exact(row)
+        .flat_map(|scan| scan[1..].chunks_exact(2))
+        .map(|s| table[usize::from(u16::from_be_bytes([s[0], s[1]]))])
+        .collect();
+    assert_eq!(expected, full);
+    for input in [&zlib[..zlib.len() - 1], &[zlib.as_slice(), &[0]].concat()] {
+        assert!(super::stream_gray(input, w, h, &table).is_err());
+    }
+    let mut invalid = zlib.clone();
+    *invalid.last_mut().unwrap() ^= 1;
+    assert!(super::stream_gray(&invalid, w, h, &table).is_err());
+    assert!(super::stream_gray(&zlib, w, h - 1, &table).is_err());
+    assert!(super::stream_gray(&zlib, w, h + 1, &table).is_err());
+    filtered[(h - 1) * row] = 5;
+    assert!(super::stream_gray(
+        &crate::deflate_encode::compress(&filtered).unwrap(),
+        w,
+        h,
+        &table
+    )
+    .is_err());
 }

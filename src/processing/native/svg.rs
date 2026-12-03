@@ -132,11 +132,16 @@ pub(super) fn validate_document(doc: &roxmltree::Document<'_>) -> Result<(), Err
             return Err("active SVG content unsupported");
         }
         for a in node.attributes() {
-            let name = a.name().to_ascii_lowercase();
-            if name.starts_with("on") || name == "base" {
+            let name = a.name();
+            if name
+                .as_bytes()
+                .get(..2)
+                .is_some_and(|prefix| prefix.eq_ignore_ascii_case(b"on"))
+                || name.eq_ignore_ascii_case("base")
+            {
                 return Err("active SVG attribute unsupported");
             }
-            if matches!(name.as_str(), "href" | "src") {
+            if name.eq_ignore_ascii_case("href") || name.eq_ignore_ascii_case("src") {
                 if !reference(a.value()) {
                     return Err("external SVG references unsupported");
                 }

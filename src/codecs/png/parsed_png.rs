@@ -263,6 +263,10 @@ pub(crate) fn reconstruct(
         if filter == 0 || (filter == 2 && y == 0) {
             continue;
         }
+        if filter == 1 || (filter == 4 && y == 0) {
+            super::sub_row::unfilter(&mut bytes[start..start + stride], channels);
+            continue;
+        }
         if filter == 2 {
             // Up has no dependency between bytes in the current row. Split at
             // its start so the reconstructed previous row and destination are
