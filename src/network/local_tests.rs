@@ -192,3 +192,68 @@ fn accelerated_local_files_keep_compatibility_metadata_checks() {
     request.extra.accelerated = false;
     assert!(!eligible(b"GIF89a", &request));
 }
+
+#[cfg(feature = "native-codecs")]
+#[test]
+fn large_local_images_preserve_the_metadata_and_png_identity_paths() {
+    use crate::request::{self, Config, OutputFormat};
+    let config = Config::unsafe_local().with_engine("auto").unwrap();
+    let mut r = request::parse("/unsafe/plain/local:///input@jpg", &config).unwrap();
+    let eligible = |bytes: &[u8], request: &request::Request| {
+        let f = Fixture::new(bytes);
+        let file = LocalFile::new(File::open(&f.0).unwrap(), MAX_SOURCE).unwrap();
+        file.needs_worker(request).unwrap()
+    };
+    let large = 1024 * 1024;
+    let mut jpeg = vec![0xff, 0xd8, 0xff, 0xda, 0, 8, 1, 1, 0, 0, 63, 0];
+    jpeg.resize(large, 0);
+    assert!(eligible(&jpeg, &r));
+    assert!(!eligible(&jpeg[..large - 1], &r));
+    r.format = Some(OutputFormat::Png);
+    assert!(!eligible(&jpeg, &r));
+    r.format = Some(OutputFormat::Jpeg);
+    // The SOS is outside the bounded prefix. Retain full header parsing.
+    jpeg[3..6].copy_from_slice(&[0xe0, 0x10, 0x01]);
+    jpeg[4101..4103].copy_from_slice(&[0xff, 0xd9]);
+    assert!(!eligible(&jpeg, &r));
+    jpeg[3..6].copy_from_slice(&[0xe2, 0, 16]);
+    jpeg[6..20].copy_from_slice(b"ICC_PROFILE\0\x01\x01");
+    jpeg[20..22].copy_from_slice(&[0xff, 0xd9]);
+    assert!(!eligible(&jpeg, &r));
+
+    fn chunk(bytes: &mut Vec<u8>, kind: &[u8; 4], data: &[u8]) {
+        bytes.extend_from_slice(&(data.len() as u32).to_be_bytes());
+        let start = bytes.len();
+        bytes.extend_from_slice(kind);
+        bytes.extend_from_slice(data);
+        let crc = crc32fast::hash(&bytes[start..]);
+        bytes.extend_from_slice(&crc.to_be_bytes());
+    }
+    let mut png = b"\x89PNG\r\n\x1a\n".to_vec();
+    chunk(&mut png, b"IHDR", &[0, 0, 0, 1, 0, 0, 0, 1, 8, 3, 0, 0, 0]);
+    chunk(&mut png, b"PLTE", &[20, 100, 240]);
+    chunk(&mut png, b"IDAT", &vec![0; large]);
+    chunk(&mut png, b"IEND", &[]);
+    assert!(eligible(&png, &r));
+    r.format = None;
+    assert!(!eligible(&png, &r));
+    r.format = Some(OutputFormat::Png);
+    assert!(!eligible(&png, &r));
+    r.format = Some(OutputFormat::Jpeg);
+    assert!(!eligible(&png[..png.len() - 1], &r));
+    png.push(0);
+    assert!(!eligible(&png, &r));
+    png.pop();
+    png[29] ^= 1;
+    assert!(!eligible(&png, &r));
+    png[29] ^= 1;
+    png[37..41].copy_from_slice(b"iCCP");
+    assert!(!eligible(&png, &r));
+    png.truncate(33);
+    for _ in 0..1024 {
+        chunk(&mut png, b"IDAT", &[]);
+    }
+    chunk(&mut png, b"IDAT", &vec![0; large]);
+    chunk(&mut png, b"IEND", &[]);
+    assert!(!eligible(&png, &r));
+}

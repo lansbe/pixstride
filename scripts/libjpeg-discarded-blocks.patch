@@ -24,7 +24,7 @@
    dtbl->pub = htbl;             /* fill in back link */
  
    /* Figure C.1: make table of Huffman code length for each symbol */
-@@ -651,6 +655,38 @@
+@@ -651,6 +655,42 @@
  }
  
  
@@ -47,7 +47,11 @@
 +      unsigned entry = (unsigned)table->lookup[peek];
 +      unsigned length = entry >> HUFF_LOOKAHEAD;
 +      unsigned size = entry & 15, run = (entry >> 4) & 15;
-+      if (length > HUFF_LOOKAHEAD || used + length + size > AC_SKIP_BITS) break;
++      /* Magnitude bits of a discarded coefficient have no value to store.
++       * Its Huffman code must fit in the prefix. Up to 16 total bits are
++       * always present after FILL_BIT_BUFFER_FAST, also on 32-bit builds. */
++      if (length > HUFF_LOOKAHEAD || used + length > AC_SKIP_BITS ||
++          used + length + size > 16) break;
 +      used += length + size;
 +      if (size == 0 && run != 15) {
 +        end = 1;
@@ -55,7 +59,7 @@
 +      }
 +      positions += run + 1;
 +    }
-+    table->ac_skip[key] = (unsigned short)(used | (end << 4) | (positions << 5));
++    table->ac_skip[key] = (unsigned short)(used | (end << 5) | (positions << 6));
 +  }
 +  table->ac_skip_ready = TRUE;
 +}
@@ -63,7 +67,7 @@
  #if defined(__has_feature)
  #if __has_feature(undefined_behavior_sanitizer)
  __attribute__((no_sanitize("signed-integer-overflow"),
-@@ -717,7 +753,23 @@
+@@ -717,7 +757,23 @@
  
      } else {
  
@@ -75,8 +79,8 @@
 +        if (actbl->ac_skip_ready) {
 +          FILL_BIT_BUFFER_FAST
 +          unsigned entry = actbl->ac_skip[PEEK_BITS(AC_SKIP_BITS)];
-+          unsigned nbits = entry & 15, end = entry & 16;
-+          int next = k + (int)(entry >> 5);
++          unsigned nbits = entry & 31, end = entry & 32;
++          int next = k + (int)(entry >> 6);
 +          if (nbits && (next < DCTSIZE2 || (next == DCTSIZE2 && !end))) {
 +            DROP_BITS(nbits);
 +            if (end) break;

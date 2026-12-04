@@ -252,6 +252,23 @@ impl LocalFile {
             // The compatibility facade has no built-in image shortcut for
             // these inputs in accelerated mode. Establish that its metadata
             // checks would succeed before streaming directly to the worker.
+            Some(OutputFormat::Jpeg)
+                if self.len() >= 1024 * 1024 && request.format != Some(OutputFormat::Png) =>
+            {
+                // The parser returns success only at SOS or EOI. A short
+                // prefix therefore cannot hide a later pre-scan metadata error.
+                let mut prefix = [0; 4096];
+                prefix[..header.len()].copy_from_slice(header);
+                self.read_exact_at(&mut prefix[header.len()..], header.len())?;
+                Ok(crate::metadata::jpeg_metadata(&prefix, true)
+                    .is_ok_and(|metadata| metadata.icc.is_none()))
+            }
+            Some(OutputFormat::Png)
+                if self.len() >= 1024 * 1024
+                    && request.format.is_some_and(|f| f != OutputFormat::Png) =>
+            {
+                self.has_plain_png_chunks()
+            }
             Some(OutputFormat::Gif) => Ok(true),
             Some(OutputFormat::Bmp) if header.len() >= 18 => {
                 let dib = u32::from_le_bytes(header[14..18].try_into().unwrap());
@@ -260,6 +277,41 @@ impl LocalFile {
             Some(OutputFormat::Tiff) if header.len() >= 8 => self.has_plain_tiff_directory(header),
             _ => Ok(false),
         }
+    }
+
+    #[cfg(feature = "native-codecs")]
+    fn has_plain_png_chunks(&self) -> Result<bool, Error> {
+        // Only the data chunks may be skipped. The complete decoder still
+        // receives the entire verified snapshot, including all data CRCs.
+        let mut head = [0; 33];
+        self.read_exact_at(&mut head, 0)?;
+        if &head[8..16] != b"\0\0\0\rIHDR"
+            || crc32fast::hash(&head[12..29])
+                != u32::from_be_bytes(head[29..33].try_into().unwrap())
+        {
+            return Ok(false);
+        }
+        let mut at = head.len();
+        let mut saw_data = false;
+        let mut chunk = [0; 8];
+        for _ in 0..1024 {
+            if self.len() - at < 12 {
+                return Ok(false);
+            }
+            self.read_exact_at(&mut chunk, at)?;
+            let len = u32::from_be_bytes(chunk[..4].try_into().unwrap()) as usize;
+            if len > self.len() - at - 12 {
+                return Ok(false);
+            }
+            match &chunk[4..] {
+                b"IDAT" => saw_data = true,
+                b"PLTE" if at == 33 && (3..=768).contains(&len) && len.is_multiple_of(3) => (),
+                b"IEND" => return Ok(saw_data && len == 0 && at + 12 == self.len()),
+                _ => return Ok(false),
+            }
+            at += 12 + len;
+        }
+        Ok(false)
     }
 
     #[cfg(feature = "native-codecs")]

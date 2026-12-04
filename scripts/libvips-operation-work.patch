@@ -46,7 +46,39 @@ diff --git a/libvips/iofuncs/cache.c b/libvips/iofuncs/cache.c
 diff --git a/libvips/resample/affine.c b/libvips/resample/affine.c
 --- a/libvips/resample/affine.c
 +++ b/libvips/resample/affine.c
-@@ -517,9 +517,11 @@
+@@ -143,6 +143,9 @@
+ 
+ #include "presample.h"
+ 
++gboolean vips__bicubic_axis_region(VipsRegion *, VipsRegion *, const VipsTransformation *,
++								   VipsInterpolateMethod, const VipsPel *);
++
+ typedef struct _VipsAffine {
+ 	VipsResample parent_instance;
+ 
+@@ -318,6 +321,13 @@
+ 		return -1;
+ 
+ 	VIPS_GATE_START("vips_affine_gen: work");
++
++	if (affine->trn.ib == 0 && affine->trn.ic == 0 && affine->trn.ia > 0 &&
++		affine->trn.id > 0 && affine->trn.id <= 1 && r->width >= 12 && r->height >= 2 &&
++		in->BandFmt == VIPS_FORMAT_UCHAR && window_offset == 1 && window_size == 4 &&
++		vips__bicubic_axis_region(ir, out_region, &affine->trn, interpolate_method,
++								  affine->ink))
++		goto done;
+ 
+ 	/* Resample! x/y loop over pixels in the output image (5).
+ 	 */
+@@ -402,6 +412,7 @@
+ 		}
+ 	}
+ 
++done:
+ 	VIPS_GATE_STOP("vips_affine_gen: work");
+ 
+ 	VIPS_COUNT_PIXELS(out_region, "vips_affine_gen");
+@@ -517,9 +528,11 @@
  		return -1;
  	}
  
@@ -2779,9 +2811,10 @@ index 1400f85..38e32f6 100644
  	if (ops == 1) {
  		for (x = 0; x < width; x++) {
  			q[x] = p[0];
+diff --git a/libvips/convolution/convi.c b/libvips/convolution/convi.c
 --- a/libvips/convolution/convi.c
 +++ b/libvips/convolution/convi.c
-@@ -746,8 +746,36 @@
+@@ -746,8 +746,158 @@
  #define CLIP_SHORT(X) VIPS_CLIP(SHRT_MIN, (X), SHRT_MAX)
  #define CLIP_NONE(X) (X)
  
@@ -2817,33 +2850,177 @@ index 1400f85..38e32f6 100644
 +	}
 +}
 +
++#if (defined(__aarch64__) && defined(__ARM_NEON)) || defined(__SSE2__)
++/* For normalized positive weights, the biased magnitude is below 32768 *
++ * scale. Rounding the reciprocal up at 31 + ceil(log2(scale)) bits
++ * introduces less than 1/scale of quotient error, so division is exact. */
++static unsigned short_average_shift(unsigned scale)
++{
++	unsigned s = 31;
++	for (unsigned v = scale - 1; v; v >>= 1)
++		++s;
++	return s;
++}
++
++static uint32_t short_average_factor(unsigned scale, unsigned shift)
++{
++	return (uint32_t)(((UINT64_C(1) << shift) + scale - 1) / scale);
++}
++
++#if (defined(__aarch64__) && defined(__ARM_NEON))
++#include <arm_neon.h>
++
++static inline int16x4_t normalize_short(int32x4_t sum, int32_t multiplier, int shift)
++{
++	const int32x4_t mag = vabsq_s32(sum);
++	// Add back the high bit of the unsigned multiplier after the signed high
++	// multiply. The sum fits in an unsigned lane for all normalized weights.
++	const uint32x4_t high = vaddq_u32(
++		vreinterpretq_u32_s32(mag), vreinterpretq_u32_s32(vqdmulhq_n_s32(mag, multiplier)));
++	const int32x4_t div = vreinterpretq_s32_u32(vshlq_u32(high, vdupq_n_s32(shift)));
++	return vmovn_s32(vbslq_s32(vcltq_s32(sum, vdupq_n_s32(0)), vnegq_s32(div), div));
++}
++
++static inline void short_tiles(const int16_t *restrict in, int16_t *restrict out, int count,
++							   const int *weights, const int *offsets, int taps, int scale,
++							   uint32_t factor, unsigned shift)
++{
++	const int32x4_t bias = vdupq_n_s32(scale / 2);
++	const int32_t m = (int32_t)((int64_t)factor - INT64_C(2147483648));
++	for (int x = 0; x < count; x += 16) {
++		int32x4_t a = bias, b = bias, c = bias, d = bias;
++		for (int t = 0; t < taps; ++t) {
++			const int16_t *p = in + x + offsets[t];
++			const int16x8_t v = vld1q_s16(p), u = vld1q_s16(p + 8);
++			a = vmlal_n_s16(a, vget_low_s16(v), (int16_t)weights[t]);
++			b = vmlal_high_n_s16(b, v, (int16_t)weights[t]);
++			c = vmlal_n_s16(c, vget_low_s16(u), (int16_t)weights[t]);
++			d = vmlal_high_n_s16(d, u, (int16_t)weights[t]);
++		}
++		const int k = 31 - (int)shift;
++		vst1q_s16(out + x, vcombine_s16(normalize_short(a, m, k), normalize_short(b, m, k)));
++		vst1q_s16(out + x + 8,
++				  vcombine_s16(normalize_short(c, m, k), normalize_short(d, m, k)));
++	}
++}
++
++static void short_lanes(const int16_t *restrict in, int16_t *restrict out, int width,
++						const int *weights, const int *offsets, int taps, int scale,
++						uint32_t factor, unsigned shift)
++{
++	const int count = width & ~15;
++	// The caller has checked that every weight is nonnegative and fits in a
++	// signed short. Retain the generic operation for a partial vector.
++	short_tiles(in, out, count, weights, offsets, taps, scale, factor, shift);
++	if (count != width)
++		vips_convi_short_average(in + count, out + count, width - count, weights, offsets,
++								 taps, scale, (UINT64_C(1) << 32) / scale);
++}
++#else
++#include <emmintrin.h>
++
++static inline __m128i short_quotients(__m128i x, __m128i multiplier, __m128i shift)
++{
++	const __m128i sign = _mm_srai_epi32(x, 31);
++	const __m128i mag = _mm_sub_epi32(_mm_xor_si128(x, sign), sign);
++	const __m128i even = _mm_srl_epi64(_mm_mul_epu32(mag, multiplier), shift);
++	const __m128i odd =
++		_mm_srl_epi64(_mm_mul_epu32(_mm_srli_si128(mag, 4), multiplier), shift);
++	const __m128i q = _mm_or_si128(even, _mm_slli_epi64(odd, 32));
++	return _mm_sub_epi32(_mm_xor_si128(q, sign), sign);
++}
++
++static void short_lanes(const int16_t *restrict in, int16_t *restrict out, int width,
++						const int *weights, const int *offsets, int taps, int scale,
++						uint32_t factor, unsigned shift)
++{
++	const __m128i mult = _mm_set1_epi32((int32_t)factor);
++	const __m128i count = _mm_cvtsi32_si128((int)shift);
++	const __m128i bias = _mm_set1_epi32(scale / 2);
++	int x = 0;
++	for (; x <= width - 16; x += 16) {
++		__m128i a = bias, b = bias, c = bias, d = bias;
++		for (int t = 0; t < taps; t += 2) {
++			const int16_t *p = in + x + offsets[t];
++			const __m128i u = _mm_loadu_si128((const __m128i *)p);
++			const __m128i uu = _mm_loadu_si128((const __m128i *)(p + 8));
++			__m128i v = _mm_setzero_si128(), vv = v;
++			int packed = weights[t];
++			if (t + 1 < taps) {
++				p = in + x + offsets[t + 1];
++				v = _mm_loadu_si128((const __m128i *)p);
++				vv = _mm_loadu_si128((const __m128i *)(p + 8));
++				packed |= weights[t + 1] << 16;
++			}
++			const __m128i w = _mm_set1_epi32(packed);
++			a = _mm_add_epi32(a, _mm_madd_epi16(_mm_unpacklo_epi16(u, v), w));
++			b = _mm_add_epi32(b, _mm_madd_epi16(_mm_unpackhi_epi16(u, v), w));
++			c = _mm_add_epi32(c, _mm_madd_epi16(_mm_unpacklo_epi16(uu, vv), w));
++			d = _mm_add_epi32(d, _mm_madd_epi16(_mm_unpackhi_epi16(uu, vv), w));
++		}
++		_mm_storeu_si128((__m128i *)(out + x),
++						 _mm_packs_epi32(short_quotients(a, mult, count),
++										 short_quotients(b, mult, count)));
++		_mm_storeu_si128((__m128i *)(out + x + 8),
++						 _mm_packs_epi32(short_quotients(c, mult, count),
++										 short_quotients(d, mult, count)));
++	}
++	if (x != width)
++		vips_convi_short_average(in + x, out + x, width - x, weights, offsets, taps, scale,
++								 (UINT64_C(1) << 32) / scale);
++}
++#endif
++#endif
++
  static int
  vips_convi_gen(VipsRegion *out_region,
  	void *vseq, void *a, void *b, gboolean *stop)
-@@ -800,6 +828,18 @@
+@@ -800,6 +950,32 @@
  		}
  	}
  
 +	uint64_t reciprocal = 0;
++#if (defined(__aarch64__) && defined(__ARM_NEON)) || defined(__SSE2__)
++	int max_weight = 0;
++	unsigned shift = 0;
++	uint32_t factor = 0;
++#endif
 +	if (in->BandFmt == VIPS_FORMAT_SHORT && offset == 0 &&
 +		scale >= 1 && scale <= 65534 && sz >= 32) {
 +		int sum = 0;
 +		for (i = 0; i < nnz; i++) {
 +			if (t[i] < 0 || t[i] > scale - sum)
 +				break;
++#if (defined(__aarch64__) && defined(__ARM_NEON)) || defined(__SSE2__)
++			max_weight = VIPS_MAX(max_weight, t[i]);
++#endif
 +			sum += t[i];
 +		}
 +		if (i == nnz && sum == scale)
 +			reciprocal = (UINT64_C(1) << 32) / scale;
 +	}
++#if (defined(__aarch64__) && defined(__ARM_NEON)) || defined(__SSE2__)
++	if (reciprocal && max_weight <= INT16_MAX) {
++		shift = short_average_shift(scale);
++		factor = short_average_factor(scale, shift);
++	}
++#endif
  	VIPS_GATE_START("vips_convi_gen: work");
  
  	for (y = to; y < bo; y++) {
-@@ -817,7 +857,12 @@
+@@ -817,7 +993,20 @@
  			break;
  
  		case VIPS_FORMAT_SHORT:
 -			CONV_INT(signed short, CLIP_SHORT);
++#if (defined(__aarch64__) && defined(__ARM_NEON)) || defined(__SSE2__)
++			if (factor) {
++				short_lanes((const int16_t *)VIPS_REGION_ADDR(ir, le, y),
++							(int16_t *)VIPS_REGION_ADDR(out_region, le, y), sz, t,
++							seq->offsets, nnz, scale, factor, shift);
++				break;
++			}
++#endif
 +			if (reciprocal)
 +				vips_convi_short_average((const int16_t *) VIPS_REGION_ADDR(ir, le, y),
 +					(int16_t *) VIPS_REGION_ADDR(out_region, le, y),
@@ -3178,3 +3355,128 @@ diff --git a/libvips/convolution/sharpen.c b/libvips/convolution/sharpen.c
  	}
  
  #ifdef DEBUG
+diff --git a/libvips/resample/bicubic.cpp b/libvips/resample/bicubic.cpp
+--- a/libvips/resample/bicubic.cpp
++++ b/libvips/resample/bicubic.cpp
+@@ -52,6 +52,7 @@
+ #include <vips/vips.h>
+ #include <vips/internal.h>
+ 
++#include <vips/transform.h>
+ #include "templates.h"
+ 
+ #define VIPS_TYPE_INTERPOLATE_BICUBIC \
+@@ -618,6 +619,113 @@
+ 	}
+ }
+ 
++static const int *phase_weights(double coordinate)
++{
++	const int scaled = (int)(coordinate * VIPS_TRANSFORM_SCALE * 2);
++	return vips_bicubic_matrixi[((scaled & (VIPS_TRANSFORM_SCALE * 2 - 1)) + 1) >> 1];
++}
++
++template <int bands>
++static gboolean bicubic_axis_region(VipsRegion *ir, VipsRegion *out,
++									const VipsTransformation *tr, const VipsPel *ink)
++{
++	const VipsRect &r = out->valid;
++	const int left = tr->iarea.left + 1, top = tr->iarea.top + 1;
++	const int right = left + tr->iarea.width, bottom = top + tr->iarea.height;
++	double x = tr->ia * (r.left + tr->oarea.left - tr->odx) - tr->idx + 1;
++	const int block_width = 96;
++	for (int block = 0; block < r.width; block += block_width) {
++		const int width = VIPS_MIN(block_width, r.width - block);
++		int columns[block_width];
++		const int *weights[block_width];
++		for (int i = 0; i < width; ++i, x += tr->ia) {
++			if (x < left || x >= (double)right + 1) {
++				columns[i] = -1;
++				continue;
++			}
++			if (!(x >= 1 && x < INT_MAX / (2 * VIPS_TRANSFORM_SCALE)))
++				return FALSE;
++			const int from = (int)x - 1;
++			if (from < ir->valid.left || from + 3 >= VIPS_RECT_RIGHT(&ir->valid))
++				return FALSE;
++			columns[i] = from - ir->valid.left;
++			weights[i] = phase_weights(x);
++		}
++		// Four horizontal filter rows suffice for an entire output tile.
++		// The fixed-point horizontal pass rounds before the vertical pass.
++		short rows[4][block_width * bands];
++		int keys[4] = {-1, -1, -1, -1};
++		for (int row = 0; row < r.height; ++row) {
++			const int oy = r.top + row;
++			const double y = tr->id * (oy + tr->oarea.top - tr->ody) - tr->idy + 1;
++			VipsPel *dst = VIPS_REGION_ADDR(out, r.left + block, oy);
++			if (y < top || y >= (double)bottom + 1) {
++				for (int i = 0; i < width; ++i)
++					memcpy(dst + i * bands, ink, bands);
++				continue;
++			}
++			if (!(y >= 1 && y < INT_MAX / (2 * VIPS_TRANSFORM_SCALE)))
++				return FALSE;
++			const int first = (int)y - 1;
++			if (first < ir->valid.top || first + 3 >= VIPS_RECT_BOTTOM(&ir->valid))
++				return FALSE;
++			for (int k = 0; k < 4; ++k) {
++				const int source_y = first + k, slot = source_y & 3;
++				if (keys[slot] == source_y)
++					continue;
++				keys[slot] = source_y;
++				const VipsPel *line = VIPS_REGION_ADDR(ir, ir->valid.left, source_y);
++				for (int i = 0; i < width; ++i) {
++					if (columns[i] < 0)
++						continue;
++					const VipsPel *p = line + (size_t)columns[i] * bands;
++					const int *c = weights[i];
++					for (int ch = 0; ch < bands; ++ch)
++						rows[slot][i * bands + ch] = unsigned_fixed_round(
++							c[0] * p[ch] + c[1] * p[bands + ch] + c[2] * p[2 * bands + ch] +
++							c[3] * p[3 * bands + ch]);
++				}
++			}
++			const int *c = phase_weights(y);
++			for (int i = 0; i < width; ++i) {
++				if (columns[i] < 0) {
++					memcpy(dst + i * bands, ink, bands);
++					continue;
++				}
++				for (int ch = 0; ch < bands; ++ch) {
++					const int j = i * bands + ch;
++					const int value = unsigned_fixed_round(
++						c[0] * rows[first & 3][j] + c[1] * rows[(first + 1) & 3][j] +
++						c[2] * rows[(first + 2) & 3][j] + c[3] * rows[(first + 3) & 3][j]);
++					dst[j] = VIPS_CLIP(0, value, UCHAR_MAX);
++				}
++			}
++		}
++	}
++	return TRUE;
++}
++
++extern "C" gboolean vips__bicubic_axis_region(VipsRegion *ir, VipsRegion *out,
++											  const VipsTransformation *tr,
++											  VipsInterpolateMethod method,
++											  const VipsPel *ink)
++{
++	if (method != vips_interpolate_bicubic_interpolate)
++		return FALSE;
++	switch (ir->im->Bands) {
++	case 1:
++		return bicubic_axis_region<1>(ir, out, tr, ink);
++	case 2:
++		return bicubic_axis_region<2>(ir, out, tr, ink);
++	case 3:
++		return bicubic_axis_region<3>(ir, out, tr, ink);
++	case 4:
++		return bicubic_axis_region<4>(ir, out, tr, ink);
++	default:
++		return FALSE;
++	}
++}
++
+ static void
+ vips_interpolate_bicubic_class_init(VipsInterpolateBicubicClass *iclass)
+ {
