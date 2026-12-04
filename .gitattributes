@@ -5,3 +5,4 @@ scripts/libaom-matrix-quantization.patch whitespace=-blank-at-eol
 scripts/libwebp-encoder-work.patch whitespace=-blank-at-eol
 # Preserve the upstream line endings of the vendored Rust binding.
 vendor/rs-vips/src/source.rs whitespace=cr-at-eol
+scripts/libjpeg-progressive-refinement.patch whitespace=-blank-at-eol

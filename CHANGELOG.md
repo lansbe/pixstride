@@ -6,6 +6,7 @@ Notable changes are recorded here for users, following [Keep a Changelog](https:
 
 ### Added
 
+- Decode wide progressive JPEG refinement scans by visiting existing nonzero coefficients in zigzag order on ARM64 and SSSE3-capable AMD64 Linux runtimes.
 - Decode eligible crops of plain 16-bit grayscale PNGs into their final eight-bit window, while validating all input rows and checksums.
 
 - Reuse validated integer pixel dimensions for eligible static SVG raster requests, avoiding a second document parse for the image header.

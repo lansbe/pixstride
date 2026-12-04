@@ -2,6 +2,10 @@
 
 The separate allocator diagnostic probes use the C mimalloc 3.3.2 source bundled with development dependency [libmimalloc-sys 0.1.49](https://crates.io/crates/libmimalloc-sys/0.1.49), under the MIT license. The service retains System allocation and does not link these components in its release dependency graph. This file accompanies diagnostic images in `/usr/share/doc/pixstride/`. The wrapper notice below also retains the attribution for historical mimalloc development comparisons.
 
+## Native JPEG decoder
+
+The Linux image rebuilds Ubuntu’s libjpeg-turbo source with a change to progressive AC refinement. The matching distribution source, build script, patch, and upstream license notices are included in `/usr/share/doc/pixstride/jpeg/`.
+
 ## Native mimalloc 3.3.2
 
 ```text

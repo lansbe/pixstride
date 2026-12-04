@@ -1,0 +1,61 @@
+--- a/jdphuff.c
++++ b/jdphuff.c
+@@ -23,7 +23,8 @@
+ #define JPEG_INTERNALS
+ #include "jinclude.h"
+ #include "jpeglib.h"
+-#include "jdhuff.h"             /* Declarations shared with jdhuff.c */
++#include "jdhuff.h"
++#include "jpeg_refinement_mask.h"             /* Declarations shared with jdhuff.c */
+ #include <limits.h>
+ 
+ 
+@@ -541,6 +542,12 @@
+ 
+     /* initialize coefficient loop counter to start of band */
+     k = cinfo->Ss;
++#if JPEG_HAS_REFINEMENT_MASK
++    /* The scan visits each coefficient at most once. New nonzero values are
++     * always behind k. On suspension the caller restores them before retry. */
++    const int use_mask = Se - k >= 15 && refinement_mask_available();
++    const uint64_t occupied = use_mask ? refinement_mask(*block) : 0;
++#endif
+ 
+     if (EOBRUN == 0) {
+       for (; k <= Se; k++) {
+@@ -572,6 +579,20 @@
+          * if the absolute value of the coefficient must be increased.
+          */
+         do {
++#if JPEG_HAS_REFINEMENT_MASK
++          if (use_mask) {
++            uint64_t tail = occupied >> k;
++            int zeros = tail ? __builtin_ctzll(tail) : 64 - k;
++            if (zeros > Se - k + 1) zeros = Se - k + 1;
++            if (zeros > r) {
++              k += r;
++              break;
++            }
++            k += zeros;
++            r -= zeros;
++            if (k > Se) break;
++          }
++#endif
+           thiscoef = *block + jpeg_natural_order[k];
+           if (*thiscoef != 0) {
+             CHECK_BIT_BUFFER(br_state, 1, goto undoit);
+@@ -606,6 +627,14 @@
+        * if the absolute value of the coefficient must be increased.
+        */
+       for (; k <= Se; k++) {
++#if JPEG_HAS_REFINEMENT_MASK
++        if (use_mask) {
++          uint64_t tail = occupied >> k;
++          if (!tail) break;
++          k += __builtin_ctzll(tail);
++          if (k > Se) break;
++        }
++#endif
+         thiscoef = *block + jpeg_natural_order[k];
+         if (*thiscoef != 0) {
+           CHECK_BIT_BUFFER(br_state, 1, goto undoit);

@@ -1,0 +1,50 @@
+#!/bin/sh
+# Use the installed Ubuntu JPEG ABI and its matching distribution source.
+set -eu
+prefix=${1:-/opt/pixstride-codecs}
+script_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT HUP INT TERM
+cd "$work"
+sed 's/^Types: deb$/Types: deb deb-src/' /etc/apt/sources.list.d/ubuntu.sources > ubuntu.sources
+apt_source() {
+    apt-get -o "Dir::Etc::sourcelist=$work/ubuntu.sources" -o Dir::Etc::sourceparts=- "$@"
+}
+apt_source update
+apt_source install -y --no-install-recommends libjpeg-turbo8
+version=$(dpkg-query -W -f='${source:Version}' libjpeg-turbo8)
+apt_source source --download-only --only-source "libjpeg-turbo=$version"
+dpkg-source -x ./*.dsc source
+(cd source && git apply "$script_dir/libjpeg-progressive-refinement.patch")
+cp "$script_dir/jpeg_refinement_mask.h" source/
+cmake -S source -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
+    '-DCMAKE_C_FLAGS_RELEASE=-O3 -DNDEBUG -fno-semantic-interposition -flto=2' \
+    '-DCMAKE_SHARED_LINKER_FLAGS=-flto=2 -Wl,-Bsymbolic-functions' \
+    -DWITH_JPEG8=ON -DWITH_TURBOJPEG=OFF -DENABLE_SHARED=ON -DENABLE_STATIC=OFF
+cmake --build build --target jpeg cjpeg djpeg --parallel 2
+cc -O2 -std=c11 -Wall -Wextra -Werror -DBITS_IN_JSAMPLE=8 -I "$script_dir" \
+    "$script_dir/jpeg_refinement_check.c" -o mask-check
+./mask-check
+system=$(dpkg-query -L libjpeg-turbo8 | awk '/\/libjpeg\.so\.8$/ { print; exit }')
+test -f "$system"
+for mode in progressive restarted custom; do
+    case $mode in
+        progressive) set -- -progressive ;;
+        restarted) set -- -progressive -restart 3B -grayscale ;;
+        custom) set -- -scans source/testimages/test.scan ;;
+    esac
+    LD_PRELOAD="$system" build/cjpeg "$@" -outfile input.jpg source/testimages/testorig.ppm
+    LD_PRELOAD="$system" build/djpeg -outfile original.ppm input.jpg
+    LD_PRELOAD="$work/build/libjpeg.so.8" build/djpeg -outfile private.ppm input.jpg
+    cmp original.ppm private.ppm
+done
+real=$(basename "$(readlink -f build/libjpeg.so.8)")
+install -m 755 "build/$real" "$prefix/lib/$real"
+ln -sf "$real" "$prefix/lib/libjpeg.so.8"
+printf '%s\n' "$version" > "$prefix/lib/pixstride-jpeg-version"
+cp -a "$prefix/lib/$real" "$prefix/lib/libjpeg.so.8" "$prefix/lib/pixstride-jpeg-version" /runtime/lib/
+doc=/runtime/share/doc/pixstride/jpeg
+mkdir -p "$doc"
+cp ./*.dsc ./*.tar.* source/LICENSE.md source/README.ijg "$script_dir/jpeg_refinement_mask.h" \
+    "$script_dir/libjpeg-progressive-refinement.patch" "$script_dir/jpeg_refinement_check.c" "$0" "$doc/"
+(cd "$doc" && sha256sum ./*.dsc ./*.tar.* libjpeg-progressive-refinement.patch jpeg_refinement_mask.h > SHA256SUMS)
