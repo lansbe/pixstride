@@ -266,7 +266,9 @@ fn oriented_load(
     let shrink = jpeg_shrink(largest);
     // Mixed enlargement and reduction still need the convolution on stored
     // axes. A quarter-turn before Lanczos changes the edge sampling.
-    if shrink == 1 && p.scale == [1.0, 1.0] {
+    let [sx, sy] = p.scale;
+    let mixed = sx.min(sy) < 1.0 && sx.max(sy) > 1.0;
+    if shrink == 1 && !mixed {
         return Ok(None);
     }
     let target = super::geometry::scaled_dimensions(source, p.scale)?;

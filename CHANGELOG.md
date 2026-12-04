@@ -6,6 +6,9 @@ Notable changes are recorded here for users, following [Keep a Changelog](https:
 
 ### Added
 
+- Decode pairs of short sequential JPEG coefficients and reuse histogram work in lossless WebP encoding.
+- For eligible full-resolution JPEGs that enlarge one axis and reduce the other, resample the stored pixels before applying orientation. Pixels and ETags can change for these requests.
+
 - Reduce CPU time for fixed-quality lossy WebP encoding by screening directional predictions before quantization. WebP bytes and ETags can change at qualities from 50 up to 100 exclusive.
 
 - Reconstruct the two independent PNG Paeth channels together for grayscale16 and grayscale-with-alpha input.

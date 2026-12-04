@@ -276,15 +276,14 @@ fn scanline_regions_match_odd_native_reductions_and_validate_the_tail() {
             )
         );
     }
-    assert!(super::super::jpeg_region::decode(
+    let truncated = super::super::jpeg_region::decode(
         &source[..source.len() - 7],
         &head,
         &r,
         1,
-        Some([5, 3, 8, 7])
-    )
-    .unwrap()
-    .is_none());
+        Some([5, 3, 8, 7]),
+    );
+    assert_eq!(truncated.err(), Some("truncated JPEG scan"));
     let mut keep = r;
     keep.strip_metadata = false;
     assert!(

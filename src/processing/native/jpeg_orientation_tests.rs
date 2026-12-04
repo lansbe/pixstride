@@ -183,12 +183,13 @@ fn oriented_progressive_grayscale_keeps_one_band_and_reduced_decoder_samples() {
 }
 
 #[test]
-fn crop_profile_and_identity_requests_keep_full_jpeg_route() {
+fn crop_profile_and_unreduced_downscales_keep_full_jpeg_route() {
     let data = Arc::new(fixture(151, 107, 6, false));
     let head = super::super::shared::load(&data, VOption::new()).unwrap();
     for ops in [
         "c:80:40:ce/rs:fit:15:15",
         "rs:force:107:151",
+        "rs:force:20:101",
         "rs:fit:10:10/trim:10",
     ] {
         assert!(

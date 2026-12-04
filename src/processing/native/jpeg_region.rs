@@ -46,7 +46,7 @@ pub(super) fn decode(
     let source = [head.get_width(), head.get_height()];
     // The libjpeg scanline grid rounds up; libvips exposes the top-left
     // floor-sized raster before residual resizing. The hidden edge samples
-    // are still consumed so a corrupt tail follows the original fallback.
+    // are still consumed to detect a truncated scan.
     let dims = source.map(|v| v / shrink);
     if dims.contains(&0) {
         return Ok(None);
