@@ -1,0 +1,145 @@
+--- a/libvips/resample/bicubic.cpp
++++ b/libvips/resample/bicubic.cpp
+@@ -52,6 +52,7 @@
+ #include <vips/vips.h>
+ #include <vips/internal.h>
+ 
++#include <vips/transform.h>
+ #include "templates.h"
+ 
+ #define VIPS_TYPE_INTERPOLATE_BICUBIC \
+@@ -618,6 +619,102 @@
+ 	}
+ }
+ 
++static const int *
++phase_weights(double coordinate)
++{
++    const int scaled = (int)(coordinate * VIPS_TRANSFORM_SCALE * 2);
++    return vips_bicubic_matrixi[((scaled & (VIPS_TRANSFORM_SCALE * 2 - 1)) + 1) >> 1];
++}
++
++template<int bands>
++static gboolean
++bicubic_axis_region(VipsRegion *ir, VipsRegion *out, const VipsTransformation *tr, const VipsPel *ink)
++{
++    const VipsRect &r = out->valid;
++    const int left = tr->iarea.left + 1, top = tr->iarea.top + 1;
++    const int right = left + tr->iarea.width, bottom = top + tr->iarea.height;
++    double x = tr->ia * (r.left + tr->oarea.left - tr->odx) - tr->idx + 1;
++    for (int block = 0; block < r.width; block += 96) {
++        const int width = VIPS_MIN(96, r.width - block);
++        int columns[96];
++        const int *weights[96];
++        for (int i = 0; i < width; ++i, x += tr->ia) {
++            if (x < left || x >= (double)right + 1) {
++                columns[i] = -1;
++                continue;
++            }
++            if (!(x >= 1 && x < INT_MAX / (2 * VIPS_TRANSFORM_SCALE)))
++                return FALSE;
++            const int from = (int)x - 1;
++            if (from < ir->valid.left || from + 3 >= VIPS_RECT_RIGHT(&ir->valid))
++                return FALSE;
++            columns[i] = (from - ir->valid.left) * bands;
++            weights[i] = phase_weights(x);
++        }
++        // Four horizontal filter rows suffice for an entire output tile.
++        // The fixed-point horizontal pass rounds before the vertical pass.
++        short rows[4][96 * bands];
++        int keys[4] = {-1, -1, -1, -1};
++        for (int row = 0; row < r.height; ++row) {
++            const int oy = r.top + row;
++            const double y = tr->id * (oy + tr->oarea.top - tr->ody) - tr->idy + 1;
++            VipsPel *dst = VIPS_REGION_ADDR(out, r.left + block, oy);
++            if (y < top || y >= (double)bottom + 1) {
++                for (int i = 0; i < width; ++i)
++                    memcpy(dst + i * bands, ink, bands);
++                continue;
++            }
++            if (!(y >= 1 && y < INT_MAX / (2 * VIPS_TRANSFORM_SCALE)))
++                return FALSE;
++            const int first = (int)y - 1;
++            if (first < ir->valid.top || first + 3 >= VIPS_RECT_BOTTOM(&ir->valid))
++                return FALSE;
++            for (int k = 0; k < 4; ++k) {
++                const int source_y = first + k, slot = source_y & 3;
++                if (keys[slot] == source_y) continue;
++                keys[slot] = source_y;
++                const VipsPel *line = VIPS_REGION_ADDR(ir, ir->valid.left, source_y);
++                for (int i = 0; i < width; ++i) {
++                    if (columns[i] < 0) continue;
++                    const VipsPel *p = line + columns[i];
++                    const int *c = weights[i];
++                    for (int ch = 0; ch < bands; ++ch)
++                        rows[slot][i * bands + ch] = unsigned_fixed_round(c[0] * p[ch] +
++                            c[1] * p[bands + ch] + c[2] * p[2*bands + ch] + c[3] * p[3*bands + ch]);
++                }
++            }
++            const int *c = phase_weights(y);
++            for (int i = 0; i < width; ++i) {
++                if (columns[i] < 0) {
++                    memcpy(dst + i * bands, ink, bands);
++                    continue;
++                }
++                for (int ch = 0; ch < bands; ++ch) {
++                    const int j = i * bands + ch;
++                    const int value = unsigned_fixed_round(c[0] * rows[first & 3][j] +
++                        c[1] * rows[(first+1) & 3][j] + c[2] * rows[(first+2) & 3][j] + c[3] * rows[(first+3) & 3][j]);
++                    dst[j] = VIPS_CLIP(0, value, UCHAR_MAX);
++                }
++            }
++        }
++    }
++    return TRUE;
++}
++
++extern "C" gboolean
++vips__bicubic_axis_region(VipsRegion *ir, VipsRegion *out, const VipsTransformation *tr,
++    VipsInterpolateMethod method, const VipsPel *ink)
++{
++    if (method != vips_interpolate_bicubic_interpolate) return FALSE;
++    switch (ir->im->Bands) {
++    case 1: return bicubic_axis_region<1>(ir, out, tr, ink);
++    case 2: return bicubic_axis_region<2>(ir, out, tr, ink);
++    case 3: return bicubic_axis_region<3>(ir, out, tr, ink);
++    case 4: return bicubic_axis_region<4>(ir, out, tr, ink);
++    default: return FALSE;
++    }
++}
++
+ static void
+ vips_interpolate_bicubic_class_init(VipsInterpolateBicubicClass *iclass)
+ {
+--- a/libvips/resample/affine.c
++++ b/libvips/resample/affine.c
+@@ -143,6 +143,8 @@
+ 
+ #include "presample.h"
+ 
++gboolean vips__bicubic_axis_region(VipsRegion *, VipsRegion *, const VipsTransformation *, VipsInterpolateMethod, const VipsPel *);
++
+ typedef struct _VipsAffine {
+ 	VipsResample parent_instance;
+ 
+@@ -318,6 +320,12 @@
+ 		return -1;
+ 
+ 	VIPS_GATE_START("vips_affine_gen: work");
++
++    if (affine->trn.ib == 0 && affine->trn.ic == 0 && affine->trn.ia > 0 &&
++        affine->trn.id > 0 && affine->trn.id <= 1 && r->width >= 12 && r->height >= 2 &&
++        in->BandFmt == VIPS_FORMAT_UCHAR && window_offset == 1 && window_size == 4 &&
++        vips__bicubic_axis_region(ir, out_region, &affine->trn, interpolate_method, affine->ink))
++        goto done;
+ 
+ 	/* Resample! x/y loop over pixels in the output image (5).
+ 	 */
+@@ -402,6 +410,7 @@
+ 		}
+ 	}
+ 
++done:
+ 	VIPS_GATE_STOP("vips_affine_gen: work");
+ 
+ 	VIPS_COUNT_PIXELS(out_region, "vips_affine_gen");
