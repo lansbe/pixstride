@@ -230,10 +230,64 @@ impl LocalFile {
     }
 
     #[cfg(feature = "native-codecs")]
-    pub(crate) fn needs_worker(&self) -> Result<bool, Error> {
+    pub(crate) fn needs_worker(&self, request: &crate::request::Request) -> Result<bool, Error> {
+        use crate::processing::native;
+        use crate::request::OutputFormat;
+
         let mut header = [0; 32];
         let n = self.len().min(header.len());
         self.read_exact_at(&mut header[..n], 0)?;
-        Ok(crate::processing::native::needs(&header[..n]))
+        let header = &header[..n];
+        if native::needs(header) {
+            return Ok(true);
+        }
+        if !request.extra.accelerated
+            || !request.strip_metadata
+            || (request.format == Some(OutputFormat::Webp)
+                && request.quality.is_some_and(|q| q != 100))
+        {
+            return Ok(false);
+        }
+        match native::sniff(header) {
+            // The compatibility facade has no built-in image shortcut for
+            // these inputs in accelerated mode. Establish that its metadata
+            // checks would succeed before streaming directly to the worker.
+            Some(OutputFormat::Gif) => Ok(true),
+            Some(OutputFormat::Bmp) if header.len() >= 18 => {
+                let dib = u32::from_le_bytes(header[14..18].try_into().unwrap());
+                Ok(matches!(dib, 12 | 40 | 52 | 56 | 64 | 108) && self.len() >= 14 + dib as usize)
+            }
+            Some(OutputFormat::Tiff) if header.len() >= 8 => self.has_plain_tiff_directory(header),
+            _ => Ok(false),
+        }
+    }
+
+    #[cfg(feature = "native-codecs")]
+    fn has_plain_tiff_directory(&self, header: &[u8]) -> Result<bool, Error> {
+        // The first IFD may follow megabytes of compressed strips. Read only
+        // its directory. Profiles, orientation, multiple pages and unusual
+        // directory sizes retain the full metadata parser.
+        let little = header.starts_with(b"II");
+        let at = crate::metadata::read32(header, 4, little)? as usize;
+        if at < 8 || at > self.len() {
+            return Ok(false);
+        }
+        let mut directory = [0; 512];
+        let size = (self.len() - at).min(directory.len());
+        let dir = &mut directory[..size];
+        self.read_exact_at(dir, at)?;
+        let Ok(count) = crate::metadata::read16(dir, 0, little) else {
+            return Ok(false);
+        };
+        let end = 2 + usize::from(count) * 12;
+        if crate::metadata::read32(dir, end, little) != Ok(0) {
+            return Ok(false);
+        }
+        for entry in dir[2..end].chunks_exact(12) {
+            if matches!(crate::metadata::read16(entry, 0, little)?, 0x0112 | 0x8773) {
+                return Ok(false);
+            }
+        }
+        Ok(true)
     }
 }

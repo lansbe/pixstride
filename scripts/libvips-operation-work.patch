@@ -3062,7 +3062,15 @@ diff --git a/libvips/colour/pcolour.h b/libvips/colour/pcolour.h
 diff --git a/libvips/convolution/sharpen.c b/libvips/convolution/sharpen.c
 --- a/libvips/convolution/sharpen.c
 +++ b/libvips/convolution/sharpen.c
-@@ -172,7 +172,7 @@
+@@ -82,6 +82,7 @@
+ #include <stdio.h>
+ #include <stdlib.h>
+ #include <math.h>
++#include <fenv.h>
+ 
+ #include <vips/vips.h>
+ 
+@@ -172,7 +173,7 @@
  {
  	VipsObjectClass *class = VIPS_OBJECT_GET_CLASS(object);
  	VipsSharpen *sharpen = (VipsSharpen *) object;
@@ -3071,7 +3079,7 @@ diff --git a/libvips/convolution/sharpen.c b/libvips/convolution/sharpen.c
  	VipsImage **args = (VipsImage **) vips_object_local_array(object, 2);
  
  	VipsImage *in;
-@@ -197,6 +197,18 @@
+@@ -197,6 +198,18 @@
  	if (vips_colourspace(in, &t[0], VIPS_INTERPRETATION_LABS, NULL))
  		return -1;
  	in = t[0];
@@ -3090,3 +3098,83 @@ diff --git a/libvips/convolution/sharpen.c b/libvips/convolution/sharpen.c
  
  	if (vips_check_uncoded(class->nickname, in) ||
  		vips_check_bands_atleast(class->nickname, in, 3))
+@@ -224,36 +237,50 @@
+ 
+ 	/* Index with the signed difference between two 0 - 32767 images.
+ 	 */
+-	if (!(sharpen->lut = VIPS_ARRAY(object, 65536, int)))
+-		return -1;
+-
+-	for (i = 0; i < 65536; i++) {
+-		/* Rescale to +/- 100.
+-		 */
+-		double v = (i - 32767) / 327.67;
+-		double y;
+-
+-		if (v < -sharpen->x1)
+-			/* Left of -x1.
++	/* The default curve is independent of the image and sigma. A caller
++	 * with custom coefficients or a different rounding mode gets a private
++	 * table evaluated with the same arithmetic as before. */
++	static int default_lut[65536];
++	static gsize default_ready;
++	const gboolean shared = sharpen->x1 == 2.0 && sharpen->y2 == 10.0 &&
++		sharpen->y3 == 20.0 && sharpen->m1 == 0.0 && sharpen->m2 == 3.0 &&
++		fegetround() == FE_TONEAREST;
++	if (shared)
++		sharpen->lut = default_lut;
++	else if (!(sharpen->lut = VIPS_ARRAY(object, 65536, int)))
++		return -1;
++
++	if (!shared || g_once_init_enter(&default_ready)) {
++		for (i = 0; i < 65536; i++) {
++			/* Rescale to +/- 100.
+ 			 */
+-			y = (v + sharpen->x1) * sharpen->m2 +
+-				-sharpen->x1 * sharpen->m1;
+-		else if (v < sharpen->x1)
+-			/* Centre section.
+-			 */
+-			y = v * sharpen->m1;
+-		else
+-			/* Right of x1.
+-			 */
+-			y = (v - sharpen->x1) * sharpen->m2 +
+-				sharpen->x1 * sharpen->m1;
+-
+-		if (y < -sharpen->y3)
+-			y = -sharpen->y3;
+-		if (y > sharpen->y2)
+-			y = sharpen->y2;
+-
+-		sharpen->lut[i] = rint(y * 327.67);
++			double v = (i - 32767) / 327.67;
++			double y;
++
++			if (v < -sharpen->x1)
++				/* Left of -x1.
++				 */
++				y = (v + sharpen->x1) * sharpen->m2 +
++					-sharpen->x1 * sharpen->m1;
++			else if (v < sharpen->x1)
++				/* Centre section.
++				 */
++				y = v * sharpen->m1;
++			else
++				/* Right of x1.
++				 */
++				y = (v - sharpen->x1) * sharpen->m2 +
++					sharpen->x1 * sharpen->m1;
++
++			if (y < -sharpen->y3)
++				y = -sharpen->y3;
++			if (y > sharpen->y2)
++				y = sharpen->y2;
++
++			sharpen->lut[i] = rint(y * 327.67);
++		}
++		if (shared)
++			g_once_init_leave(&default_ready, 1);
+ 	}
+ 
+ #ifdef DEBUG

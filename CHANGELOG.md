@@ -6,6 +6,8 @@ Notable changes are recorded here for users, following [Keep a Changelog](https:
 
 ### Added
 
+- Stream eligible large local TIFF, BMP and GIF files directly to the isolated worker in automatic mode to reduce peak memory.
+- Reuse the default sharpening lookup table between requests. Custom curves and other floating-point rounding modes retain per-operation tables.
 - Reduce CPU time when decoding eligible full-range AVIF on AMD64 processors with AVX-512 VBMI, and when encoding lossless WebP on AMD64 and ARM64.
 - Share a bounded window of converted pixels when sharpening images with an alpha channel, reducing peak memory.
 - Accelerate planar WebP resizing and BMP channel conversion on compatible AMD64 CPUs.

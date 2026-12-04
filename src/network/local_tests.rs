@@ -128,3 +128,67 @@ fn streaming_rejects_changes_during_upload_and_keeps_a_pinned_snapshot() {
         Err("source file changed while reading")
     );
 }
+
+#[cfg(feature = "native-codecs")]
+#[test]
+fn accelerated_local_files_keep_compatibility_metadata_checks() {
+    use crate::request::{self, Config, OutputFormat};
+    let config = Config::unsafe_local().with_engine("auto").unwrap();
+    let mut request = request::parse("/unsafe/plain/local:///input@png", &config).unwrap();
+    let eligible = |data: &[u8], r: &request::Request| {
+        let f = Fixture::new(data);
+        LocalFile::new(File::open(&f.0).unwrap(), MAX_SOURCE)
+            .unwrap()
+            .needs_worker(r)
+            .unwrap()
+    };
+    for little in [false, true] {
+        let word = |v: u16| {
+            if little {
+                v.to_le_bytes()
+            } else {
+                v.to_be_bytes()
+            }
+        };
+        let long = |v: u32| {
+            if little {
+                v.to_le_bytes()
+            } else {
+                v.to_be_bytes()
+            }
+        };
+        // Position the directory beyond the end of the header read.
+        let mut tiff = vec![0; 1042];
+        tiff[..2].copy_from_slice(if little { b"II" } else { b"MM" });
+        tiff[2..4].copy_from_slice(&word(42));
+        tiff[4..8].copy_from_slice(&long(1024));
+        tiff[1024..1026].copy_from_slice(&word(1));
+        tiff[1026..1028].copy_from_slice(&word(256));
+        assert!(eligible(&tiff, &request));
+        assert!(!eligible(&tiff[..1041], &request));
+        tiff[1038..1042].copy_from_slice(&long(1024));
+        assert!(!eligible(&tiff, &request));
+        tiff[1038..1042].fill(0);
+        for tag in [0x0112, 0x8773] {
+            tiff[1026..1028].copy_from_slice(&word(tag));
+            assert!(!eligible(&tiff, &request));
+        }
+    }
+    let mut bmp = [0; 138];
+    bmp[..2].copy_from_slice(b"BM");
+    bmp[14..18].copy_from_slice(&40u32.to_le_bytes());
+    assert!(eligible(&bmp, &request));
+    assert!(!eligible(&bmp[..36], &request));
+    bmp[14..18].copy_from_slice(&124u32.to_le_bytes());
+    assert!(!eligible(&bmp, &request));
+    assert!(eligible(b"GIF89a", &request));
+    request.strip_metadata = false;
+    assert!(!eligible(b"GIF89a", &request));
+    request.strip_metadata = true;
+    request.format = Some(OutputFormat::Webp);
+    request.quality = Some(80);
+    assert!(!eligible(b"GIF89a", &request));
+    request.quality = None;
+    request.extra.accelerated = false;
+    assert!(!eligible(b"GIF89a", &request));
+}
