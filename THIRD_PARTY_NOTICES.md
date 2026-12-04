@@ -58,6 +58,14 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
+## WebP codec library
+
+The Linux image rebuilds the Ubuntu source package corresponding to the installed
+`libwebp7`. Pixstride batches VP8 arithmetic output and skips repeated histogram
+populations during lossless encoding. The Debian source and patches, Pixstride
+patch, build script, BSD license and patent grant accompany the library under
+`/usr/share/doc/pixstride/webp/`. Ubuntu supplies the shared SharpYUV library.
+
 ## Native AVIF and HEIC codec libraries
 
 The Docker image dynamically links libheif 1.23.7 (LGPL-3.0) and

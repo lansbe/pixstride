@@ -553,7 +553,38 @@ diff --git a/libvips/foreign/svgload.c b/libvips/foreign/svgload.c
 diff --git a/libvips/foreign/heifload.c b/libvips/foreign/heifload.c
 --- a/libvips/foreign/heifload.c
 +++ b/libvips/foreign/heifload.c
-@@ -432,9 +432,10 @@
+@@ -101,6 +101,12 @@
+ };
+ 
+ #include <libheif/heif.h>
++#if LIBHEIF_HAVE_VERSION(1, 23, 7)
++#include <libheif/heif_properties.h>
++#if defined(__aarch64__)
++#include <arm_neon.h>
++#endif
++#endif
+ 
+ #define VIPS_TYPE_FOREIGN_LOAD_HEIF (vips_foreign_load_heif_get_type())
+ #define VIPS_FOREIGN_LOAD_HEIF(obj) \
+@@ -198,6 +204,9 @@
+ 	 */
+ 	int stride;
+ 	const uint8_t *data;
++	gboolean planar;
++	const uint8_t* plane[3];
++	size_t plane_stride[3];
+ 
+ 	/* Set from subclasses.
+ 	 */
+@@ -323,6 +332,7 @@
+ 	VipsForeignLoadHeif *heif = (VipsForeignLoadHeif *) gobject;
+ 
+ 	heif->data = NULL;
++	heif->planar = FALSE;
+ 	VIPS_FREEF(heif_image_release, heif->img);
+ 	VIPS_FREEF(heif_image_handle_release, heif->handle);
+ 	VIPS_FREEF(heif_context_free, heif->ctx);
+@@ -432,9 +442,10 @@
  static VipsForeignFlags
  vips_foreign_load_heif_get_flags(VipsForeignLoad *load)
  {
@@ -567,9 +598,150 @@ diff --git a/libvips/foreign/heifload.c b/libvips/foreign/heifload.c
  }
  
  /* We've selected the page. Try to select the associated thumbnail instead,
-@@ -935,21 +936,9 @@
+@@ -934,22 +945,150 @@
+ 	return 0;
  }
  
++#if LIBHEIF_HAVE_VERSION(1, 23, 7)
++
++/* The regular RGB decoder targets sRGB. Other NCLX profiles can require a
++ * separate colour conversion even when their YCbCr coefficients coincide. */
++static gboolean
++vips_heif_full_range_601(const struct heif_color_profile_nclx *profile)
++{
++	return profile && profile->full_range_flag &&
++		profile->matrix_coefficients == heif_matrix_coefficients_ITU_R_BT_601_6 &&
++		profile->color_primaries == heif_color_primaries_ITU_R_BT_709_5 &&
++		profile->transfer_characteristics == heif_transfer_characteristic_IEC_61966_2_1;
++}
++
++/* Accept only a single untransformed opaque SDR image with native 4:2:0
++ * samples. The RGB path handles other colour profiles, layout and precision.
++ * Check the actual decoded planes before making them available to readers.
++ * Return 1 for planar, 0 for the normal loader, and -1 for a decode failure.
++ */
++static int vips_heif_load_planes(
++	VipsForeignLoadHeif* heif, struct heif_decoding_options* options)
++{
++	if (!options || heif->n != 1 || heif->bits_per_pixel != 8 || heif->has_alpha
++		|| heif->thumbnail
++		|| heif_image_handle_get_raw_color_profile_size(heif->handle)
++		|| heif_item_get_transformation_properties(
++			   heif->ctx, heif_image_handle_get_item_id(heif->handle), NULL, 0)
++			!= 0)
++		return 0;
++	enum heif_chroma chroma;
++	enum heif_colorspace space;
++	if (heif_image_handle_get_preferred_decoding_colorspace(
++			heif->handle, &space, &chroma)
++			.code
++		|| space != heif_colorspace_YCbCr || chroma != heif_chroma_420)
++		return 0;
++	struct heif_color_profile_nclx* p = NULL;
++	if (heif_image_handle_get_nclx_color_profile(heif->handle, &p).code)
++		return 0;
++	gboolean ok = vips_heif_full_range_601(p);
++	heif_nclx_color_profile_free(p);
++	if (!ok)
++		return 0;
++	struct heif_image* img = NULL;
++	/* Inspect the native stream signal before publishing any decoded planes. */
++	options->output_image_nclx_profile_passthrough = 1;
++	struct heif_error err = heif_decode_image(heif->handle, &img,
++		heif_colorspace_undefined, heif_chroma_undefined, options);
++	options->output_image_nclx_profile_passthrough = 0;
++	if (err.code) {
++		vips__heif_error(&err);
++		return -1;
++	}
++	p = NULL;
++	ok = !heif_image_get_nclx_color_profile(img, &p).code
++		&& vips_heif_full_range_601(p) && heif_image_get_colorspace(img) == space
++		&& heif_image_get_chroma_format(img) == chroma
++		&& !heif_image_has_channel(img, heif_channel_Alpha);
++	if (p)
++		heif_nclx_color_profile_free(p);
++	const enum heif_channel channels[]
++		= { heif_channel_Y, heif_channel_Cb, heif_channel_Cr };
++	for (int i = 0; ok && i < 3; ++i) {
++		const int w
++			= i ? heif->page_width / 2 + heif->page_width % 2 : heif->page_width;
++		const int h
++			= i ? heif->page_height / 2 + heif->page_height % 2 : heif->page_height;
++		ok = heif_image_get_width(img, channels[i]) == w
++			&& heif_image_get_height(img, channels[i]) == h
++			&& heif_image_get_bits_per_pixel_range(img, channels[i]) == 8
++			&& heif_image_get_bits_per_pixel(img, channels[i]) == 8;
++		if (ok) {
++			heif->plane[i] = heif_image_get_plane_readonly2(
++				img, channels[i], &heif->plane_stride[i]);
++			ok = heif->plane[i] && heif->plane_stride[i] >= (size_t)w;
++		}
++	}
++	if (!ok) {
++		heif_image_release(img);
++		return 0;
++	}
++	heif->img = img;
++	heif->planar = TRUE;
++	return 1;
++}
++static void vips_heif_420_row(VipsForeignLoadHeif* heif, VipsRegion* region, int y)
++{
++	VipsRect* r = &region->valid;
++	int x = r->left, end = x + r->width;
++	const uint8_t* luma_row = heif->plane[0] + (size_t)y * heif->plane_stride[0];
++	const uint8_t* cb = heif->plane[1] + (size_t)(y / 2) * heif->plane_stride[1];
++	const uint8_t* cr = heif->plane[2] + (size_t)(y / 2) * heif->plane_stride[2];
++	uint8_t* rgb = VIPS_REGION_ADDR(region, x, y);
++	/* Signed coefficients are the libheif BT.601 conversion rounded at 8
++	 * fractional bits. Chroma belongs to a pair in original image coordinates. */
++	while (x < end) {
++#if defined(__aarch64__)
++		if (!(x & 1) && x + 16 <= end) {
++			int16x8_t u
++				= vsubq_s16(vreinterpretq_s16_u16(vmovl_u8(vld1_u8(cb + x / 2))),
++					vdupq_n_s16(128));
++			int16x8_t v
++				= vsubq_s16(vreinterpretq_s16_u16(vmovl_u8(vld1_u8(cr + x / 2))),
++					vdupq_n_s16(128));
++			int32x4_t gl = vmlal_n_s16(
++				vmull_n_s16(vget_low_s16(u), -88), vget_low_s16(v), -183);
++			int32x4_t gh = vmlal_high_n_s16(vmull_high_n_s16(u, -88), v, -183);
++			int16x8_t d[3] = {
++				vrshrn_high_n_s32(vrshrn_n_s32(vmull_n_s16(vget_low_s16(v), 359), 8),
++					vmull_high_n_s16(v, 359), 8),
++				vrshrn_high_n_s32(vrshrn_n_s32(gl, 8), gh, 8),
++				vrshrn_high_n_s32(vrshrn_n_s32(vmull_n_s16(vget_low_s16(u), 454), 8),
++					vmull_high_n_s16(u, 454), 8)
++			};
++			uint8x16_t luma = vld1q_u8(luma_row + x);
++			int16x8_t lo = vreinterpretq_s16_u16(vmovl_u8(vget_low_u8(luma)));
++			int16x8_t hi = vreinterpretq_s16_u16(vmovl_high_u8(luma));
++			uint8x16x3_t out;
++			for (int k = 0; k < 3; k++)
++				out.val[k] = vqmovun_high_s16(
++					vqmovun_s16(vaddq_s16(lo, vzip1q_s16(d[k], d[k]))),
++					vaddq_s16(hi, vzip2q_s16(d[k], d[k])));
++			vst3q_u8(rgb, out);
++			x += 16;
++			rgb += 48;
++			continue;
++		}
++#endif
++		int u = (int)cb[x / 2] - 128, v = (int)cr[x / 2] - 128;
++		int dr = (359 * v + 128) >> 8, dg = (-88 * u - 183 * v + 128) >> 8,
++			db = (454 * u + 128) >> 8;
++		do {
++			*rgb++ = VIPS_CLIP(0, luma_row[x] + dr, 255);
++			*rgb++ = VIPS_CLIP(0, luma_row[x] + dg, 255);
++			*rgb++ = VIPS_CLIP(0, luma_row[x] + db, 255);
++			x++;
++		} while ((x & 1) && x < end);
++	}
++}
++#endif
++
  static int
 -vips_foreign_load_heif_generate(VipsRegion *out_region,
 -	void *seq, void *a, void *b, gboolean *stop)
@@ -591,7 +763,31 @@ diff --git a/libvips/foreign/heifload.c b/libvips/foreign/heifload.c
  
  	if (vips_foreign_load_heif_set_page(heif, page, heif->thumbnail))
  		return -1;
-@@ -1002,9 +991,19 @@
+@@ -962,6 +1101,13 @@
+ 		struct heif_decoding_options *options;
+ 
+ 		options = heif_decoding_options_alloc();
++#if LIBHEIF_HAVE_VERSION(1, 23, 7)
++		const int planar = vips_heif_load_planes(heif, options);
++		if (planar != 0) {
++			heif_decoding_options_free(options);
++			return planar > 0 ? 0 : -1;
++		}
++#endif
+ 		error = heif_decode_image(heif->handle, &heif->img,
+ 			heif_colorspace_RGB,
+ 			chroma,
+@@ -976,6 +1122,9 @@
+ 		vips__heif_image_print(heif->img);
+ #endif /*DEBUG*/
+ 	}
++
++	if (heif->planar)
++		return 0;
+ 
+ 	if (!heif->data) {
+ 		int image_width = heif_image_get_width(heif->img,
+@@ -1002,9 +1151,19 @@
  		}
  	}
  
@@ -614,7 +810,7 @@ diff --git a/libvips/foreign/heifload.c b/libvips/foreign/heifload.c
  
  	/* We may need to swap bytes and shift to fill 16 bits.
  	 */
-@@ -1013,9 +1012,7 @@
+@@ -1013,9 +1172,7 @@
  		int ne = VIPS_REGION_N_ELEMENTS(out_region);
  
  		int i;
@@ -625,7 +821,7 @@ diff --git a/libvips/foreign/heifload.c b/libvips/foreign/heifload.c
  		for (i = 0; i < ne; i++) {
  			/* We've asked for big endian, we must write native.
  			 */
-@@ -1026,6 +1023,41 @@
+@@ -1026,6 +1183,48 @@
  		}
  	}
  
@@ -638,6 +834,13 @@ diff --git a/libvips/foreign/heifload.c b/libvips/foreign/heifload.c
 +	VipsForeignLoadHeif *heif = (VipsForeignLoadHeif *) a;
 +	VipsRect *r = &out_region->valid;
 +
++#if LIBHEIF_HAVE_VERSION(1, 23, 7)
++	if (heif->planar) {
++		for (int y = r->top; y < VIPS_RECT_BOTTOM(r); y++)
++			vips_heif_420_row(heif, out_region, y);
++		return 0;
++	}
++#endif
 +	for (int y = r->top; y < VIPS_RECT_BOTTOM(r); y++)
 +		vips_foreign_load_heif_copy_line(heif, out_region, y, y);
 +	return 0;
@@ -667,7 +870,7 @@ diff --git a/libvips/foreign/heifload.c b/libvips/foreign/heifload.c
  	return 0;
  }
  
-@@ -1056,7 +1088,17 @@
+@@ -1056,7 +1255,17 @@
  	g_signal_connect(t[0], "minimise",
  		G_CALLBACK(vips_foreign_load_heif_minimise), heif);
  

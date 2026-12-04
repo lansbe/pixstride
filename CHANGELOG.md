@@ -6,6 +6,8 @@ Notable changes are recorded here for users, following [Keep a Changelog](https:
 
 ### Added
 
+- Convert requested regions of eligible full-range 4:2:0 AVIF and HEIF stills directly from their decoded planes, reducing peak memory.
+- Batch the WebP arithmetic writer and skip equal histogram entries during lossless encoding in Linux builds.
 - Reconstruct only the required scanline prefixes for large direct-colour and grayscale PNG crops while validating the entire compressed image. Expand repeated GIF palette indices in blocks and convert opaque 8-bit 4:2:0 AVIF inputs in paired rows on ARM64.
 - Encode stripped grayscale stills directly into WebP and AVIF luma and chroma planes on Linux. AVIF keeps its sRGB colour signal. Changes to strip evaluation can affect some AVIF pixels and ETags.
 - Expand large opaque indexed PNGs only in the regions requested by the processing graph. Decode opaque GIF dictionary phrases by copying previously emitted pixel spans.

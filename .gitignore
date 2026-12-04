@@ -42,6 +42,8 @@
 !/scripts/*.py
 !/scripts/build_native_codecs.sh
 !/scripts/libheif-dav1d-threads.patch
+!/scripts/libwebp-encoder-work.patch
+!/scripts/build_native_webp.sh
 !/scripts/libvips-operation-work.patch
 !/scripts/quantizr-palette-search.patch
 !/scripts/build_native_vips.sh

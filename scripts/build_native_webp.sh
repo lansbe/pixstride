@@ -1,0 +1,40 @@
+#!/bin/sh
+# Rebuild the installed Ubuntu libwebp source with the same bitstream arithmetic.
+set -eu
+prefix=${1:-/opt/pixstride-codecs}
+script_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT HUP INT TERM
+cd "$work"
+# Reuse Ubuntu's configured mirror, suites and signing key for source packages.
+sed 's/^Types: deb$/Types: deb deb-src/' /etc/apt/sources.list.d/ubuntu.sources > ubuntu.sources
+apt_source() {
+    apt-get -o "Dir::Etc::sourcelist=$work/ubuntu.sources" -o Dir::Etc::sourceparts=- "$@"
+}
+apt_source update
+apt_source install -y --no-install-recommends libwebp7
+version=$(dpkg-query -W -f='${source:Version}' libwebp7)
+apt_source source --download-only --only-source "libwebp=$version"
+dpkg-source -x ./*.dsc source
+(cd source && git apply "$script_dir/libwebp-encoder-work.patch")
+flags='-O3 -DNDEBUG -fno-semantic-interposition -flto=2'
+cmake -S source -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
+    "-DCMAKE_C_FLAGS_RELEASE=$flags" '-DCMAKE_SHARED_LINKER_FLAGS=-flto=2 -Wl,-Bsymbolic-functions' \
+    -DBUILD_SHARED_LIBS=ON -DWEBP_BUILD_ANIM_UTILS=OFF -DWEBP_BUILD_CWEBP=OFF \
+    -DWEBP_BUILD_DWEBP=OFF -DWEBP_BUILD_GIF2WEBP=OFF -DWEBP_BUILD_IMG2WEBP=OFF \
+    -DWEBP_BUILD_VWEBP=OFF -DWEBP_BUILD_WEBPINFO=OFF -DWEBP_BUILD_WEBPMUX=OFF -DWEBP_BUILD_EXTRAS=OFF
+cmake --build build --target webp --parallel 2
+# Compare carry propagation and final bytes against the original one-bit writer.
+cc -O2 -I source -ffunction-sections -fdata-sections -Wl,--gc-sections \
+    "$script_dir/webp_writer_check.c" source/src/utils/bit_writer_utils.c source/src/utils/utils.c -o writer-check
+./writer-check
+real=$(basename "$(readlink -f build/libwebp.so.7)")
+install -m 755 "build/$real" "$prefix/lib/$real"
+ln -sf "$real" "$prefix/lib/libwebp.so.7"
+printf '%s\n' "$version" > "$prefix/lib/pixstride-webp-version"
+cp -a "$prefix/lib/$real" "$prefix/lib/libwebp.so.7" "$prefix/lib/pixstride-webp-version" /runtime/lib/
+doc=/runtime/share/doc/pixstride/webp
+mkdir -p "$doc"
+cp ./*.dsc ./*.tar.* "$doc/"
+cp source/COPYING source/PATENTS "$script_dir/libwebp-encoder-work.patch" "$script_dir/webp_writer_check.c" "$0" "$doc/"
+(cd "$doc" && sha256sum ./*.dsc ./*.tar.* libwebp-encoder-work.patch > SHA256SUMS)

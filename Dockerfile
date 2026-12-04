@@ -11,6 +11,9 @@ RUN --network=none export PKG_CONFIG_PATH=/opt/pixstride-codecs/lib/pkgconfig LD
     && cc -std=c11 -Wall -Wextra -Werror /tmp/avif_decoder.c $(pkg-config --cflags --libs libheif) -o /tmp/avif_decoder \
     && /tmp/avif_decoder /tmp/decoder-probe.avif && rm /tmp/avif_decoder /tmp/decoder-probe.avif
 
+COPY scripts/build_native_webp.sh scripts/libwebp-encoder-work.patch .github/checks/abi/webp_writer_check.c /usr/local/bin/
+RUN sh /usr/local/bin/build_native_webp.sh /opt/pixstride-codecs
+
 FROM ubuntu:26.04@sha256:d66b366dac61b575bee2aef07e9c26e8070096fbe84a3d4d3eb0da069b5d76db AS vips-build
 COPY --from=toolchain /usr/local/cargo /usr/local/cargo
 COPY --from=toolchain /usr/local/rustup /usr/local/rustup
@@ -28,6 +31,10 @@ COPY scripts/build_native_vips.sh /usr/local/bin/build-native-vips
 COPY scripts/libvips-operation-work.patch scripts/quantizr-palette-search.patch /usr/local/bin/
 RUN sh /usr/local/bin/build-native-vips /opt/pixstride-codecs
 ENV VIPS_PLUGIN_PATH=/opt/pixstride-codecs/lib/vips-modules-8.18
+
+COPY .github/checks/abi/heif_regions.c /tmp/heif_regions.c
+RUN --network=none cc -std=c11 -Wall -Wextra -Werror /tmp/heif_regions.c $(pkg-config --cflags --libs vips libheif) -o /tmp/heif_regions \
+    && /tmp/heif_regions /tmp/region-probe.avif && rm /tmp/heif_regions /tmp/region-probe.avif /tmp/heif_regions.c
 
 FROM vips-build AS vector-build
 COPY scripts/build_native_svg.sh scripts/thorvg-fractional-rectangle.patch /src/
