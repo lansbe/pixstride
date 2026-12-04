@@ -1,0 +1,44 @@
+{
+  "scope": "One local ARM64 repetition on both signed routes. The 2,684 case IDs are the complete CPU-only loss group of candidate 3a2f4cd in the archived full campaign.",
+  "local_package": "sha256:967833d9513e35b945df86edebf83aa265e02e83d07b7265d566d65b2f58a0a4",
+  "reference": "darthsim/imgproxy:v4.0.25@sha256:cad8bfc8031d75efaeab622454f62a3e10dd1fe3a21056d40ab67aed812388cb",
+  "protocol": "3.2",
+  "catalog_sha256": "8af20ebd9bf58d50ade8876ee214e81b19405dbab6a4d6fbeebe7df47d0490ca",
+  "total_cases": 2684,
+  "joint_wins": 1659,
+  "by_output_format": {
+    "jpg": {
+      "cases": 498,
+      "joint_wins": 307
+    },
+    "webp": {
+      "cases": 697,
+      "joint_wins": 378
+    },
+    "avif": {
+      "cases": 926,
+      "joint_wins": 641
+    },
+    "bmp": {
+      "cases": 307,
+      "joint_wins": 186
+    },
+    "png": {
+      "cases": 256,
+      "joint_wins": 147
+    }
+  },
+  "failures_by_metric": {
+    "latency_p95": 138,
+    "peak_memory": 393,
+    "cpu_per_request": 620,
+    "disk_read_bytes": 18,
+    "disk_write_bytes": 3,
+    "resource_unavailable": 2,
+    "pixels": 3,
+    "latency_p50": 12,
+    "swap_peak_bytes": 1
+  },
+  "retained_timed_requests": 193248,
+  "raw_uncompressed_sha256": "40a2a391fd1615ed2c86ba23c51ecea705d1834a8ed37b1fa3ee7bcc6ebff828"
+}

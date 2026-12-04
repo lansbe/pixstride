@@ -35,6 +35,10 @@ To replay this campaign, use the raw measurements under `benchmarks/results/v3/r
 
 The native crop correction also matched imgproxy's decoded pixels on all 288 explicit JPEG crops in a focused macOS ARM64 check against the pinned Linux ARM64 reference. The full Linux campaign recorded 79 workloads outside at least one frozen pixel tolerance and 13 with an unavailable resource counter in at least one trial. [JPEG crop output checks](benchmarks/results/v3/resource-candidate-3a2f4cd/jpeg-crop-verification.json.gz)
 
+### ARM64 retest of all 2,684 historical CPU-only failures
+
+The R12 production image passed every criterion on 1,659 of these 2,684 workloads in one local ARM64 repetition across both signed routes. By output, it passed 641/926 AVIF, 378/697 WebP, 307/498 JPEG, 186/307 BMP and 147/256 PNG. CPU still missed the threshold in 620 cases and peak memory in 393, with overlap between these groups. The archive contains all 193,248 timed requests against pinned imgproxy. [Case measurements and image identities](benchmarks/results/v3/diagnostic-r12-historical-cpu)
+
 ### Intermediate candidate `9e81985`
 
 The first optimized candidate completed all twelve comparisons for 1,500 workloads. It won 590, compared with 296 for `666f80b` on those same workloads under protocol 3.2. Across the 1,700 workloads observed at least once, 1,022 already had a failing comparison. Its maximum possible score was therefore 8,978 of 10,000. Collection stopped after 96 completed shards and 691,200 timed responses so the runners could measure the next candidate. [Loss witnesses and raw shard hashes](benchmarks/results/v3/interim-9e81985/upper-bound.json) · [Collection run](https://github.com/lansbe/pixstride/actions/runs/46990449085)
