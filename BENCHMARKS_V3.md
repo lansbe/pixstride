@@ -102,6 +102,10 @@ The same 60 former CPU-only failures used for the earlier ARM64 comparison yield
 
 Across 32 signed lossless WebP workloads on ARM64, median CPU per request fell 7.82%, latency fell 7.44% and peak RAM fell 0.10 MiB against `ed219a3`. All 10,000 signed outputs had the same SHA-256 as the preceding candidate, including the 9,960 that met the frozen pixel budgets. Both routing modes agreed on every one of the 1,990 WebP outputs. [Timing samples and output hashes](benchmarks/results/v3/diagnostic-466e3f8/measurements.json)
 
+### JPEG and lossless WebP measurements for candidate `baebd92`
+
+On ARM64, relative to `466e3f8`, median CPU per request fell 7.76% across 48 sequential JPEG inputs and 7.56% across 32 lossless WebP outputs. Median HTTP latency fell 7.45% and 8.50% respectively. The full signed catalog produced two changed responses, both pixel-exact against imgproxy, bringing the pixel pass count to 9,961. Both routing modes agreed on all 3,490 workloads with JPEG inputs or WebP outputs. A separate direct comparison with pinned imgproxy passed all seven metrics in 51 of the 60 tracked CPU-blocked workloads on one ARM64 repetition (4,320 timed responses). [Raw timings and hashes](benchmarks/results/v3/diagnostic-baebd92/measurements.json) · [Native V3 campaign](https://github.com/lansbe/pixstride/actions/runs/47278961745)
+
 ## Historical resource qualification in protocol 3.1
 
 Each of the 10,000 cases gets one vote. Pixstride must return a valid image within the frozen pixel budgets in all 12 comparisons (two architectures, two routing modes, three repetitions). The target is more than 90%, or at least 9,001 cases, **for every metric and for the same cases across all metrics**.
