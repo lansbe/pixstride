@@ -55,6 +55,8 @@ mod png_payload;
 #[cfg(feature = "native-codecs")]
 mod png_resize;
 #[cfg(feature = "native-codecs")]
+mod png_rgb_runs;
+#[cfg(feature = "native-codecs")]
 mod png_spans;
 #[cfg(feature = "native-codecs")]
 mod pool;

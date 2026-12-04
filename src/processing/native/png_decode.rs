@@ -292,6 +292,11 @@ pub(super) fn static_source(data: &[u8], r: &Request) -> Result<Option<VipsImage
     {
         return Ok(None);
     }
+    if data.get(25) == Some(&2) {
+        if let Some(image) = super::png_rgb_runs::try_load(data, r)? {
+            return Ok(Some(image));
+        }
+    }
     if data.get(25) == Some(&6) {
         if let Some(image) = super::png_spans::try_load(data, r)? {
             return Ok(Some(image));
