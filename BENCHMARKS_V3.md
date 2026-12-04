@@ -264,6 +264,12 @@ Both signed ARM64 routes reproduced R40 output on all 10,000 inputs. Of these, 9
 
 In one ARM64 repetition against pinned imgproxy, 52/60 sampled historical CPU failures and 9/17 sampled R35 failures passed all seven criteria on both routes. The corresponding R38 retest passed 17/33 sampled failures and 5/12 controls. [Measurements, samples and hashes](benchmarks/results/v3/diagnostic-6f5a023/measurements.json) · [Native V3 campaign](https://github.com/lansbe/pixstride/actions/runs/47381572783)
 
+### JPEG crops, bicubic enlargement and convolution in candidate c1fcea6
+
+Both signed ARM64 routes reproduced the preceding candidate’s bytes in 10,000 cases. Of these, 9,961 met the frozen pixel tolerances against imgproxy. In the isolated convolution comparison, median CPU per request fell 2.13% on ARM64 and 2.30% on AMD64 across the same 88 workloads. The bicubic change saved 16–17% CPU on the profiled BMP transformation and 42–55% on two rotated enlargements across the two architectures.
+
+One fresh ARM64 repetition against pinned imgproxy tested 70 cases selected from the R40 native campaign. Of 52 witnessed failures, R40 passed 22 locally and R42 passed 28. Of 18 passing controls, R40 passed 16 locally and R42 passed 15. Full qualification uses the twelve native comparisons per case. [Measurements and raw samples](benchmarks/results/v3/diagnostic-c1fcea6/measurements.json) · [Native campaign](https://github.com/lansbe/pixstride/actions/runs/47386313876)
+
 ## Historical resource qualification in protocol 3.1
 
 Each of the 10,000 cases gets one vote. Pixstride must return a valid image within the frozen pixel budgets in all 12 comparisons (two architectures, two routing modes, three repetitions). The target is more than 90%, or at least 9,001 cases, **for every metric and for the same cases across all metrics**.
