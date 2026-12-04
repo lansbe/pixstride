@@ -172,6 +172,12 @@ In a separate ARM64 repetition against pinned imgproxy, 53 of the 60 former CPU-
 
 The fixed R32 pilot passed jointly on 6 of 8 cases across AMD64 and ARM64. Seven reached the CPU threshold and six reached the RAM threshold. All eight passed both latency percentiles, swap, disk reads and disk writes. Replaying the two native shards reproduced the hosted result from 1,152 timed requests. [Native pilot measurements](benchmarks/results/v3/diagnostic-13fd1ce/native-pilot)
 
+### JPEG crop, reduction, PNG and WebP measurements for candidate `656069c`
+
+The package skips JPEG coefficient writes outside the decoded crop, batches vertical reductions and repeated alpha samples, bounds cropped WebP decoding, and accelerates the PNG Sub filter on ARM64. Across 392 paired ARM64 cases, median CPU per request was 1.53% lower, latency was 1.47% lower and peak RAM was 0.09 MiB lower relative to R32. Both signed routes reproduced R32's encoded bytes on all 10,000 inputs. Of those, 9,961 met the frozen pixel budgets against imgproxy.
+
+In a separate ARM64 repetition against pinned imgproxy, 47 of the 60 former CPU-only failures passed every criterion on both routes. The direct sample retained 4,320 timed responses. R32 passed 53 on the same selection. [Case measurements and response hashes](benchmarks/results/v3/diagnostic-656069c/measurements.json) · [Native pilot](https://github.com/lansbe/pixstride/actions/runs/47327767478) · [Full native campaign](https://github.com/lansbe/pixstride/actions/runs/47331233694)
+
 ## Historical resource qualification in protocol 3.1
 
 Each of the 10,000 cases gets one vote. Pixstride must return a valid image within the frozen pixel budgets in all 12 comparisons (two architectures, two routing modes, three repetitions). The target is more than 90%, or at least 9,001 cases, **for every metric and for the same cases across all metrics**.
