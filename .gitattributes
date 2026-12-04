@@ -12,5 +12,7 @@ scripts/libjpeg-paired-coefficients.patch whitespace=-blank-at-eol
 scripts/libwebp-tile-entropy.patch whitespace=-blank-at-eol
 scripts/libwebp-histogram-ranges.patch whitespace=-blank-at-eol
 scripts/libwebp-lossless-clustering.patch whitespace=-blank-at-eol
+scripts/dav1d-coefficient-sign.patch whitespace=-blank-at-eol
 scripts/libwebp-planar-rescaler.patch whitespace=-blank-at-eol
 scripts/libwebp-alpha-rows.patch whitespace=-blank-at-eol
+scripts/thorvg-fractional-rectangle.patch whitespace=-blank-at-eol

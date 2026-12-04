@@ -254,36 +254,60 @@ pub(crate) unsafe fn paeth_row_neon<const CHANNELS: usize>(
     let mut left = vdupq_n_u16(0);
     let mut upper_left = vdupq_n_u16(0);
     let mut x = 0;
+    // If the preceding pixel matches the preceding pixel above, zero
+    // residuals reproduce the upper row until the next nonzero residual.
+    // Test once per group and leave dense rows on the regular SIMD path.
+    let group_bytes = 16 * CHANNELS;
     while x + 4 <= row.len() {
-        // SAFETY: the guard keeps both four-byte reads and the write inside
-        // their distinct rows. For RGB, the fourth byte is preserved; the
-        // fourth NEON lane never contributes to any of the three channels.
-        let raw = core::ptr::read_unaligned(row.as_ptr().add(x).cast::<u32>());
-        let above_word = core::ptr::read_unaligned(previous.as_ptr().add(x).cast::<u32>());
-        let above = vmovl_u8(vcreate_u8(u64::from(above_word)));
-        let pa = vabdq_u16(above, upper_left);
-        let pb = vabdq_u16(left, upper_left);
-        // All component sums are in [-510, 510] and fit in signed i16.
-        let pc = vreinterpretq_u16_s16(vabsq_s16(vsubq_s16(
-            vaddq_s16(vreinterpretq_s16_u16(left), vreinterpretq_s16_u16(above)),
-            vshlq_n_s16::<1>(vreinterpretq_s16_u16(upper_left)),
-        )));
-        let choose_left = vandq_u16(vcleq_u16(pa, pb), vcleq_u16(pa, pc));
-        let choose_above = vcleq_u16(pb, pc);
-        let predictor = vbslq_u16(
-            choose_left,
-            left,
-            vbslq_u16(choose_above, above, upper_left),
-        );
-        let result = vadd_u8(vcreate_u8(u64::from(raw)), vmovn_u16(predictor));
-        let mut value = vget_lane_u32::<0>(vreinterpret_u32_u8(result));
-        if CHANNELS == 3 {
-            value = (value & 0x00ff_ffff) | (raw & 0xff00_0000);
+        let end = (x + group_bytes).min(row.len());
+        if end - x == group_bytes
+            && (x == 0 || row[x - CHANNELS..x] == previous[x - CHANNELS..x])
+            && row[x..end]
+                .as_chunks::<16>()
+                .0
+                .iter()
+                .all(|v| *v == [0; 16])
+        {
+            row[x..end].copy_from_slice(&previous[x..end]);
+            // Keep the last RGB or RGBA pixel in the low lanes for the next group.
+            let word = u32::from_le_bytes(previous[end - 4..end].try_into().unwrap())
+                >> (8 * (4 - CHANNELS));
+            left = vmovl_u8(vcreate_u8(u64::from(word)));
+            upper_left = left;
+            x = end;
+            continue;
         }
-        core::ptr::write_unaligned(row.as_mut_ptr().add(x).cast::<u32>(), value);
-        left = vmovl_u8(result);
-        upper_left = above;
-        x += CHANNELS;
+        while x < end && x + 4 <= row.len() {
+            // SAFETY: the guard keeps both four-byte reads and the write inside
+            // their distinct rows. For RGB, the fourth byte is preserved; the
+            // fourth NEON lane never contributes to any of the three channels.
+            let raw = core::ptr::read_unaligned(row.as_ptr().add(x).cast::<u32>());
+            let above_word = core::ptr::read_unaligned(previous.as_ptr().add(x).cast::<u32>());
+            let above = vmovl_u8(vcreate_u8(u64::from(above_word)));
+            let pa = vabdq_u16(above, upper_left);
+            let pb = vabdq_u16(left, upper_left);
+            // All component sums are in [-510, 510] and fit in signed i16.
+            let pc = vreinterpretq_u16_s16(vabsq_s16(vsubq_s16(
+                vaddq_s16(vreinterpretq_s16_u16(left), vreinterpretq_s16_u16(above)),
+                vshlq_n_s16::<1>(vreinterpretq_s16_u16(upper_left)),
+            )));
+            let choose_left = vandq_u16(vcleq_u16(pa, pb), vcleq_u16(pa, pc));
+            let choose_above = vcleq_u16(pb, pc);
+            let predictor = vbslq_u16(
+                choose_left,
+                left,
+                vbslq_u16(choose_above, above, upper_left),
+            );
+            let result = vadd_u8(vcreate_u8(u64::from(raw)), vmovn_u16(predictor));
+            let mut value = vget_lane_u32::<0>(vreinterpret_u32_u8(result));
+            if CHANNELS == 3 {
+                value = (value & 0x00ff_ffff) | (raw & 0xff00_0000);
+            }
+            core::ptr::write_unaligned(row.as_mut_ptr().add(x).cast::<u32>(), value);
+            left = vmovl_u8(result);
+            upper_left = above;
+            x += CHANNELS;
+        }
     }
     x
 }

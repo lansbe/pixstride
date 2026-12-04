@@ -285,11 +285,7 @@ pub(super) fn static_source(data: &[u8], r: &Request) -> Result<Option<VipsImage
     if data.get(24) == Some(&16) {
         return super::png_gray16::try_load(data, r);
     }
-    // RGBA-to-JPEG may be resized during import. The header must describe the
-    // original image in that case, for source accounting and response metadata.
-    if data.get(24) != Some(&8)
-        || (data.get(25) == Some(&6) && r.format == Some(OutputFormat::Jpeg))
-    {
+    if data.get(24) != Some(&8) {
         return Ok(None);
     }
     if data.get(25) == Some(&2) {
@@ -298,8 +294,11 @@ pub(super) fn static_source(data: &[u8], r: &Request) -> Result<Option<VipsImage
         }
     }
     if data.get(25) == Some(&6) {
-        if let Some(image) = super::png_spans::try_load(data, r)? {
-            return Ok(Some(image));
+        let image = super::png_spans::try_load(data, r)?;
+        // JPEG can resize during import. If spans did not supply an original-
+        // size graph, let the ordinary loader retain its early resize plan.
+        if image.is_some() || r.format == Some(OutputFormat::Jpeg) {
+            return Ok(image);
         }
     }
     if data.get(24..29) == Some(&[8, 3, 0, 0, 0]) {

@@ -71,15 +71,12 @@ pub(super) fn try_load(data: &[u8], r: &Request) -> Result<Option<VipsImage>, Er
 }
 
 /// Large, lightly compressed index planes can reuse the encoded allocation.
-/// Keep the original bytes available for passthrough and crop loaders.
+/// The graph expands only the index regions requested by downstream geometry.
 pub(super) fn take_source(
     data: &mut Vec<u8>,
     r: &Request,
 ) -> Result<Option<super::engine::Prepared>, Error> {
-    if !super::png_decode::static_import_allowed(r)
-        || r.extra.enforce_thumbnail
-        || r.options.crop.is_some()
-    {
+    if !super::png_decode::static_import_allowed(r) || r.extra.enforce_thumbnail {
         return Ok(None);
     }
     let Some(layout) = layout(data, r)? else {

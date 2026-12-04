@@ -69,8 +69,11 @@ def check(prefix):
     # Use the service's SONAME search path, rather than absolute-path loading
     # that could hide a missing LD_LIBRARY_PATH and validate the wrong runtime.
     sources = {}
-    for codec, package, library in [('webp', 'libwebp7', 'libwebp.so.7'),
-                                    ('jpeg', 'libjpeg-turbo8', 'libjpeg.so.8')]:
+    private_dav1d = subprocess.check_output(['dpkg', '--print-architecture'], text=True).strip() == 'arm64'
+    private = [('webp', 'libwebp7', 'libwebp.so.7'), ('jpeg', 'libjpeg-turbo8', 'libjpeg.so.8')]
+    if private_dav1d:
+        private.append(('dav1d', 'libdav1d7', 'libdav1d.so.7'))
+    for codec, package, library in private:
         version = (root / f'lib/pixstride-{codec}-version').read_text().strip()
         installed = subprocess.check_output(
             ['dpkg-query', '-W', '-f=${source:Version}', package], text=True)
@@ -196,10 +199,13 @@ def check(prefix):
                 raise ValueError(f'codec resolved outside the private prefix: {resolved}')
             if str(resolved) not in libraries:
                 libraries[str(resolved)] = hashlib.sha256(resolved.read_bytes()).hexdigest()
-    package_paths = subprocess.check_output(['dpkg-query', '-L', 'libdav1d7'], text=True).splitlines()
-    package_dsos = {str(Path(p).resolve()) for p in package_paths if Path(p).name.startswith('libdav1d.so.7')}
+    if private_dav1d:
+        expected_dsos = {str((root / 'lib/libdav1d.so.7').resolve())}
+    else:
+        paths = subprocess.check_output(['dpkg-query', '-L', 'libdav1d7'], text=True).splitlines()
+        expected_dsos = {str(Path(p).resolve()) for p in paths if Path(p).name.startswith('libdav1d.so.7')}
     loaded_dsos = {p for p in libraries if Path(p).name.startswith('libdav1d.so')}
-    if len(loaded_dsos) != 1 or not loaded_dsos.issubset(package_dsos):
+    if len(loaded_dsos) != 1 or not loaded_dsos.issubset(expected_dsos):
         raise ValueError(f'wrong dav1d runtime library: {loaded_dsos}')
     package_version = subprocess.check_output(['dpkg-query', '-W', '-f=${Version}', 'libdav1d7'], text=True)
     return {'avif_decoders': avif_decoders, 'system_packages': {'libdav1d7': package_version, **sources},

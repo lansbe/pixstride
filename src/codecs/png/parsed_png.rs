@@ -423,3 +423,55 @@ impl DecodedPng {
         })
     }
 }
+
+#[cfg(test)]
+mod paeth_tests {
+    use super::{paeth, reconstruct};
+
+    #[test]
+    fn sparse_and_dense_paeth_rows_match_at_every_group_boundary() {
+        for channels in [3usize, 4] {
+            // Include partial RGB reads, scalar tails, and consecutive groups.
+            for stride in 1..=65 * channels + 1 {
+                let above: Vec<_> = (0..stride).map(|i| (i * 89 + i / 3) as u8).collect();
+                for pattern in 0..7 {
+                    let residual: Vec<u8> = (0..stride)
+                        .map(|i| {
+                            let pixel = i / channels;
+                            let active = match pattern {
+                                0 => false,
+                                1 => true,
+                                2 => pixel == 15,
+                                3 => pixel == 16,
+                                4 => pixel == 32,
+                                5 => pixel % 33 == 0,
+                                _ => (pixel / 16) % 2 == 1,
+                            };
+                            if active {
+                                (i * 53 + 17) as u8
+                            } else {
+                                0
+                            }
+                        })
+                        .collect();
+                    let mut expected = residual.clone();
+                    for i in 0..stride {
+                        let left = i.checked_sub(channels).map_or(0, |j| expected[j]);
+                        let corner = i.checked_sub(channels).map_or(0, |j| above[j]);
+                        expected[i] = expected[i].wrapping_add(paeth(left, above[i], corner));
+                    }
+                    let mut data = vec![0];
+                    data.extend_from_slice(&above);
+                    data.push(4);
+                    data.extend_from_slice(&residual);
+                    reconstruct(&mut data, 2, stride, channels).unwrap();
+                    assert_eq!(
+                        &data[stride + 2..],
+                        expected,
+                        "{channels}/{stride}/{pattern}"
+                    );
+                }
+            }
+        }
+    }
+}

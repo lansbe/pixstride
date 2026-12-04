@@ -21,7 +21,7 @@ static int check(int width, int target, int channels, unsigned pattern) {
     rescaler_t *actual = malloc(samples * sizeof(*actual));
 #if defined(__AARCH64EL__)
     const size_t groups = channels == 1 ? WebPPlaneGroupCount(width, target) : 0;
-    WebPPlaneGroup *plan = groups ? calloc(groups, sizeof(*plan)) : NULL;
+    WebPPlaneGroup *plan = groups ? calloc(groups, WebPPlaneGroupStride(width, target)) : NULL;
 #endif
     int okay = 0;
     if (!src || !reference || !actual) goto done;
@@ -80,6 +80,18 @@ int main(void) {
         for (int target = 1; target <= width; ++target) {
             for (int channels = 1; channels <= 4; ++channels, ++count) {
                 if (!check(width, target, channels, count % 4)) return 1;
+            }
+        }
+    }
+    // Exercise both sides of every gather-table boundary and the scalar tail.
+    const int widths[] = {16, 17, 31, 64, 127, 251, 1000};
+    for (unsigned i = 0; i < sizeof(widths) / sizeof(widths[0]); ++i) {
+        for (int ratio = 4; ratio <= 16; ratio *= 2) {
+            for (int offset = -2; offset <= 2; ++offset) {
+                for (unsigned pattern = 0; pattern < 4; ++pattern, ++count) {
+                    if (!check(widths[i] * ratio + offset, widths[i], 1, pattern))
+                        return 1;
+                }
             }
         }
     }

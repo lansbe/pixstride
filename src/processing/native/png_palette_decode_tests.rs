@@ -346,6 +346,33 @@ fn large_index_plane_expands_the_requested_region_and_validates_the_complete_sou
     }
     chunk(&mut source, b"IEND", &[]);
 
+    // Stored deflate blocks are large enough for the indexed graph to reuse
+    // the source allocation. Geometry can then crop the graph on demand.
+    use std::io::Write as _;
+    let mut encoder = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::none());
+    encoder.write_all(&rows).unwrap();
+    let mut stored = source[..33].to_vec();
+    chunk(&mut stored, b"PLTE", &palette);
+    chunk(&mut stored, b"IDAT", &encoder.finish().unwrap());
+    chunk(&mut stored, b"IEND", &[]);
+    let crop = request::parse(
+        "/unsafe/rot:90/c:15:33:nowe/plain/local:///indexed.png@png",
+        &Config::unsafe_local(),
+    )
+    .unwrap();
+    let indexed = super::super::png_index::take_source(&mut stored, &crop)
+        .unwrap()
+        .unwrap();
+    assert!(stored.is_empty());
+    assert_eq!(indexed.origin, [WIDTH as i32, HEIGHT as i32]);
+    assert!(indexed.adjusted.is_none());
+    let area = indexed.image.extract_area(1000, 14, 1, 1).unwrap();
+    let index = (1000 + 14) % 256;
+    assert_eq!(
+        &super::super::raster::export(&area).unwrap()[..],
+        &palette[index * 3..index * 3 + 3]
+    );
+
     let r = request();
     let image = static_source(&source, &r).unwrap().unwrap();
     let alpha = insert_before(&source, b"IDAT", b"tRNS", &[0]);

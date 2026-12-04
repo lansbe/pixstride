@@ -74,7 +74,7 @@ empty-block flags for reconstruction and rate estimates. For fixed-quality lossy
 method 4 at qualities from 50 up to 100 exclusive, it scores nearby predictors
 after a preliminary squared-error comparison. The horizontal rescaler
 groups source samples while preserving fixed-point rounding. On ARM64 the RGB
-decoder shares horizontal sampling positions between matching planes. The lossy decoder
+decoder shares horizontal sampling positions between matching planes and gathers up to 64 source bytes for four output pixels. The lossy decoder
 retains unread alpha rows and filter history for supported output callbacks. Incremental decoding
 remaps the final token partition after its bit reader is initialized. The Debian source and patches, Pixstride
 patches, build script, BSD license and patent grant accompany the library under
@@ -103,6 +103,10 @@ unspecified. A second change pairs adjacent pixels in the full-range YCbCr 4:2:0
 
 Ubuntu supplies `libdav1d7` (BSD-2-Clause, VideoLAN and dav1d authors). The
 package copyright and license notices are in `/usr/share/doc/libdav1d7/copyright`.
+The ARM64 image rebuilds the matching Ubuntu source with an inline buffered
+reader for AV1 coefficient signs. The decoder refills through its existing
+entropy DSP. Its source archives, patch, build script, comparison test and BSD
+license are in `/usr/share/doc/pixstride/dav1d/`. AMD64 loads Ubuntu’s binary.
 The codec runtime check records the package version and loaded library SHA-256.
 [Ubuntu dav1d package and source](https://packages.ubuntu.com/resolute/libdav1d7).
 
@@ -137,6 +141,6 @@ can run without mapping librsvg or its image loader dependencies.
 
 The Linux image uses ThorVG 1.1.4 (MIT, ThorVG Project) for static SVG geometry.
 Its CPU renderer is built with the SVG loader, file access disabled, and a patch
-that preserves fractional edge coverage on axis-aligned rectangles. The runtime
+that preserves fractional edge coverage on axis-aligned rectangles. ARM NEON batches pairs of pixels for translucent spans while retaining the original blend rounding at each endpoint. The runtime
 contains the license, upstream source, patch, and build inputs under
 `/usr/share/doc/pixstride/svg/`. [Upstream release](https://github.com/thorvg/thorvg/releases/tag/v1.1.4)

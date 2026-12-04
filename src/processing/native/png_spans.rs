@@ -152,6 +152,11 @@ pub(super) fn try_load(data: &[u8], r: &Request) -> Result<Option<VipsImage>, Er
     {
         return Err("PNG source exceeds configured limit");
     }
+    if r.format == Some(crate::request::OutputFormat::Jpeg)
+        && super::png_resize::plan([width as i32, height as i32], 4, r)?.is_some()
+    {
+        return Ok(None);
+    }
     let Some(chunks) = super::png_payload::bare_idat(data)? else {
         return Ok(None);
     };
@@ -177,6 +182,38 @@ pub(super) fn try_load(data: &[u8], r: &Request) -> Result<Option<VipsImage>, Er
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn png_to_jpeg_retains_its_decode_resize_plan_and_uses_spans_at_original_size() {
+        use crate::request::{self, Config};
+        super::super::engine::initialize().unwrap();
+        let (width, height) = (1024, 1024);
+        let rgba = [60, 80, 28, 128].repeat(width * height);
+        let data = crate::png_encode::encode_pixels(width, height, &rgba[..], 4).unwrap();
+        let parse = |options: &str| {
+            request::parse(
+                &format!("/unsafe/{options}plain/local:///image.png@jpg"),
+                &Config::unsafe_local(),
+            )
+            .unwrap()
+        };
+        let original = super::super::png_decode::static_source(&data, &parse(""))
+            .unwrap()
+            .unwrap();
+        assert_eq!((original.get_width(), original.get_height()), (1024, 1024));
+        let first = original.extract_area(0, 0, 1, 1).unwrap();
+        assert_eq!(
+            &super::super::raster::export(&first).unwrap()[..],
+            &rgba[..4]
+        );
+        let resized = parse("rs:fit:128:128/");
+        assert!(super::super::png_resize::plan([1024, 1024], 4, &resized)
+            .unwrap()
+            .is_some());
+        assert!(super::super::png_decode::static_source(&data, &resized)
+            .unwrap()
+            .is_none());
+    }
 
     #[test]
     fn zero_residuals_keep_the_previous_row_across_strip_boundaries() {
