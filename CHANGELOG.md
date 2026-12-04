@@ -7,6 +7,7 @@ Notable changes are recorded here for users, following [Keep a Changelog](https:
 ### Added
 
 - Decode eligible WebP alpha streams with one byte of history per pixel. Crop PNGs from the last independent scanline before the requested area and verify standard zlib streams in bounded strips.
+- Reduce entropy decoding work for sequential JPEG and avoid repeated priority calculations when building indexed PNG palettes.
 - Reduce work when cropping sequential JPEG and WebP images and when shrinking sparse RGBA PNGs. On ARM64, accelerate vertical resampling and reconstruction of multichannel PNG Sub rows.
 - Reduce CPU work in native band extraction, band joining and normalized 16-bit sharpening, and reduce the memory used by sequential JPEG coefficient tables.
 - Keep eligible RGBA PNGs in strips when exporting JPEG and expand indexed PNG crops only as requested. ARM64 builds reuse repeated Paeth pixels, handle wider WebP sampling intervals and reduce AVIF coefficient and SVG blending work.

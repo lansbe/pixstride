@@ -1,9 +1,10 @@
 --- a/jdhuff.h
 +++ b/jdhuff.h
-@@ -45,6 +45,9 @@
+@@ -45,6 +45,10 @@
     * symbol.
     */
    int lookup[1 << HUFF_LOOKAHEAD];
++  INT16 *dc_delta;
 +  struct ac_lookup_pair {
 +    unsigned short first, second;
 +  } *ac_pair;
@@ -12,18 +13,41 @@
  } d_derived_tbl;
 --- a/jdhuff.c
 +++ b/jdhuff.c
-@@ -167,6 +167,7 @@
+@@ -167,6 +167,8 @@
      *pdtbl = (d_derived_tbl *)
        (*cinfo->mem->alloc_small) ((j_common_ptr)cinfo, JPOOL_IMAGE,
                                    sizeof(d_derived_tbl));
++    (*pdtbl)->dc_delta = NULL;
 +    (*pdtbl)->ac_pair = NULL;
      (*pdtbl)->ac_skip = NULL;
    }
    dtbl = *pdtbl;
-@@ -243,6 +244,41 @@
+@@ -243,6 +245,63 @@
        for (ctr = 1 << (HUFF_LOOKAHEAD - l); ctr > 0; ctr--) {
          dtbl->lookup[lookbits] = (l << HUFF_LOOKAHEAD) | htbl->huffval[p];
          lookbits++;
++      }
++    }
++  }
++
++  /* Combine the DC Huffman code and its signed difference when both fit
++   * in the lookahead. Zero is the fallback entry; a zero difference still
++   * carries a nonzero bit count. Rebuild after any new DHT. */
++  if (isDC && !cinfo->progressive_mode &&
++      (uint64_t)cinfo->image_width * cinfo->image_height >= 65536) {
++    enum { LOOK = 10, COUNT = 1 << LOOK };
++    if (dtbl->dc_delta == NULL)
++      dtbl->dc_delta = (*cinfo->mem->alloc_large)((j_common_ptr)cinfo,
++          JPOOL_IMAGE, COUNT * sizeof(*dtbl->dc_delta));
++    memset(dtbl->dc_delta, 0, COUNT * sizeof(*dtbl->dc_delta));
++    for (int n = 0; n < numsymbols && huffsize[n] <= LOOK; ++n) {
++      const unsigned len = huffsize[n], size = htbl->huffval[n];
++      if (len + size > LOOK) continue;
++      const unsigned width = 1u << (LOOK - len), start = huffcode[n] * width;
++      for (unsigned suffix = 0; suffix < width; ++suffix) {
++        int delta = suffix >> (LOOK - len - size);
++        if (size && delta < (1 << (size - 1))) delta -= (1 << size) - 1;
++        dtbl->dc_delta[start + suffix] = delta * 16 + (int)(len + size);
 +      }
 +    }
 +  }
@@ -62,7 +86,33 @@
        }
      }
    }
-@@ -735,6 +771,28 @@
+@@ -714,11 +773,21 @@
+     d_derived_tbl *actbl = entropy->ac_cur_tbls[blkn];
+     register int s, k, r, l;
+ 
+-    HUFF_DECODE_FAST(s, l, dctbl);
+-    if (s) {
++    int dc_entry = 0;
++    if (dctbl->dc_delta != NULL) {
+       FILL_BIT_BUFFER_FAST
+-      r = GET_BITS(s);
+-      s = HUFF_EXTEND(r, s);
++      dc_entry = dctbl->dc_delta[PEEK_BITS(10)];
++    }
++    if (dc_entry) {
++      DROP_BITS(dc_entry & 15);
++      s = (dc_entry - (dc_entry & 15)) / 16;
++    } else {
++      HUFF_DECODE_FAST(s, l, dctbl);
++      if (s) {
++        FILL_BIT_BUFFER_FAST
++        r = GET_BITS(s);
++        s = HUFF_EXTEND(r, s);
++      }
+     }
+ 
+     if (entropy->dc_needed[blkn]) {
+@@ -735,6 +804,28 @@
      if (entropy->ac_needed[blkn] && block) {
  
        for (k = 1; k < DCTSIZE2; k++) {

@@ -35,6 +35,7 @@ mkdir -p "$prefix/lib/pkgconfig" "$prefix/include"
 cd quantizr
 rustc --test --edition=2024 --crate-name quantizr -C opt-level=3 src/lib.rs -o "$work/check-centroids"
 "$work/check-centroids" centroid_tests
+"$work/check-centroids" priority_tests
 # Upstream has no Rust dependencies. Build its documented C API directly with
 # the pinned Rust toolchain, avoiding an additional cargo-c dependency graph.
 rustc --edition=2024 --crate-name=quantizr --crate-type=cdylib --cfg 'feature="capi"' \
