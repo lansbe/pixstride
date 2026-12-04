@@ -6,6 +6,9 @@ Notable changes are recorded here for users, following [Keep a Changelog](https:
 
 ### Added
 
+- Encode stripped grayscale stills directly into WebP and AVIF luma and chroma planes on Linux. AVIF keeps its sRGB colour signal. Changes to strip evaluation can affect some AVIF pixels and ETags.
+- Expand large opaque indexed PNGs only in the regions requested by the processing graph. Decode opaque GIF dictionary phrases by copying previously emitted pixel spans.
+
 - Decode eligible JPEG crops directly on the reduced scanline grid, including EXIF orientations and explicit rotations. Large opaque GIFs expand only requested regions from palette indices. Plain RGB8 PNGs reuse their inflated row buffer, and indexed PNG encoding reuses proven nearest palette entries.
 - Render eligible SVG crops in their own viewport. Antialiasing along cropped edges can change encoded pixels and ETags.
 

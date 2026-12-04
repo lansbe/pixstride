@@ -4,7 +4,15 @@ use libdeflate_sys as ffi;
 use std::borrow::Cow;
 
 pub(super) fn bare_idat(source: &[u8]) -> Result<Option<&[u8]>, Error> {
+    Ok(plain_stream(source, false)?.map(|(chunks, _)| chunks))
+}
+
+pub(super) fn plain_stream(
+    source: &[u8],
+    indexed: bool,
+) -> Result<Option<(&[u8], Option<&[u8; 768]>)>, Error> {
     let mut pos = 8;
+    let mut palette = None;
     let mut start = None;
     loop {
         let header = source.get(pos..pos + 8).ok_or("truncated PNG chunk")?;
@@ -17,7 +25,10 @@ pub(super) fn bare_idat(source: &[u8]) -> Result<Option<&[u8]>, Error> {
         let kind = &header[4..8];
         match kind {
             b"IHDR" if pos == 8 && length == 13 => (),
-            b"IDAT" => {
+            b"PLTE" if indexed && pos == 33 && length == 768 => {
+                palette = Some(source[pos + 8..end - 4].try_into().unwrap());
+            }
+            b"IDAT" if indexed == palette.is_some() => {
                 start.get_or_insert(pos);
             }
             b"IEND" if start.is_some() && length == 0 && end == source.len() => (),
@@ -29,7 +40,7 @@ pub(super) fn bare_idat(source: &[u8]) -> Result<Option<&[u8]>, Error> {
             return Err("invalid PNG chunk checksum");
         }
         if kind == b"IEND" {
-            return Ok(start.map(|at| &source[at..pos]));
+            return Ok(start.map(|at| (&source[at..pos], palette)));
         }
         pos = end;
     }

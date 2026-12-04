@@ -320,3 +320,51 @@ fn expanded_palette_raster_over_byte_budget_falls_back_before_allocation() {
     //bytes exceed the64MiB raster ceiling. No expanded buffer may be allocated.
     assert!(decode(&data, &request()).unwrap().is_none());
 }
+
+#[test]
+fn large_index_plane_expands_the_requested_region_and_validates_the_complete_source() {
+    super::super::engine::initialize().unwrap();
+    const WIDTH: usize = 1025;
+    const HEIGHT: usize = 513;
+
+    let mut ihdr = [0; 13];
+    ihdr[..4].copy_from_slice(&(WIDTH as u32).to_be_bytes());
+    ihdr[4..8].copy_from_slice(&(HEIGHT as u32).to_be_bytes());
+    ihdr[8..10].copy_from_slice(&[8, 3]);
+    let palette: Vec<_> = (0..=255u8).flat_map(|i| [i, 255 - i, i ^ 85]).collect();
+    let mut rows = Vec::new();
+    for y in 0..HEIGHT {
+        rows.push(0);
+        rows.extend((0..WIDTH).map(|x| (x + y) as u8));
+    }
+    let mut source = b"\x89PNG\r\n\x1a\n".to_vec();
+    chunk(&mut source, b"IHDR", &ihdr);
+    chunk(&mut source, b"PLTE", &palette);
+    let compressed = crate::deflate_encode::compress(&rows).unwrap();
+    for payload in compressed.chunks(compressed.len().div_ceil(2)) {
+        chunk(&mut source, b"IDAT", payload);
+    }
+    chunk(&mut source, b"IEND", &[]);
+
+    let r = request();
+    let image = static_source(&source, &r).unwrap().unwrap();
+    let alpha = insert_before(&source, b"IDAT", b"tRNS", &[0]);
+    assert!(super::super::png_index::try_load(&alpha, &r)
+        .unwrap()
+        .is_none());
+    let checksum = source.len() - 1;
+    source[checksum] ^= 1;
+    assert!(static_source(&source, &r).is_err());
+    drop(source);
+    for (x, y, width) in [(1024, 512, 1), (511, 127, 5)] {
+        let region = image.extract_area(x, y, width, 1).unwrap();
+        let rgb = super::super::raster::export(&region).unwrap();
+        let wanted: Vec<_> = (x..x + width)
+            .flat_map(|col| {
+                let index = (col + y) as u8;
+                [index, 255 - index, index ^ 85]
+            })
+            .collect();
+        assert_eq!(&*rgb, wanted.as_slice());
+    }
+}

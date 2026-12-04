@@ -47,6 +47,8 @@ mod png_gray16;
 #[cfg(feature = "native-codecs")]
 mod png_identity;
 #[cfg(feature = "native-codecs")]
+mod png_index;
+#[cfg(feature = "native-codecs")]
 mod png_payload;
 #[cfg(feature = "native-codecs")]
 mod png_resize;
