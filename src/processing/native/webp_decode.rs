@@ -21,6 +21,7 @@ extern "C" {
         output: *const i32,
         bands: i32,
         scaled: i32,
+        crop_left: i32,
         pixels: *mut u8,
         size: usize,
     ) -> i32;
@@ -105,10 +106,54 @@ pub(super) fn prepare(data: &Arc<Vec<u8>>, r: &Request) -> Result<Option<Prepare
             adjusted: Some((loaded.plan, loaded.request)),
         }));
     }
+    if let Some(prepared) = crop_source(data, [width, height], bands, r)? {
+        return Ok(Some(prepared));
+    }
     Ok(decode(data, &head, r, 1.0)?.map(|image| Prepared {
         image,
         origin: [width, height],
         adjusted: None,
+    }))
+}
+
+/// Decode every source row while retaining only a bounded horizontal window.
+/// The extra columns preserve fancy chroma interpolation at the visible edges.
+fn crop_source(
+    data: &[u8],
+    source: [i32; 2],
+    bands: i32,
+    r: &Request,
+) -> Result<Option<Prepared>, Error> {
+    let Some(crop) = r.options.crop else {
+        return Ok(None);
+    };
+    if r.extra.crop_smart || r.effects.trim.is_some() {
+        return Ok(None);
+    }
+    let full = i64::from(source[0]) * i64::from(source[1]) * i64::from(bands);
+    if !(1024 * 1024..=crate::MAX_FILE as i64).contains(&full) {
+        return Ok(None);
+    }
+    let ([left, top, width, height], selected) =
+        super::geometry::stored_crop(source, r, crop.gravity)?;
+    let lo = (left - 32).max(0) & !1;
+    let hi = (left + width + 32).min(source[0]);
+    if i64::from(hi - lo) * 4 > i64::from(source[0]) * 3 {
+        return Ok(None);
+    }
+    let Some(view) = decoded_image(data, source, [hi - lo, source[1]], bands, false, lo)? else {
+        return Ok(None);
+    };
+    let image = view
+        .extract_area(left - lo, top, width, height)
+        .map_err(|_| "native WebP crop failed")?;
+    let plan = super::scale::Plan::new(selected[0], selected[1], r, false)?;
+    let mut request = super::copy_worker_options(r, r.source.clone());
+    request.options.crop = None;
+    Ok(Some(Prepared {
+        image,
+        origin: source,
+        adjusted: Some((plan, request)),
     }))
 }
 
@@ -144,6 +189,17 @@ pub(super) fn decode(
     if !matches!(bands, 3 | 4) {
         return Ok(None);
     }
+    decoded_image(data, original, output, bands, scale != 1.0, -1)
+}
+
+fn decoded_image(
+    data: &[u8],
+    original: [i32; 2],
+    output: [i32; 2],
+    bands: i32,
+    scaled: bool,
+    crop_left: i32,
+) -> Result<Option<VipsImage>, Error> {
     let n = output[0] as usize * output[1] as usize * bands as usize;
     if n > crate::MAX_FILE {
         return Ok(None);
@@ -161,7 +217,8 @@ pub(super) fn decode(
             original.as_ptr(),
             output.as_ptr(),
             bands,
-            i32::from(scale != 1.0),
+            i32::from(scaled),
+            crop_left,
             pixels.as_mut_ptr(),
             n,
         ) != 0
@@ -176,4 +233,61 @@ pub(super) fn decode(
         })
         .map(Some)
         .map_err(|_| "native WebP raster import failed")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::request::{self, Config};
+
+    #[test]
+    fn decoded_windows_preserve_interior_edge_chroma_and_alpha() {
+        super::super::engine::initialize().unwrap();
+        let source = [763, 483];
+        for bands in [3, 4] {
+            let pixels = (0..source[0] * source[1] * bands)
+                .map(|i| ((i * 17) ^ (i / 29)) as u8)
+                .collect();
+            let image = VipsImage::new_from_owned_u8(pixels, source[0], source[1], bands).unwrap();
+            let image = image
+                .copy_with_opts(VOption::new().set("interpretation", Interpretation::Srgb as i32))
+                .unwrap();
+            for lossless in [false, true] {
+                let bytes = image
+                    .webpsave_buffer_with_opts(
+                        VOption::new().set("lossless", lossless).set("keep", 0),
+                    )
+                    .unwrap();
+                let full = decoded_image(&bytes, source, source, bands, false, -1)
+                    .unwrap()
+                    .unwrap();
+                for options in [
+                    "c:125:191:noea",
+                    "rot:90/fl:1:0/c:97:151:sowe",
+                    "c:0.25:0.5:ce",
+                ] {
+                    let r = request::parse(
+                        &format!("/unsafe/{options}/plain/local:///image.webp@png"),
+                        &Config::unsafe_local(),
+                    )
+                    .unwrap();
+                    let ([x, y, width, height], _) = super::super::geometry::stored_crop(
+                        source,
+                        &r,
+                        r.options.crop.unwrap().gravity,
+                    )
+                    .unwrap();
+                    let prepared = crop_source(&bytes, source, bands, &r).unwrap().unwrap();
+                    assert_eq!(prepared.origin, source);
+                    assert!(prepared.adjusted.unwrap().1.options.crop.is_none());
+                    assert_eq!(
+                        prepared.image.write_to_memory(),
+                        full.extract_area(x, y, width, height)
+                            .unwrap()
+                            .write_to_memory()
+                    );
+                }
+            }
+        }
+    }
 }

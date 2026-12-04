@@ -15,7 +15,7 @@ int pixstride_webp_header(const unsigned char *input, size_t length, int shape[3
 
 int pixstride_read_webp(const unsigned char *input, size_t length,
                         const int original[2], const int output[2],
-                        int bands, int scaled, unsigned char *pixels, size_t capacity)
+                        int bands, int scaled, int crop_left, unsigned char *pixels, size_t capacity)
 {
     WebPDecoderConfig config;
     if (!WebPInitDecoderConfig(&config) ||
@@ -25,6 +25,16 @@ int pixstride_read_webp(const unsigned char *input, size_t length,
         output[0] <= 0 || output[1] <= 0 ||
         capacity != (size_t) output[0] * output[1] * bands)
         return -1;
+    if (crop_left >= 0) {
+        if (scaled || crop_left % 2 || output[1] != original[1] ||
+            output[0] > original[0] || crop_left > original[0] - output[0])
+            return -1;
+        config.options.use_cropping = 1;
+        config.options.crop_left = crop_left;
+        config.options.crop_top = 0;
+        config.options.crop_width = output[0];
+        config.options.crop_height = original[1];
+    }
     config.options.use_scaling = scaled;
     config.options.scaled_width = output[0];
     config.options.scaled_height = output[1];

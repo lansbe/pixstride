@@ -98,3 +98,38 @@
  } d_derived_tbl;
  
  /* Expand a Huffman table definition into the derived format */
+--- a/jdcoefct.c
++++ b/jdcoefct.c
+@@ -100,11 +100,19 @@
+     for (MCU_col_num = coef->MCU_ctr; MCU_col_num <= last_MCU_col;
+          MCU_col_num++) {
+       /* Try to fetch an MCU.  Entropy decoder expects buffer to be zeroed. */
+-      jzero_far((void *)coef->MCU_buffer[0],
+-                (size_t)(cinfo->blocks_in_MCU * sizeof(JBLOCK)));
++      const boolean in_crop = MCU_col_num >= cinfo->master->first_iMCU_col &&
++                              MCU_col_num <= cinfo->master->last_iMCU_col;
++      /* Sequential Huffman decoding supports a null coefficient destination.
++       * It still consumes every symbol and updates DC predictors and restart
++       * state. Blocks outside the horizontal crop never reach the IDCT. */
++      JBLOCKROW *blocks = (in_crop || cinfo->arith_code || cinfo->progressive_mode)
++                          ? coef->MCU_buffer : NULL;
++      if (blocks)
++        jzero_far((void *)blocks[0],
++                  (size_t)(cinfo->blocks_in_MCU * sizeof(JBLOCK)));
+       if (!cinfo->entropy->insufficient_data)
+         cinfo->master->last_good_iMCU_row = cinfo->input_iMCU_row;
+-      if (!(*cinfo->entropy->decode_mcu) (cinfo, coef->MCU_buffer)) {
++      if (!(*cinfo->entropy->decode_mcu) (cinfo, blocks)) {
+         /* Suspension forced; update state counters and exit */
+         coef->MCU_vert_offset = yoffset;
+         coef->MCU_ctr = MCU_col_num;
+@@ -114,8 +122,7 @@
+       /* Only perform the IDCT on blocks that are contained within the desired
+        * cropping region.
+        */
+-      if (MCU_col_num >= cinfo->master->first_iMCU_col &&
+-          MCU_col_num <= cinfo->master->last_iMCU_col) {
++      if (in_crop) {
+         /* Determine where data should go in output_buf and do the IDCT thing.
+          * We skip dummy blocks at the right and bottom edges (but blkn gets
+          * incremented past them!).  Note the inner loop relies on having

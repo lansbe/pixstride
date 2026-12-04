@@ -43,6 +43,7 @@
 !/.github/checks/abi/jpeg_refinement_check.c
 !/.github/checks/abi/webp_rescaler_check.c
 !/.github/checks/abi/webp_alpha_rows_check.c
+!/.github/checks/abi/vertical_reduce_check.c
 !/.github/checks/abi/gray_reduce.c
 !/.github/checks/abi/band_layout_check.c
 !/.github/checks/abi/short_convolution_check.c

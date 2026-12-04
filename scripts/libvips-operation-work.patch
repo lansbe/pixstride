@@ -324,12 +324,12 @@ diff --git a/libvips/resample/shrinkv.c b/libvips/resample/shrinkv.c
  	if (shrink->vshrink == 1)
  		return vips_image_write(in, resample->out);
 +
-+	/* Validated palette sources can accumulate their colors before expanding
++	/* Validated palette or RGBA run sources can accumulate colors before expanding
 +	 * the full RGB raster. The callback is private GObject data, attached to
 +	 * the source object and never propagated as image metadata.
 +	 */
 +	if (shrink->ceil && shrink->vshrink <= 16 &&
-+		in->BandFmt == VIPS_FORMAT_UCHAR && in->Bands == 3) {
++		in->BandFmt == VIPS_FORMAT_UCHAR && (in->Bands == 3 || in->Bands == 4)) {
 +		typedef int (*PaletteShrink)(VipsImage *, VipsImage *, int);
 +		PaletteShrink palette_shrink = (PaletteShrink)
 +			g_object_get_data(G_OBJECT(in), "pixstride-palette-shrinkv-1");
@@ -2555,3 +2555,65 @@ index 1400f85..38e32f6 100644
  			break;
  
  		case VIPS_FORMAT_UINT:
+diff --git a/libvips/resample/reducev_hwy.cpp b/libvips/resample/reducev_hwy.cpp
+--- a/libvips/resample/reducev_hwy.cpp
++++ b/libvips/resample/reducev_hwy.cpp
+@@ -54,6 +54,46 @@
+ 
+ #ifdef HAVE_HWY
+ 
++#if defined(__aarch64__) && !defined(PIXSTRIDE_REDUCEV_NEON_DEFINED)
++#define PIXSTRIDE_REDUCEV_NEON_DEFINED
++#include <arm_neon.h>
++
++/* A sample multiplies the same coefficient across the row. Widen the bytes
++ * once per tap and round and saturate once all taps have been accumulated.
++ */
++static inline void
++pixstride_reducev_neon(uint8_t *__restrict__ dst, const uint8_t *src,
++	int taps, int width, int stride, const int16_t *weights)
++{
++	int x = 0;
++	for (; width - x >= 16; x += 16) {
++		int32x4_t a = vdupq_n_s32(0), b = a, c = a, d = a;
++		for (int t = 0; t < taps; ++t) {
++			const uint8x16_t row = vld1q_u8(src + (size_t) t * stride + x);
++			const int16x8_t lo = vreinterpretq_s16_u16(vmovl_u8(vget_low_u8(row)));
++			const int16x8_t hi = vreinterpretq_s16_u16(vmovl_high_u8(row));
++			a = vmlal_n_s16(a, vget_low_s16(lo), weights[t]);
++			b = vmlal_high_n_s16(b, lo, weights[t]);
++			c = vmlal_n_s16(c, vget_low_s16(hi), weights[t]);
++			d = vmlal_high_n_s16(d, hi, weights[t]);
++		}
++		const uint16x8_t lo = vcombine_u16(
++			vqrshrun_n_s32(a, VIPS_INTERPOLATE_SHIFT),
++			vqrshrun_n_s32(b, VIPS_INTERPOLATE_SHIFT));
++		const uint16x8_t hi = vcombine_u16(
++			vqrshrun_n_s32(c, VIPS_INTERPOLATE_SHIFT),
++			vqrshrun_n_s32(d, VIPS_INTERPOLATE_SHIFT));
++		vst1q_u8(dst + x, vcombine_u8(vqmovn_u16(lo), vqmovn_u16(hi)));
++	}
++	for (; x < width; ++x) {
++		int sum = VIPS_INTERPOLATE_SCALE / 2;
++		for (int t = 0; t < taps; ++t)
++			sum += src[(size_t) t * stride + x] * weights[t];
++		dst[x] = VIPS_CLIP(0, sum >> VIPS_INTERPOLATE_SHIFT, 255);
++	}
++}
++#endif
++
+ #undef HWY_TARGET_INCLUDE
+ #define HWY_TARGET_INCLUDE "libvips/resample/reducev_hwy.cpp"
+ #include <hwy/foreach_target.h>
+@@ -94,5 +134,11 @@
+ vips_reducev_uchar_hwy(VipsPel *pout, VipsPel *pin,
+ 	int32_t n, int32_t ne, int32_t lskip, const int16_t *HWY_RESTRICT k)
+ {
++#if HWY_ARCH_ARM_A64 && HWY_TARGET != HWY_SCALAR
++	if (Lanes(du8) == 16 && ne >= 16) {
++		pixstride_reducev_neon(pout, pin, n, ne, lskip, k);
++		return;
++	}
++#endif
+ #if HWY_TARGET != HWY_SCALAR
+ 	const auto l1 = lskip / sizeof(uint8_t);

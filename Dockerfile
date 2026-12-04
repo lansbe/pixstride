@@ -44,8 +44,8 @@ COPY .github/checks/abi/gray_reduce.c /tmp/gray_reduce.c
 RUN --network=none cc -std=c11 -Wall -Wextra -Werror /tmp/gray_reduce.c $(pkg-config --cflags --libs vips) -o /tmp/gray_reduce \
     && /tmp/gray_reduce && rm /tmp/gray_reduce /tmp/gray_reduce.c
 
-COPY .github/checks/abi/band_layout_check.c .github/checks/abi/short_convolution_check.c /tmp/
-RUN --network=none set -eu; for probe in band_layout_check short_convolution_check; do \
+COPY .github/checks/abi/band_layout_check.c .github/checks/abi/short_convolution_check.c .github/checks/abi/vertical_reduce_check.c /tmp/
+RUN --network=none set -eu; for probe in band_layout_check short_convolution_check vertical_reduce_check; do \
         cc -O2 -std=c11 -Wall -Wextra -Werror "/tmp/$probe.c" $(pkg-config --cflags --libs vips) -o "/tmp/$probe"; \
         "/tmp/$probe"; rm "/tmp/$probe" "/tmp/$probe.c"; \
     done

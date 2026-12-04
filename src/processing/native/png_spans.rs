@@ -244,6 +244,57 @@ mod tests {
     }
 
     #[test]
+    fn associated_run_rows_shrink_at_region_edges() {
+        use libvips::voption::{Setter, VOption};
+        super::super::engine::initialize().unwrap();
+        let (width, height) = (213, 39);
+        let mut rows = Rows {
+            bytes: Vec::new(),
+            offsets: Vec::new(),
+        };
+        let mut raster = Vec::new();
+        for y in 0..height {
+            let row: Vec<u8> = (0..width)
+                .flat_map(|x| {
+                    let band = ((x + y / 3) / 17) as u8;
+                    [
+                        band.wrapping_mul(53),
+                        255 - band,
+                        band,
+                        [0, 1, 97, 255][usize::from(band % 4)],
+                    ]
+                })
+                .collect();
+            if y % 3 == 0 {
+                rows.push(&row).unwrap();
+                assert_ne!(rows.bytes[rows.offsets[y]], 0);
+            } else {
+                rows.repeat();
+            }
+            raster.extend_from_slice(&row);
+        }
+        let plain = VipsImage::new_from_owned_u8(raster, width as i32, height as i32, 4).unwrap();
+        let runs = rows.image(width, height).unwrap();
+        let runs = super::super::rgba8::convert(&runs, false).unwrap();
+        let plain = plain
+            .premultiply()
+            .unwrap()
+            .cast(libvips::enums::BandFormat::Uchar)
+            .unwrap();
+        for factor in 2..=16 {
+            let materialize = |im: &VipsImage| {
+                let out = im
+                    .shrinkv_with_opts(factor, VOption::new().set("ceil", true))
+                    .unwrap();
+                out.extract_area(11, 0, 197, out.get_height())
+                    .unwrap()
+                    .write_to_memory()
+            };
+            assert_eq!(materialize(&runs), materialize(&plain), "factor {factor}");
+        }
+    }
+
+    #[test]
     fn mixed_literal_and_repeated_rows_support_partial_regions_and_alpha_conversion() {
         super::super::engine::initialize().unwrap();
         let width = 71;
