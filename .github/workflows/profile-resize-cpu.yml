@@ -1,0 +1,34 @@
+name: Measure horizontal convolution on native AMD64 and ARM64
+on:
+  push:
+    branches: [codex/v32-native-resize-profile]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  profile:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            os: ubuntu-24.04
+          - arch: arm64
+            os: ubuntu-24.04-arm
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Verify and measure the pinned horizontal filter
+        run: |
+          mkdir -p "$RUNNER_TEMP/profiles"
+          docker run --rm -v "$GITHUB_WORKSPACE/.github/checks/resize-profile:/probe:ro" -v "$RUNNER_TEMP/profiles:/results" ubuntu:26.04@sha256:d66b366dac61b575bee2aef07e9c26e8070096fbe84a3d4d3eb0da069b5d76db sh /probe/bench.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: resize-profile-${{ matrix.arch }}
+          path: ${{ runner.temp }}/profiles
+          if-no-files-found: error
+          retention-days: 30
