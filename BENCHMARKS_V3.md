@@ -190,6 +190,8 @@ The package uses a single-byte lossless history for eligible WebP alpha streams,
 
 In a separate ARM64 repetition against pinned imgproxy, 48 of the 60 former CPU-only failures passed every criterion on both routes. The direct sample retained 4,320 timed responses. R33 passed 47 on the same selection. [Case measurements and response hashes](benchmarks/results/v3/diagnostic-85ac6f0/measurements.json) · [Native pilot](https://github.com/lansbe/pixstride/actions/runs/47335085371) · [Full native campaign](https://github.com/lansbe/pixstride/actions/runs/47338421658)
 
+The fixed R34 pilot passed jointly on 6 of 8 cases across AMD64 and ARM64. Seven reached the CPU threshold and seven reached the RAM threshold. All eight passed both latency percentiles, swap, disk reads and disk writes. Replaying the two native shards reproduced the hosted result from 1,152 timed requests. [Native pilot measurements](benchmarks/results/v3/diagnostic-85ac6f0/native-pilot)
+
 ### Sequential JPEG and indexed PNG measurements for candidate `6e82565`
 
 The package decodes short sequential JPEG DC differences in one lookup and reuses bounds on the priorities of unsplit palette clusters. Across 148 paired ARM64 cases, median CPU per request was 0.84% lower, latency was 0.67% lower and peak RAM was 0.03 MiB higher relative to R34. Both signed routes reproduced R33's encoded bytes on all 10,000 inputs. Of those, 9,961 met the frozen pixel budgets against imgproxy.
