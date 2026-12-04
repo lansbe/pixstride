@@ -6,6 +6,7 @@ Notable changes are recorded here for users, following [Keep a Changelog](https:
 
 ### Added
 
+- Decode highly compressed static RGBA PNGs in strips, retaining repeated scanlines and color runs until the requested region is rendered.
 - Reuse the input allocation when decoding large opaque indexed PNGs with uncompressed DEFLATE blocks.
 - Downsample large opaque indexed PNGs directly from palette entries during vertical box reduction.
 - Reduce CPU time in 8-bit AVIF encoding by processing four weighted AV1 coefficients together on ARM64 and x86-64.

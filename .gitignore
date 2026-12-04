@@ -69,6 +69,7 @@
 !/src/processing/native/rgba8.c
 !/src/processing/native/bmp_rows.c
 !/src/processing/native/png_index.c
+!/src/processing/native/png_spans.c
 !/src/processing/native/svg_geometry.c
 !/src/processing/native/jpeg_region.c
 !/src/processing/native/webp_decode.c

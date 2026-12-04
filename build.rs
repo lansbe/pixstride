@@ -44,6 +44,7 @@ fn main() {
             "src/processing/native/rgba8.c",
             "src/processing/native/bmp_rows.c",
             "src/processing/native/png_index.c",
+            "src/processing/native/png_spans.c",
         ];
         for source in sources {
             println!("cargo:rerun-if-changed={source}");
