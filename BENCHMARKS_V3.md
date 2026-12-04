@@ -222,13 +222,17 @@ Across 96 paired ARM64 workloads, median CPU per request was 6.58% lower, latenc
 
 Against pinned imgproxy, one ARM64 repetition passed all thresholds on both routes in 50/60 historical CPU failures. Of 17 cases that failed on the R35 hosted runners, R38 passed 10/17 on this machine, compared with 8/17 for R37. [Measurements and encoded hashes](benchmarks/results/v3/diagnostic-e12f3ce/measurements.json) · [Native V3 campaign](https://github.com/lansbe/pixstride/actions/runs/47358606784)
 
+The fixed R38 pilot passed jointly on 7 of 8 cases across AMD64 and ARM64. All eight met the CPU threshold, both latency percentiles, swap, disk reads and disk writes. Seven met the RAM threshold. Replaying the two native shards reproduced the hosted result from 1,152 timed requests. [Native pilot measurements](benchmarks/results/v3/diagnostic-e12f3ce/native-pilot)
+
 ### Alpha sharpening, AMD64 WebP resizing and BMP conversion in candidate `8c46b04`
 
 Across 167 paired ARM64 workloads, median CPU per request was 0.03% higher, latency was 0.15% lower and peak RAM was 0.00 MiB lower relative to R38. Both signed modes produced identical files to R38 on all 10,000 inputs. Of those, 9,961 met the frozen imgproxy pixel limits. On a separate AMD64 runner the WebP resampler reduced median CPU per request by 4.65% across 38 signed inputs.
 
 Against pinned imgproxy, one ARM64 repetition passed all thresholds on both routes for 51/60 historical CPU failures. R39 passed 9/17 recent R35 failures in this check, compared with 10/17 on R38. [Measurements and encoded hashes](benchmarks/results/v3/diagnostic-8c46b04/measurements.json) · [Native V3 campaign](https://github.com/lansbe/pixstride/actions/runs/47363477401)
 
-The fixed R38 pilot passed jointly on 7 of 8 cases across AMD64 and ARM64. All eight met the CPU threshold, both latency percentiles, swap, disk reads and disk writes. Seven met the RAM threshold. Replaying the two native shards reproduced the hosted result from 1,152 timed requests. [Native pilot measurements](benchmarks/results/v3/diagnostic-e12f3ce/native-pilot)
+The R39 native pilot passed all criteria on 7/8 cases. The two native shards reproduced the hosted result from 1,152 timed requests. Counts by metric were CPU 7/8, peak RAM 8/8, HTTP p50 8/8, HTTP p95 8/8, peak swap 8/8, disk reads 8/8, disk writes 8/8. [Raw pilot measurements and replay](benchmarks/results/v3/diagnostic-8c46b04/native-pilot)
+
+On AMD64, the 81-case R38–R39 comparison covered both signed modes. Median CPU per request fell 0.19% across 162 pairs. The 84 pairs selected from earlier CPU failures improved 0.08% at the median. All paired responses matched byte for byte. [Signed AMD64 timings and image identities](benchmarks/results/v3/diagnostic-8c46b04/paired-amd64)
 
 ### AVIF color conversion and lossless WebP histograms in candidate `a54f566`
 
@@ -236,9 +240,11 @@ AMD64 used 10.68% less median CPU across 59 signed AVIF-source requests and 4.74
 
 Both packaged ARM64 routes reproduced R39 output on all 10,000 cases. Of those, 9,961 met the frozen pixel budgets against imgproxy. In one ARM64 repetition against imgproxy, 45/60 historical CPU misses and 11/17 recent losses met every threshold on both routes. The native campaign measures both architectures and three repetitions. [Measurements and hashes](benchmarks/results/v3/diagnostic-a54f566/measurements.json) · [Native V3 campaign](https://github.com/lansbe/pixstride/actions/runs/47370089175)
 
-The R39 native pilot passed all criteria on 7/8 cases. The two native shards reproduced the hosted result from 1,152 timed requests. Counts by metric were CPU 7/8, peak RAM 8/8, HTTP p50 8/8, HTTP p95 8/8, peak swap 8/8, disk reads 8/8, disk writes 8/8. [Raw pilot measurements and replay](benchmarks/results/v3/diagnostic-8c46b04/native-pilot)
+The R40 native pilot passed all criteria on 8/8 cases. The two native shards reproduced the hosted result from 1,152 timed requests. Counts by metric were CPU 8/8, peak RAM 8/8, HTTP p50 8/8, HTTP p95 8/8, peak swap 8/8, disk reads 8/8, disk writes 8/8. [Raw pilot measurements and replay](benchmarks/results/v3/diagnostic-a54f566/native-pilot)
 
-On AMD64, the 81-case R38–R39 comparison covered both signed modes. Median CPU per request fell 0.19% across 162 pairs. The 84 pairs selected from earlier CPU failures improved 0.08% at the median. All paired responses matched byte for byte. [Signed AMD64 timings and image identities](benchmarks/results/v3/diagnostic-8c46b04/paired-amd64)
+On AMD64, paired CPU profiles covered 26 workloads selected from earlier failures. The native Pixstride route used 5–17% more CPU than imgproxy on the four JPEG crops, and 16–39% more on the three TIFF crops. [Per-request CPU times, profiles and image identities](benchmarks/results/v3/diagnostic-a54f566/amd64-profiles)
+
+One ARM64 repetition against imgproxy on both signed routes passed jointly in 14 of 33 earlier R38 failures and 7 of 12 sampled R38 wins. These 45 selected cases account for 3,240 timed requests. [Selection and per-case results](benchmarks/results/v3/diagnostic-a54f566/r38-retest)
 
 ## Historical resource qualification in protocol 3.1
 
