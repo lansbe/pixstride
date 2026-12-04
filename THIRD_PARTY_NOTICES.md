@@ -79,6 +79,8 @@ the runtime image. Replaceable shared libraries live in `/opt/pixstride-codecs/l
 - libheif source: https://github.com/strukturag/libheif/releases/tag/v1.23.7
 - AOM source commit: https://aomedia.googlesource.com/aom/+/b141d9c45db236335351c8a4b2a14b3ade27c937
 
+The Linux build quantizes four adjacent weighted AV1 transform coefficients together on ARM64 and x86-64. The AOM patch and its scalar differential test accompany the source archive.
+
 libheif registers dav1d and AOM for AV1 and x265/libde265 for HEVC internally.
 The Linux build includes a Pixstride modification dated 2026-11-29 to the
 libheif dav1d adapter. It uses one codec thread when the caller leaves the count

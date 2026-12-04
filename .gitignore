@@ -41,6 +41,7 @@
 !/scripts/
 !/scripts/*.py
 !/scripts/build_native_codecs.sh
+!/scripts/libaom-matrix-quantization.patch
 !/scripts/libheif-dav1d-threads.patch
 !/scripts/libwebp-encoder-work.patch
 !/scripts/build_native_webp.sh

@@ -41,6 +41,8 @@
 !/.github/checks/abi/run-abi-check.sh
 
 !scripts/build_native_codecs.sh
+!scripts/libaom-matrix-quantization.patch
+!.github/checks/abi/aom_matrix_check.c
 !scripts/libheif-dav1d-threads.patch
 !scripts/libwebp-encoder-work.patch
 !scripts/build_native_webp.sh

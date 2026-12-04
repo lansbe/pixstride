@@ -4,7 +4,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     build-essential ca-certificates cmake curl git libdav1d-dev libde265-dev libsharpyuv-dev libx265-dev ninja-build nasm pkg-config \
     && rm -rf /var/lib/apt/lists/*
 COPY scripts/build_native_codecs.sh /usr/local/bin/build-native-codecs
-COPY scripts/libheif-dav1d-threads.patch /usr/local/bin/
+COPY scripts/libheif-dav1d-threads.patch scripts/libaom-matrix-quantization.patch .github/checks/abi/aom_matrix_check.c /usr/local/bin/
 RUN sh /usr/local/bin/build-native-codecs /opt/pixstride-codecs
 COPY .github/checks/abi/avif_decoder.c /tmp/avif_decoder.c
 RUN --network=none export PKG_CONFIG_PATH=/opt/pixstride-codecs/lib/pkgconfig LD_LIBRARY_PATH=/opt/pixstride-codecs/lib \
