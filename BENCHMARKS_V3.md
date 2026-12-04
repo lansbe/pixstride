@@ -30,6 +30,10 @@ Across 290 native shards, 4,283 of 4,800 workloads passed all twelve comparisons
 
 Across 70 native shards, 917 of 1,000 workloads passed all twelve comparisons. The shards contain 504,000 timed HTTP responses. The [successor campaign](https://github.com/lansbe/pixstride/actions/runs/47386313876) took priority before collection finished. [Raw evidence](benchmarks/results/v3/interim-a54f566) · [Workflow](https://github.com/lansbe/pixstride/actions/runs/47370089175)
 
+### Native campaign for candidate `6f5a023`
+
+Across 43 native shards, 559 of 600 workloads passed all twelve comparisons. The shards contain 309,600 timed HTTP responses. The [successor campaign](https://github.com/lansbe/pixstride/actions/runs/47386313876) took priority before collection finished. [Raw evidence](benchmarks/results/v3/interim-6f5a023) · [Workflow](https://github.com/lansbe/pixstride/actions/runs/47381572783)
+
 ### Complete candidate campaign `3a2f4cd`
 
 Unreleased Pixstride `3a2f4cd` met every requirement in **5,329 of 10,000 workloads (53.29%)** against imgproxy 4.0.25. The target for that campaign was 9,001. All 600 native shards passed validation. They contain 4,320,000 timed HTTP responses. Independent replay of the raw shards reproduced the collection report. [Raw observations, native image pins, fixture manifest and summary](benchmarks/results/v3/resource-candidate-3a2f4cd) · [Collection run](https://github.com/lansbe/pixstride/actions/runs/47002385949)
