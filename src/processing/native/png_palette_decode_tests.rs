@@ -367,4 +367,24 @@ fn large_index_plane_expands_the_requested_region_and_validates_the_complete_sou
             .collect();
         assert_eq!(&*rgb, wanted.as_slice());
     }
+
+    // A materialized copy follows the ordinary UCHAR shrinker. Compare the
+    // complete RGB raster, including copies of the last partial source row.
+    use libvips::voption::{Setter, VOption};
+    let expanded = image.copy_memory().unwrap();
+    for factor in [2, 3, 5, 8, 15, 16, 17] {
+        let reduce = |raster: &VipsImage| {
+            raster
+                .shrinkv_with_opts(factor, VOption::new().set("ceil", true))
+                .unwrap()
+        };
+        let direct = reduce(&image);
+        let reference = reduce(&expanded);
+        assert_eq!(direct.get_height(), reference.get_height());
+        assert_eq!(
+            direct.write_to_memory(),
+            reference.write_to_memory(),
+            "factor {factor}"
+        );
+    }
 }

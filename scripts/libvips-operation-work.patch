@@ -259,7 +259,27 @@ diff --git a/libvips/resample/shrinkv.c b/libvips/resample/shrinkv.c
  	size_t acc_size;
  
  	if (VIPS_OBJECT_CLASS(vips_shrinkv_parent_class)->build(object))
-@@ -540,6 +599,16 @@
+@@ -488,6 +547,19 @@
+ 
+ 	if (shrink->vshrink == 1)
+ 		return vips_image_write(in, resample->out);
++
++	/* Validated palette sources can accumulate their colors before expanding
++	 * the full RGB raster. The callback is private GObject data, attached to
++	 * the source object and never propagated as image metadata.
++	 */
++	if (shrink->ceil && shrink->vshrink <= 16 &&
++		in->BandFmt == VIPS_FORMAT_UCHAR && in->Bands == 3) {
++		typedef int (*PaletteShrink)(VipsImage *, VipsImage *, int);
++		PaletteShrink palette_shrink = (PaletteShrink)
++			g_object_get_data(G_OBJECT(in), "pixstride-palette-shrinkv-1");
++		if (palette_shrink)
++			return palette_shrink(in, resample->out, shrink->vshrink);
++	}
+ 
+ 	/* Make the height a multiple of the shrink factor so we don't need to
+ 	 * average half pixels.
+@@ -540,6 +612,16 @@
  		 */
  		generate = vips_shrinkv_gen;
  
@@ -276,7 +296,7 @@ diff --git a/libvips/resample/shrinkv.c b/libvips/resample/shrinkv.c
  	/* SMALLTILE or we'll need huge input areas for our output. In seq
  	 * mode, the linecache above will keep us sequential.
  	 */
-@@ -571,7 +640,7 @@
+@@ -571,7 +653,7 @@
  #endif /*DEBUG*/
  
  	if (vips_image_generate(t[2],
