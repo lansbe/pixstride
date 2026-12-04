@@ -246,6 +246,12 @@ On AMD64, paired CPU profiles covered 26 workloads selected from earlier failure
 
 One ARM64 repetition against imgproxy on both signed routes passed jointly in 14 of 33 earlier R38 failures and 7 of 12 sampled R38 wins. These 45 selected cases account for 3,240 timed requests. [Selection and per-case results](benchmarks/results/v3/diagnostic-a54f566/r38-retest)
 
+### Local raster transfers and sharpening in candidate `6f5a023`
+
+Both signed ARM64 routes reproduced R40 output on all 10,000 inputs. Of these, 9,961 met the frozen decoded-pixel budgets against imgproxy. In the isolated transfer comparison, 11 transformations of the 4,004 × 3,003 TIFF used 23.36 MiB less peak RAM and 6.36% less CPU at the median. On AMD64 the cached default sharpening curve reduced median CPU by 0.56% across 88 paired requests.
+
+In one ARM64 repetition against pinned imgproxy, 52/60 sampled historical CPU failures and 9/17 sampled R35 failures passed all seven criteria on both routes. The corresponding R38 retest passed 17/33 sampled failures and 5/12 controls. [Measurements, samples and hashes](benchmarks/results/v3/diagnostic-6f5a023/measurements.json) · [Native V3 campaign](https://github.com/lansbe/pixstride/actions/runs/47381572783)
+
 ## Historical resource qualification in protocol 3.1
 
 Each of the 10,000 cases gets one vote. Pixstride must return a valid image within the frozen pixel budgets in all 12 comparisons (two architectures, two routing modes, three repetitions). The target is more than 90%, or at least 9,001 cases, **for every metric and for the same cases across all metrics**.

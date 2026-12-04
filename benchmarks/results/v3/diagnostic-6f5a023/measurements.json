@@ -1,0 +1,85 @@
+{
+  "revision": "6f5a02324efee7b793983eabfde195637ac6f828",
+  "campaign": "47381572783",
+  "image": "sha256:06b779506509b71dfc5a17355b9ea96cbd413f7f4466c46fa760a1fdf62806b4",
+  "pixel_qualified": 9961,
+  "paired": {
+    "auto": {
+      "cases": 60,
+      "cpu_reduction_percent": 0.8476755701498639,
+      "latency_reduction_percent": 0.8966784080035872,
+      "peak_reduction_mib": 1.001953125
+    },
+    "native": {
+      "cases": 88,
+      "cpu_reduction_percent": 0.3218846859263935,
+      "latency_reduction_percent": 0.5195040826394881,
+      "peak_reduction_mib": 0.0625
+    }
+  },
+  "direct": {
+    "old-cpu": {
+      "progressive": [
+        14,
+        16
+      ],
+      "sequential": [
+        12,
+        16
+      ],
+      "avif": [
+        14,
+        16
+      ],
+      "webp": [
+        12,
+        12
+      ]
+    },
+    "r35-native-losses": {
+      "r35_first_three_shards": [
+        9,
+        17
+      ]
+    },
+    "r38-complete-cohort": {
+      "witnessed_failures": [
+        17,
+        33
+      ],
+      "passing_controls": [
+        5,
+        12
+      ]
+    }
+  },
+  "architecture": "arm64 unless specified",
+  "baseline_revision": "a54f56615cf79f6637225b608fdde6619bcc5e00",
+  "baseline_arm64": "sha256:440a7877f15208dc4c21b701e9a6fa4ea0c5b7df2c3ff8b31c3913cb9b664662",
+  "catalog_sha256": "8af20ebd9bf58d50ade8876ee214e81b19405dbab6a4d6fbeebe7df47d0490ca",
+  "protocol_version": "3.2",
+  "raw_uncompressed_sha256": {
+    "both-routes.jsonl.gz": "efdc4423d3eef70cf0ba4846dd65a4292d0b0e02fb5ec903372c524fce2655da",
+    "auto-paired.jsonl.gz": "93d1a19e41e9e5e8d9b27d2519ade6b4830d1840ac96384ae9747cfd8dacc28d",
+    "native-paired.jsonl.gz": "2e320624d23898005307ec67c310b47638294ed4847002454957caa5baa67dfe",
+    "old-cpu/cases.jsonl.gz": "405e4b11c24bf834b7a405e79f130bab5626396ad787fe902b316938f84f6a6b",
+    "old-cpu/selection.json": "ca6c626921786bcd3c4c12baeaed972bcc247449d5bc5ac2ba475760034c0048",
+    "r35-native-losses/cases.jsonl.gz": "72fd26e6b7fd1cc79ee32a3ae4e21ba908cd57995888970bc633879b0c32e367",
+    "r35-native-losses/selection.json": "104bc41bd976b5a277072bf6ac9041f3c827b75c05160530055e7cc10b95ea0c",
+    "r38-complete-cohort/cases.jsonl.gz": "a2fc46b7b2305acf6f1ce818fcf4da6f9c7c14d574b01e93774fc596030675b4",
+    "r38-complete-cohort/selection.json": "fbd6cbb1c3e8eb9d9de343facd54628fafaf4811f7b8548156ca1623471818c9",
+    "isolated/r41-sharp-timing.jsonl.gz": "c1d045b5db1f0c73271abd4ae745a8e0718dc5d0e0bee727702ee8e070bbb097",
+    "isolated/r41-local-timing.jsonl.gz": "9668824cb9692607cd98e12cbb0da88e3163ecf58871a7bba51c51351c3693fb",
+    "isolated/r41-sharp-qa.jsonl.gz": "bdbe67fdbae26780d2bfcfd3107c269807c8284a3da06eeecd6c4738424c995d",
+    "isolated/r41-local-both.jsonl.gz": "e833e868d64c12316837adcaabffb6d97dc7cb30c0112bf55dfe8fd693033ebc",
+    "amd64-sharpen/identities.json": "d5339664b521994f5a7ce98490c54709cfa0fa877d75144beee83a8e664094f7",
+    "amd64-sharpen/environment.txt": "3d9601a374bc3faf0c92865c7dfdd07f45e654ae6742304cea818ce3e5a7bdb4",
+    "amd64-sharpen/statistics.json": "2190f4735c842a776d78e24ba9e8049239c1e1246ca10257229f84463cc42b84",
+    "amd64-sharpen/signed.jsonl.gz": "ca5b52a0e7e10a81709e51ba82f7fd93721a9e87347c3885ffc1e7deb6f8dbc9"
+  },
+  "large_tiff_paired": {
+    "count": 11,
+    "median_cpu_reduction_percent": 6.362671679349963,
+    "median_peak_reduction_mib": 23.36328125
+  }
+}
