@@ -1,0 +1,56 @@
+--- a/src/enc/predictor_enc.c
++++ b/src/enc/predictor_enc.c
+@@ -77,10 +77,45 @@
+   }
+ }
+ 
++#if defined(__aarch64__) || defined(__SSE2__)
++#if defined(__aarch64__)
++#include <arm_neon.h>
++#else
++#include <emmintrin.h>
++#endif
++static WEBP_INLINE unsigned NonzeroTileBins(const uint32_t x[8]) {
++#if defined(__aarch64__)
++  static const uint16_t weights[8] = {1,2,4,8,16,32,64,128};
++  const uint16x8_t zero = vcombine_u16(vmovn_u32(vceqzq_u32(vld1q_u32(x))),
++                                       vmovn_u32(vceqzq_u32(vld1q_u32(x+4))));
++  return vaddvq_u16(vbicq_u16(vld1q_u16(weights), zero));
++#else
++  const __m128i z = _mm_setzero_si128();
++  const __m128i lo = _mm_cmpeq_epi32(_mm_loadu_si128((const __m128i*)x), z);
++  const __m128i hi = _mm_cmpeq_epi32(_mm_loadu_si128((const __m128i*)(x+4)), z);
++  return (~(_mm_movemask_ps(_mm_castsi128_ps(lo)) |
++             (_mm_movemask_ps(_mm_castsi128_ps(hi)) << 4))) & 255u;
++#endif
++}
++#endif
+ static uint64_t CombinedTileCost(const uint32_t* x, const uint32_t* y,
+                                  const PopulationCost* base) {
+   uint32_t total = 0;
+   uint64_t terms = base->terms;
++#if defined(__aarch64__) || defined(__SSE2__)
++  for (int i = 0; i < 256; i += 8) {
++    unsigned mask = NonzeroTileBins(x + i);
++    while (mask) {
++      const int j = i + BitsCtz(mask);
++      mask &= mask - 1;
++      const uint32_t v = x[j];
++      const uint64_t add = VP8LFastSLog2(v);
++      total += v;
++      const uint64_t delta = y[j] ? VP8LFastSLog2(v + y[j]) - base->by_symbol[j] : add;
++      terms += add + delta;
++    }
++  }
++#else
+   for (int i = 0; i < 256; i += 4) {
+     if (!(x[i] | x[i + 1] | x[i + 2] | x[i + 3])) continue;
+     for (int j = i; j < i + 4; ++j) {
+@@ -92,6 +127,7 @@
+       terms += add + delta;
+     }
+   }
++#endif
+   return VP8LFastSLog2(total) + VP8LFastSLog2(total + base->sum) - terms;
+ }
+ 

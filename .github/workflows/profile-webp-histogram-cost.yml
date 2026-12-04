@@ -1,0 +1,58 @@
+name: Compare lossless WebP histogram costs on native AMD64
+on:
+  push:
+    branches: [codex/v32-native-webp-histogram-cost]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  profile:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: v3-corpus
+          path: ${{ runner.temp }}/corpus
+          run-id: 47356831733
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: v3-candidate-pins
+          path: ${{ runner.temp }}/pins
+          run-id: 47356831733
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: v3-candidate-image-amd64
+          path: ${{ runner.temp }}/image
+          run-id: 47356831733
+          github-token: ${{ github.token }}
+      - name: Build both libraries and verify 32,000 Huffman streak and entropy cases
+        run: |
+          d="$RUNNER_TEMP/results"
+          mkdir -p "$d"
+          lscpu >"$d/environment.txt"
+          docker run --rm -v "$GITHUB_WORKSPACE:/project:ro" -v "$d:/result" ubuntu:26.04@sha256:d66b366dac61b575bee2aef07e9c26e8070096fbe84a3d4d3eb0da069b5d76db sh /project/.github/checks/webp-cost/bench.sh
+      - name: Measure signed requests on the paired services
+        run: |
+          d="$RUNNER_TEMP/results"
+          gzip -dc "$RUNNER_TEMP/image/image.tar.gz" | docker load
+          base=$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["pixstride"]["images"]["amd64"])' "$RUNNER_TEMP/pins/candidate-pins.json")
+          docker tag "$base" benchmark-r38-base
+          for name in control trial; do docker build -t "benchmark-r40-cost-$name" "$d/$name"; done
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install --disable-pip-version-check --only-binary=:all: Pillow==13.0.0
+          sudo "$RUNNER_TEMP/venv/bin/python" .github/checks/webp-cost/native.py "$d" "$RUNNER_TEMP/corpus" "$RUNNER_TEMP/pins/candidate-pins.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: webp-histogram-amd64
+          path: |
+            ${{ runner.temp }}/results/*.txt
+            ${{ runner.temp }}/results/*.json*
+          if-no-files-found: error
+          retention-days: 30

@@ -1,0 +1,38 @@
+--- a/src/dsp/lossless_enc.c
++++ b/src/dsp/lossless_enc.c
+@@ -398,8 +398,11 @@
+   }
+ 
+   // Gather info for the Huffman cost.
+-  stats->counts[*val_prev != 0] += (streak > 3);
+-  stats->streaks[*val_prev != 0][(streak > 3)] += streak;
++  if (streak > 3) {
++    const int nonzero = *val_prev != 0;
++    ++stats->counts[nonzero];
++    stats->streaks[nonzero][1] += streak;
++  }
+ 
+   *val_prev = val;
+   *i_prev = i;
+@@ -469,6 +472,10 @@
+   }
+   GetEntropyUnrefinedHelper(0, i, &x_prev, &i_prev, bit_entropy, stats);
+ 
++  // Short and long streaks partition the population of each kind of bin.
++  // Only long streaks need to update the table inside the entropy loop.
++  stats->streaks[1][0] = bit_entropy->nonzeros - stats->streaks[1][1];
++  stats->streaks[0][0] = length - bit_entropy->nonzeros - stats->streaks[0][1];
+   bit_entropy->entropy = VP8LFastSLog2(bit_entropy->sum) - bit_entropy->entropy;
+ }
+ 
+@@ -523,6 +530,10 @@
+   }
+   GetEntropyUnrefinedHelper(0, i, &xy_prev, &i_prev, bit_entropy, stats);
+ 
++  // Short and long streaks partition the population of each kind of bin.
++  // Only long streaks need to update the table inside the entropy loop.
++  stats->streaks[1][0] = bit_entropy->nonzeros - stats->streaks[1][1];
++  stats->streaks[0][0] = length - bit_entropy->nonzeros - stats->streaks[0][1];
+   bit_entropy->entropy = VP8LFastSLog2(bit_entropy->sum) - bit_entropy->entropy;
+ }
+ 
