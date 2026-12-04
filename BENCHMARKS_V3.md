@@ -76,6 +76,12 @@ Of the 1,100 workloads with all twelve comparisons, 864 passed jointly. Among th
 
 Compared with the immediately preceding production build, median CPU per request fell 3.10% on 77 WebP workloads, 5.90% on 50 RGB PNG diagram workloads, 4.81% on 45 SVG workloads, and 33.48% on 24 grayscale16 PNG crops. All paired responses matched byte for byte. These selected workloads used forced-native routing on ARM64. The archive identifies both images and retains each CPU batch, latency sample, and memory peak. [Paired observations and methodology](benchmarks/results/v3/diagnostic-8db3114/measurements.json)
 
+### Focused ARM64 measurements through candidate `b3fa591`
+
+Across 32 previously losing progressive JPEG cases, the median CPU saving was 18.34% over the preceding build. The sequential JPEG change saved a median 2.86% across 48 cases and at least 25% in 16 of them. The AVIF change saved a median 2.41% across a separate 48-case comparison. The two JPEG changes preserved all 10,000 encoded responses. The final encoder changed 1,226 AVIF responses and passed the same 9,955 frozen pixel checks as its predecessor. The archive includes the results of 160 additional high-quality AVIF requests. [Paired observations and pixel checks](benchmarks/results/v3/diagnostic-b3fa591/measurements.json)
+
+In a separate direct comparison against pinned imgproxy, 44 of 60 former CPU-only failures passed every metric on both routing modes in one local ARM64 repetition. This comprised 13 of 16 progressive JPEG inputs, 7 of 16 sequential JPEG inputs, 14 of 16 other AVIF outputs and 10 of 12 other WebP outputs. Full qualification uses all twelve comparisons across both architectures. [Selected cases and raw observations](benchmarks/results/v3/diagnostic-b3fa591/measurements.json) · [Native campaign](https://github.com/lansbe/pixstride/actions/runs/47265030777)
+
 ## Historical resource qualification in protocol 3.1
 
 Each of the 10,000 cases gets one vote. Pixstride must return a valid image within the frozen pixel budgets in all 12 comparisons (two architectures, two routing modes, three repetitions). The target is more than 90%, or at least 9,001 cases, **for every metric and for the same cases across all metrics**.
