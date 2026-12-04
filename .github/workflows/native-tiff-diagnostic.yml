@@ -1,0 +1,55 @@
+name: Native TIFF strip diagnostic
+on:
+  push:
+    branches: [codex/v32-strip-diagnostic]
+    paths:
+      - .github/workflows/native-tiff-diagnostic.yml
+      - benchmarks/diagnostics/tiff_strip_*
+permissions:
+  contents: read
+  actions: read
+jobs:
+  measure:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: v3-corpus
+          run-id: 47293570253
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/corpus
+      - name: Verify inputs and compare CPU time per decoded byte
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y libisal-dev
+          cpu=$(python3 -c 'import os; print(min(os.sched_getaffinity(0)))')
+          dir="$RUNNER_TEMP/strip-test"
+          mkdir "$dir"
+          cd "$dir"
+          curl -fsSLo source.crate https://static.crates.io/crates/libdeflate-sys/libdeflate-sys-1.26.1.crate
+          echo 'd7870e5fbd2766179a937c725fb11f4ca0ef025d982beb61bd3ce755425bd19c  source.crate' | sha256sum -c -
+          tar xf source.crate
+          src="$PWD/libdeflate-sys-1.26.1/libdeflate"
+          cmake -S "$src" -B build -DCMAKE_BUILD_TYPE=Release -DLIBDEFLATE_BUILD_SHARED_LIB=OFF -DLIBDEFLATE_BUILD_GZIP=OFF
+          cmake --build build --target libdeflate_static --parallel 2
+          cc -O3 -Wall -Wextra -Werror -I"$src" "$GITHUB_WORKSPACE/benchmarks/diagnostics/tiff_strip_decoder.c" build/libdeflate.a -lisal -o compare
+          python3 -m venv env
+          env/bin/pip install --disable-pip-version-check --only-binary=:all: Pillow==13.0.0
+          env/bin/python "$GITHUB_WORKSPACE/benchmarks/diagnostics/tiff_strip_corpus.py" "$RUNNER_TEMP/corpus" strips
+          dpkg-query -W libisal-dev
+          lscpu
+          for file in strips/*.bin; do
+            echo "$file"
+            taskset -c "$cpu" ./compare "$file"
+          done | tee result.txt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: strip-throughput-amd64
+          path: ${{ runner.temp }}/strip-test/result.txt
+          if-no-files-found: error
