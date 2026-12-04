@@ -52,6 +52,10 @@ Candidate `7e19a55` was stopped after 149 native shards. They cover 2,600 distin
 
 The 181 completed native shards cover 3,100 distinct cases and 1,303,200 timed responses. Of the 3,000 cases with all twelve comparisons, 2,001 passed. This includes 382 of the 840 fully measured cases that previously missed CPU alone on `3a2f4cd`. The 1,024 distinct witnessed failures cap this candidate at 8,976 wins across the frozen catalog. [Raw observations and per-case witnesses](benchmarks/results/v3/interim-f6a8e9c) · [Native campaign](https://github.com/lansbe/pixstride/actions/runs/47200209728)
 
+### Intermediate candidate `77bb61c`
+
+This revision missed at least one criterion on 1,871 distinct cases, capping its final score at 8,129 out of 10,000. Among the 5,800 cases with all twelve comparisons, 3,985 passed jointly. Of the 1,602 former CPU-only failures in that group, 813 passed jointly. Collection stopped after 354 shards and 2,548,800 timed responses. [Raw observations and loss witnesses](benchmarks/results/v3/interim-77bb61c) · [Native campaign](https://github.com/lansbe/pixstride/actions/runs/47210811704)
+
 ### Intermediate candidate `61317ce`
 
 Across the 2,400 workloads with all twelve native comparisons, 1,760 met every criterion. Of the 668 workloads in this group that previously missed CPU alone on `3a2f4cd`, 405 now qualified. The 147 retained shards covered 2,500 distinct workloads and 1,058,400 timed responses. At least 672 workloads missed one or more criteria. The campaign was replaced by `e379409` before full-catalog qualification could be determined. [Raw observations and per-case witnesses](benchmarks/results/v3/interim-61317ce) · [Native campaign](https://github.com/lansbe/pixstride/actions/runs/47227927663)
