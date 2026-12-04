@@ -183,12 +183,12 @@ fn oriented_progressive_grayscale_keeps_one_band_and_reduced_decoder_samples() {
 }
 
 #[test]
-fn crop_profile_and_unreduced_requests_keep_full_jpeg_route() {
+fn crop_profile_and_identity_requests_keep_full_jpeg_route() {
     let data = Arc::new(fixture(151, 107, 6, false));
     let head = super::super::shared::load(&data, VOption::new()).unwrap();
     for ops in [
         "c:80:40:ce/rs:fit:15:15",
-        "rs:force:20:101",
+        "rs:force:107:151",
         "rs:fit:10:10/trim:10",
     ] {
         assert!(
@@ -202,6 +202,18 @@ fn crop_profile_and_unreduced_requests_keep_full_jpeg_route() {
     let r = request("rs:fit:15:15");
     assert!(try_load(&profiled, &head, &r).unwrap().is_none());
     assert!(engine::process(profiled.to_vec(), &r, &[]).is_ok());
+}
+
+#[test]
+fn full_resolution_jpeg_resamples_stored_axes_before_exif_rotation() {
+    let data = fixture(151, 107, 6, false);
+    let r = request("rs:force:172:91:1");
+    let expected = reference(&data, 1, [91, 172]).rot(Angle::D90).unwrap();
+    let result = engine::process(data.clone(), &r, &[]).unwrap();
+    let image = VipsImage::new_from_buffer(&result.body, "").unwrap();
+    assert_eq!([image.get_width(), image.get_height()], [172, 91]);
+    same_pixels(&image.write_to_memory(), &expected.write_to_memory());
+    assert!(engine::process(data[..data.len() - 2].to_vec(), &r, &[]).is_err());
 }
 
 #[test]

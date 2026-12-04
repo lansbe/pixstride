@@ -264,19 +264,30 @@ fn oriented_load(
         .map(|i| (f64::from(source[i]) * p.scale[i]).round().max(1.0) / f64::from(source[i]))
         .fold(0.0, f64::max);
     let shrink = jpeg_shrink(largest);
-    if shrink == 1 {
+    // Mixed enlargement and reduction still need the convolution on stored
+    // axes. A quarter-turn before Lanczos changes the edge sampling.
+    if shrink == 1 && p.scale == [1.0, 1.0] {
         return Ok(None);
     }
     let target = super::geometry::scaled_dimensions(source, p.scale)?;
     if !super::geometry::resize_work_fits(source, target) {
         return Ok(None);
     }
-    let image = load_plain(data, head, r, shrink, Access::Sequential)?;
-    if !super::shared::fits_memory(&image) {
-        return Ok(None);
-    }
-    // Consume every scanline before an oriented result crop can discard it.
-    let image = super::shared::materialize(image)?;
+    // The region decoder already owns its validated scanlines. The lazy
+    // libvips fallback must consume its tail before an oriented crop.
+    #[cfg(pixstride_jpeg_region)]
+    let owned = super::jpeg_region::decode(data, head, r, shrink, None)?;
+    #[cfg(not(pixstride_jpeg_region))]
+    let owned = None;
+    let image = if let Some(image) = owned {
+        image
+    } else {
+        let image = load(data, shrink, Access::Sequential)?;
+        if !super::shared::fits_memory(&image) {
+            return Ok(None);
+        }
+        super::shared::materialize(image)?
+    };
     let decoded = axes([image.get_width(), image.get_height()], swap);
     let mut p = adjust(p, source, decoded);
     // Shrink-on-load rounds each stored axis separately. Avoid a second

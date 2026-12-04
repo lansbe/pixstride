@@ -8,6 +8,28 @@ static uint32_t next_value(uint32_t* state) {
   return *state;
 }
 
+/* Walk each run independently to check streak counts as well as entropy. */
+static int check_combined(const uint32_t* x, const uint32_t* y, int n) {
+  VP8LBitEntropy actual, expected;
+  VP8LStreaks streaks, reference = {0};
+  GetCombinedEntropyUnrefined_C(x, y, n, &actual, &streaks);
+  VP8LBitEntropyInit(&expected);
+  int start = 0;
+  uint32_t previous = x[0] + y[0];
+  for (int i = 1; i < n; ++i) {
+    const uint32_t sum = x[i] + y[i];
+    if (sum != previous) {
+      GetEntropyUnrefinedHelper(sum, i, &previous, &start, &expected, &reference);
+    }
+  }
+  GetEntropyUnrefinedHelper(0, n, &previous, &start, &expected, &reference);
+  expected.entropy = VP8LFastSLog2(expected.sum) - expected.entropy;
+  return actual.entropy == expected.entropy && actual.sum == expected.sum &&
+         actual.max_val == expected.max_val && actual.nonzeros == expected.nonzeros &&
+         actual.nonzero_code == expected.nonzero_code &&
+         memcmp(&reference, &streaks, sizeof(reference)) == 0;
+}
+
 int main(void) {
   uint32_t seed = 12983475;
   VP8LFastSLog2Slow = FastSLog2Slow_C;
@@ -34,6 +56,11 @@ int main(void) {
       }
       if (CombinedTileCost(tile, accumulated, &baseline) !=
           CombinedShannonEntropy_C(tile, accumulated)) return 1;
+      if (!check_combined(tile, accumulated, trial + 1)) return 2;
+      for (int i = 0; i < 256; ++i) {
+        tile[i] = (i / (mode + 1)) % 3 ? 0 : 83;
+      }
+      if (!check_combined(tile, tile, trial + 1)) return 3;
     }
   }
   return 0;

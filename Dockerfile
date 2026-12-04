@@ -13,7 +13,7 @@ RUN --network=none export PKG_CONFIG_PATH=/opt/pixstride-codecs/lib/pkgconfig LD
 
 COPY scripts/build_native_webp.sh scripts/libwebp-encoder-work.patch scripts/libwebp-prediction-search.patch scripts/libwebp-tile-entropy.patch .github/checks/abi/webp_tile_entropy_check.c .github/checks/abi/webp_prediction_check.c .github/checks/abi/webp_writer_check.c .github/checks/abi/webp_rescaler_check.c /usr/local/bin/
 RUN sh /usr/local/bin/build_native_webp.sh /opt/pixstride-codecs
-COPY scripts/build_native_jpeg.sh scripts/libjpeg-progressive-refinement.patch scripts/libjpeg-discarded-blocks.patch scripts/jpeg_refinement_mask.h .github/checks/abi/jpeg_refinement_check.c /usr/local/bin/
+COPY scripts/build_native_jpeg.sh scripts/libjpeg-progressive-refinement.patch scripts/libjpeg-discarded-blocks.patch scripts/libjpeg-paired-coefficients.patch scripts/jpeg_refinement_mask.h .github/checks/abi/jpeg_refinement_check.c /usr/local/bin/
 RUN sh /usr/local/bin/build_native_jpeg.sh /opt/pixstride-codecs
 
 FROM ubuntu:26.04@sha256:d66b366dac61b575bee2aef07e9c26e8070096fbe84a3d4d3eb0da069b5d76db AS vips-build

@@ -6,6 +6,7 @@
 #include <string.h>
 #include <setjmp.h>
 #include <jpeglib.h>
+#include <jerror.h>
 
 #if defined(LIBJPEG_TURBO_VERSION_NUMBER) && LIBJPEG_TURBO_VERSION_NUMBER >= 2000000
 int pixstride_jpeg_regions_available(void) { return 1; }
@@ -35,7 +36,13 @@ int pixstride_read_jpeg_region(const unsigned char *src, size_t n, int shrink,
     reader->errors.error_exit = failed;
     reader->errors.emit_message = warning;
     int status = -1;
-    if (setjmp(reader->jump)) goto done;
+    if (setjmp(reader->jump)) {
+        /* A short input must not be retried through a loader that can fill
+         * the missing end of a JPEG. Other SDK or layout mismatches fall back. */
+        if (reader->errors.msg_code == JWRN_JPEG_EOF ||
+            reader->errors.msg_code == JERR_INPUT_EOF) status = -2;
+        goto done;
+    }
     jpeg_create_decompress(j);
     jpeg_mem_src(j, src, n);
     if (jpeg_read_header(j, 1) != JPEG_HEADER_OK || j->data_precision != 8 ||

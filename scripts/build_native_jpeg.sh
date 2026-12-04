@@ -15,11 +15,21 @@ apt_source install -y --no-install-recommends libjpeg-turbo8
 version=$(dpkg-query -W -f='${source:Version}' libjpeg-turbo8)
 apt_source source --download-only --only-source "libjpeg-turbo=$version"
 dpkg-source -x ./*.dsc source
-(cd source && git apply "$script_dir/libjpeg-progressive-refinement.patch" "$script_dir/libjpeg-discarded-blocks.patch")
+(cd source && git apply "$script_dir/libjpeg-progressive-refinement.patch" "$script_dir/libjpeg-discarded-blocks.patch" &&
+    git apply "$script_dir/libjpeg-paired-coefficients.patch")
 cp "$script_dir/jpeg_refinement_mask.h" source/
-cmake -S source -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
-    '-DCMAKE_C_FLAGS_RELEASE=-O3 -DNDEBUG -fno-semantic-interposition -flto=2' \
-    '-DCMAKE_SHARED_LINKER_FLAGS=-flto=2 -Wl,-Bsymbolic-functions' \
+compiler=cc
+lto=-flto=2
+link_lto=$lto
+if [ "$(dpkg --print-architecture)" = arm64 ]; then
+    apt_source install -y --no-install-recommends clang lld
+    compiler=clang
+    lto=-flto=thin
+    link_lto="-flto=thin -fuse-ld=lld"
+fi
+CC="$compiler" cmake -S source -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
+    "-DCMAKE_C_FLAGS_RELEASE=-O3 -DNDEBUG -fno-semantic-interposition $lto" \
+    "-DCMAKE_SHARED_LINKER_FLAGS=$link_lto -Wl,-Bsymbolic-functions" \
     -DWITH_JPEG8=ON -DWITH_TURBOJPEG=OFF -DENABLE_SHARED=ON -DENABLE_STATIC=OFF
 cmake --build build --target jpeg cjpeg djpeg --parallel 2
 cc -O2 -std=c11 -Wall -Wextra -Werror -DBITS_IN_JSAMPLE=8 -I "$script_dir" \
@@ -42,13 +52,17 @@ done
 # default and image-specific Huffman tables. Keep real block boundaries.
 awk 'BEGIN {print "P3\n512 379\n255"; for (y=0;y<379;y++) for (x=0;x<512;x++) \
     print (x*37+y)%256,(x+7*y*y)%256,(x*y+13)%256}' > large.ppm
-for tables in standard optimized; do
+for tables in standard optimized restarted; do
     set --
-    if [ "$tables" = optimized ]; then set -- -optimize; fi
+    case $tables in
+        optimized) set -- -optimize ;;
+        restarted) set -- -restart 3B ;;
+    esac
     LD_PRELOAD="$system" build/cjpeg "$@" -quality 92 -outfile input.jpg large.ppm
-    for geometry in thumbnail crop full; do
+    for geometry in thumbnail partial crop full; do
         case $geometry in
             thumbnail) set -- -scale 1/8 ;;
+            partial) set -- -scale 3/8 ;;
             crop) set -- -crop 73x59+55+51 ;;
             full) set -- ;;
         esac
@@ -65,5 +79,6 @@ cp -a "$prefix/lib/$real" "$prefix/lib/libjpeg.so.8" "$prefix/lib/pixstride-jpeg
 doc=/runtime/share/doc/pixstride/jpeg
 mkdir -p "$doc"
 cp ./*.dsc ./*.tar.* source/LICENSE.md source/README.ijg "$script_dir/jpeg_refinement_mask.h" \
-    "$script_dir/libjpeg-progressive-refinement.patch" "$script_dir/libjpeg-discarded-blocks.patch" "$script_dir/jpeg_refinement_check.c" "$0" "$doc/"
-(cd "$doc" && sha256sum ./*.dsc ./*.tar.* libjpeg-progressive-refinement.patch libjpeg-discarded-blocks.patch jpeg_refinement_mask.h > SHA256SUMS)
+    "$script_dir/libjpeg-progressive-refinement.patch" "$script_dir/libjpeg-discarded-blocks.patch" \
+    "$script_dir/libjpeg-paired-coefficients.patch" "$script_dir/jpeg_refinement_check.c" "$0" "$doc/"
+(cd "$doc" && sha256sum ./*.dsc ./*.tar.* libjpeg-progressive-refinement.patch libjpeg-discarded-blocks.patch libjpeg-paired-coefficients.patch jpeg_refinement_mask.h > SHA256SUMS)

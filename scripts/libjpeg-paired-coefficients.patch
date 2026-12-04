@@ -1,0 +1,91 @@
+--- a/jdhuff.h
++++ b/jdhuff.h
+@@ -45,6 +45,9 @@
+    * symbol.
+    */
+   int lookup[1 << HUFF_LOOKAHEAD];
++  struct ac_lookup_pair {
++    unsigned int first, second;
++  } *ac_pair;
+   unsigned short *ac_skip;
+   boolean ac_skip_ready;
+ } d_derived_tbl;
+--- a/jdhuff.c
++++ b/jdhuff.c
+@@ -167,6 +167,7 @@
+     *pdtbl = (d_derived_tbl *)
+       (*cinfo->mem->alloc_small) ((j_common_ptr)cinfo, JPOOL_IMAGE,
+                                   sizeof(d_derived_tbl));
++    (*pdtbl)->ac_pair = NULL;
+     (*pdtbl)->ac_skip = NULL;
+   }
+   dtbl = *pdtbl;
+@@ -243,6 +244,39 @@
+       for (ctr = 1 << (HUFF_LOOKAHEAD - l); ctr > 0; ctr--) {
+         dtbl->lookup[lookbits] = (l << HUFF_LOOKAHEAD) | htbl->huffval[p];
+         lookbits++;
++      }
++    }
++  }
++
++  /* A short prefix can carry two complete AC coefficients, including their
++   * signed amplitudes. Build a new lookup whenever the DHT is derived.
++   * A scan can redefine a table even when its address stays the same. */
++  if (!isDC && !cinfo->progressive_mode &&
++      (uint64_t)cinfo->image_width * cinfo->image_height >= 65536) {
++    enum { LOOK = 12, COUNT = 1 << LOOK };
++    if (dtbl->ac_pair == NULL)
++      dtbl->ac_pair = (*cinfo->mem->alloc_large)((j_common_ptr)cinfo,
++          JPOOL_IMAGE, COUNT * sizeof(*dtbl->ac_pair));
++    memset(dtbl->ac_pair, 0, COUNT * sizeof(*dtbl->ac_pair));
++    for (int n = 0; n < numsymbols && huffsize[n] <= LOOK; ++n) {
++      const unsigned len = huffsize[n], symbol = htbl->huffval[n];
++      const unsigned size = symbol & 15, run = symbol >> 4;
++      if (len + size > LOOK) continue;
++      const unsigned width = 1u << (LOOK - len), start = huffcode[n] * width;
++      for (unsigned suffix = 0; suffix < width; ++suffix) {
++        int value = suffix >> (LOOK - len - size);
++        if (size && value < (1 << (size - 1))) value -= (1 << size) - 1;
++        /* Runs 16 and 17 denote a zero block run and end-of-block. */
++        const unsigned tag = size ? run : run == 15 ? 16 : 17;
++        dtbl->ac_pair[start + suffix].first =
++            (len + size) | (tag << 4) | ((unsigned)(uint16_t)value << 16);
++      }
++    }
++    for (unsigned key = 0; key < COUNT; ++key) {
++      const unsigned first = dtbl->ac_pair[key].first, used = first & 15;
++      if (used && ((first >> 4) & 31) < 16 && used < LOOK) {
++        const unsigned second = dtbl->ac_pair[(key << used) & (COUNT - 1)].first;
++        if (used + (second & 15) <= LOOK) dtbl->ac_pair[key].second = second;
+       }
+     }
+   }
+@@ -735,6 +769,28 @@
+     if (entropy->ac_needed[blkn] && block) {
+ 
+       for (k = 1; k < DCTSIZE2; k++) {
++        if (actbl->ac_pair) {
++          FILL_BIT_BUFFER_FAST
++          const struct ac_lookup_pair pair = actbl->ac_pair[PEEK_BITS(12)];
++          if (pair.first) {
++            unsigned run = (pair.first >> 4) & 31;
++            DROP_BITS(pair.first & 15);
++            if (run == 17) break;
++            if (run == 16) { k += 15; continue; }
++            k += (int)run;
++            (*block)[jpeg_natural_order[k]] = (JCOEF)(pair.first >> 16);
++            /* Leave the next block's bits untouched at coefficient 63. */
++            if (pair.second && k < DCTSIZE2 - 1) {
++              run = (pair.second >> 4) & 31;
++              DROP_BITS(pair.second & 15);
++              if (run == 17) break;
++              if (run == 16) { k += 16; continue; }
++              k += 1 + (int)run;
++              (*block)[jpeg_natural_order[k]] = (JCOEF)(pair.second >> 16);
++            }
++            continue;
++          }
++        }
+         HUFF_DECODE_FAST(s, l, actbl);
+         r = s >> 4;
+         s &= 15;

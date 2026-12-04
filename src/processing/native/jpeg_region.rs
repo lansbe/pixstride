@@ -65,7 +65,7 @@ pub(super) fn decode(
     // SAFETY: all arrays and the encoded source remain live for the call. The
     // C decoder validates dimensions and capacity and writes each row before success.
     unsafe {
-        if pixstride_read_jpeg_region(
+        let status = pixstride_read_jpeg_region(
             data.as_ptr(),
             data.len(),
             shrink,
@@ -74,8 +74,11 @@ pub(super) fn decode(
             bands,
             pixels.as_mut_ptr(),
             size,
-        ) != 0
-        {
+        );
+        if status == -2 {
+            return Err("truncated JPEG scan");
+        }
+        if status != 0 {
             return Ok(None);
         }
         pixels.set_len(size);

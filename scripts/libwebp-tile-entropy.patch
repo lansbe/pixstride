@@ -77,3 +77,31 @@
  
      if (cur_diff < best_diff) {
        best_histo = histo_argb;
+--- a/src/dsp/lossless_enc.c
++++ b/src/dsp/lossless_enc.c
+@@ -485,6 +485,25 @@
+ 
+   i = 1;
+ #ifdef HIST_VECTOR
++  // Combine changes in 16 adjacent bins before walking their set bits.
++  // Each group uses the actual final sum of its predecessor, including
++  // when a constant run crosses one or more group boundaries.
++  for (; i + 16 <= length; i += 16) {
++    const Hist4 v0 = HistPlus(HistLoad(X + i), HistLoad(Y + i));
++    const Hist4 v1 = HistPlus(HistLoad(X + i + 4), HistLoad(Y + i + 4));
++    const Hist4 v2 = HistPlus(HistLoad(X + i + 8), HistLoad(Y + i + 8));
++    const Hist4 v3 = HistPlus(HistLoad(X + i + 12), HistLoad(Y + i + 12));
++    unsigned changed = HistChanges(v0, xy_prev)
++        | (HistChanges(v1, X[i + 3] + Y[i + 3]) << 4)
++        | (HistChanges(v2, X[i + 7] + Y[i + 7]) << 8)
++        | (HistChanges(v3, X[i + 11] + Y[i + 11]) << 12);
++    while (changed) {
++      const int at = i + BitsCtz(changed);
++      GetEntropyUnrefinedHelper(X[at] + Y[at], at, &xy_prev, &i_prev,
++                                bit_entropy, stats);
++      changed &= changed - 1;
++    }
++  }
+   for (; i + 4 <= length; i += 4) {
+     Hist4 values = HistPlus(HistLoad(X + i), HistLoad(Y + i));
+     unsigned changed = HistChanges(values, xy_prev);
