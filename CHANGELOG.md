@@ -6,6 +6,8 @@ Notable changes are recorded here for users, following [Keep a Changelog](https:
 
 ### Added
 
+- Share a bounded window of converted pixels when sharpening images with an alpha channel, reducing peak memory.
+- Accelerate planar WebP resizing and BMP channel conversion on compatible AMD64 CPUs.
 - Accelerate Paeth reconstruction of RGB and RGBA PNG rows on AMD64.
 - Reduce CPU time during lossless WebP encoding by sharing histogram costs across color-transform candidates.
 - Reduce repeated color conversions when sharpening photographs and converting linear RGB rows to sRGB.

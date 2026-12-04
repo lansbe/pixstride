@@ -19,7 +19,7 @@ static int check(int width, int target, int channels, unsigned pattern) {
     uint8_t *src = malloc(bytes);
     rescaler_t *reference = malloc(samples * sizeof(*reference));
     rescaler_t *actual = malloc(samples * sizeof(*actual));
-#if defined(__AARCH64EL__)
+#if defined(__AARCH64EL__) || (defined(__x86_64__) && defined(__GNUC__))
     const size_t groups = channels == 1 ? WebPPlaneGroupCount(width, target) : 0;
     WebPPlaneGroup *plan = groups ? calloc(groups, WebPPlaneGroupStride(width, target)) : NULL;
 #endif
@@ -54,7 +54,7 @@ static int check(int width, int target, int channels, unsigned pattern) {
             sum = ((uint64_t)fraction * work.fx_scale + (UINT64_C(1) << 31)) >> 32;
         }
     }
-#if defined(__AARCH64EL__)
+#if defined(__AARCH64EL__) || (defined(__x86_64__) && defined(__GNUC__))
     if (groups) {
         if (!plan) goto done;
         WebPPlanPlaneGroups(&work, plan);
@@ -65,7 +65,7 @@ static int check(int width, int target, int channels, unsigned pattern) {
 done:
     if (!okay) fprintf(stderr, "WebP row mismatch at %d -> %d, %d channels, pattern %u\n",
                        width, target, channels, pattern);
-#if defined(__AARCH64EL__)
+#if defined(__AARCH64EL__) || (defined(__x86_64__) && defined(__GNUC__))
     free(plan);
 #endif
     free(actual);

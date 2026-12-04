@@ -2987,7 +2987,7 @@ diff --git a/libvips/convolution/sharpen.c b/libvips/convolution/sharpen.c
  		return -1;
  	in = t[0];
 +
-+	if (in->Xsize >= 256 && in->Ysize >= 64 && in->Bands == 3 &&
++	if (in->Xsize >= 256 && in->Ysize >= 64 && (in->Bands == 3 || in->Bands == 4) &&
 +		in->BandFmt == VIPS_FORMAT_SHORT && in->Coding == VIPS_CODING_NONE) {
 +		/* The original and blurred luminance branches consume the same LabS
 +		 * strip, as does the chroma branch. Share a bounded working window. */
