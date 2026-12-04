@@ -68,6 +68,10 @@ The campaign was replaced by `594fda4` after 30 of 600 native shards. Of the 400
 
 Of the 1,200 workloads with all twelve comparisons, 919 passed jointly (76.58%). Among the 338 that previously failed on CPU alone, 233 now passed jointly and 87 still missed CPU. Across 1,300 observed workloads, 309 had a confirmed loss. The archive holds 76 native shards and 547,200 timed responses. Collection moved to candidate `8db3114` for the 95% target. [Raw observations and loss witnesses](benchmarks/results/v3/interim-594fda4) · [Intermediate campaign](https://github.com/lansbe/pixstride/actions/runs/47245035363) · [95% campaign](https://github.com/lansbe/pixstride/actions/runs/47259410554)
 
+### Intermediate candidate `e379409`
+
+Of the 1,100 workloads with all twelve comparisons, 864 passed jointly. Among the 312 former CPU-only failures with full observations, 218 passed jointly. Collection stopped after 70 native shards and 504,000 timed responses. Across 1,200 observed cases, 256 had a confirmed loss. [Raw observations and loss witnesses](benchmarks/results/v3/interim-e379409) · [Native campaign](https://github.com/lansbe/pixstride/actions/runs/47251433564)
+
 ### Focused ARM64 measurements before candidate `8db3114`
 
 Compared with the immediately preceding production build, median CPU per request fell 3.10% on 77 WebP workloads, 5.90% on 50 RGB PNG diagram workloads, 4.81% on 45 SVG workloads, and 33.48% on 24 grayscale16 PNG crops. All paired responses matched byte for byte. These selected workloads used forced-native routing on ARM64. The archive identifies both images and retains each CPU batch, latency sample, and memory peak. [Paired observations and methodology](benchmarks/results/v3/diagnostic-8db3114/measurements.json)
