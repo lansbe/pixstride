@@ -98,17 +98,24 @@ RUN --network=none python3 scripts/native_codecs_check.py \
     && cargo build --release --all-features --locked --offline \
     && nm -D --defined-only target/release/pixstride | awk '$3 ~ /^(mi_|malloc$|calloc$|realloc$|reallocarray$|free$|cfree$|posix_memalign$|aligned_alloc$|memalign$|valloc$|pvalloc$|strdup$|strndup$|malloc_usable_size$)/ { bad=1 } END { exit(bad) }'
 FROM compile AS build
+# Compile only the final crate twice. LTO keeps HTTP/cloud libraries in the
+# server and codec libraries in the worker. Both use the same feature set.
+RUN --network=none mkdir -p /package \
+    && cargo rustc --release --all-features --locked --offline -- --cfg pixstride_packaged_worker \
+    && install -m 755 target/release/pixstride /package/pixstride-codecs \
+    && cargo rustc --release --all-features --locked --offline -- --cfg pixstride_packaged_service \
+    && install -m 755 target/release/pixstride /package/pixstride
 COPY scripts/native_check.py scripts/native_pool_check.py scripts/image_fixtures.py scripts/server_check.py scripts/source_check.py scripts/compatibility.py scripts/telemetry_check.py scripts/config_check.py scripts/s3_crypto_check.py ./scripts/
-RUN --network=none python3 scripts/native_check.py --binary target/release/pixstride \
-    && python3 scripts/native_pool_check.py --binary target/release/pixstride \
-    && python3 scripts/telemetry_check.py --binary target/release/pixstride \
-    && python3 scripts/config_check.py --binary target/release/pixstride \
-    && python3 scripts/s3_crypto_check.py --binary target/release/pixstride \
-    && python3 scripts/server_check.py --binary target/release/pixstride
+RUN --network=none python3 scripts/native_check.py --binary /package/pixstride \
+    && python3 scripts/native_pool_check.py --binary /package/pixstride \
+    && python3 scripts/telemetry_check.py --binary /package/pixstride \
+    && python3 scripts/config_check.py --binary /package/pixstride \
+    && python3 scripts/s3_crypto_check.py --binary /package/pixstride \
+    && python3 scripts/server_check.py --binary /package/pixstride
 
 FROM codec-runtime AS runtime
 COPY --from=codec-runtime-check /codec-check.json /usr/share/doc/pixstride/codecs/runtime-check.json
-COPY --from=build /build/target/release/pixstride /usr/local/bin/pixstride
+COPY --from=build /package/ /usr/local/bin/
 LABEL org.opencontainers.image.source="https://github.com/lansbe/pixstride" \
       org.opencontainers.image.licenses="MIT" \
       org.opencontainers.image.description="Bounded image transformation server written in Rust"

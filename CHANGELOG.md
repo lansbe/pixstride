@@ -6,6 +6,8 @@ Notable changes are recorded here for users, following [Keep a Changelog](https:
 
 ### Added
 
+- Reuse distances between neighboring palette entries when dithering indexed output.
+- Package the Linux HTTP service and its native codec worker as separate executables to reduce peak memory.
 - Load librsvg when a native SVG request first needs it, reducing worker memory for raster and simple geometry inputs.
 - Reuse horizontal sampling positions when decoding scaled WebP planes on ARM64.
 - Reduce the work needed to compare and merge histograms when encoding lossless WebP. At efforts 1 through 4, large lossless WebP images can encode faster with a small change in file size.

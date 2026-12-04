@@ -2,6 +2,8 @@
 fn main() {
     println!("cargo:rerun-if-env-changed=PKG_CONFIG_PATH");
     println!("cargo:rerun-if-env-changed=PKG_CONFIG");
+    println!("cargo:rustc-check-cfg=cfg(pixstride_packaged_service)");
+    println!("cargo:rustc-check-cfg=cfg(pixstride_packaged_worker)");
     println!("cargo:rustc-check-cfg=cfg(pixstride_jpeg_region)");
     println!("cargo:rustc-check-cfg=cfg(pixstride_plain_webp)");
     if std::env::var_os("CARGO_FEATURE_NATIVE_CODECS").is_none() {

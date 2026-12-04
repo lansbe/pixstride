@@ -20,8 +20,7 @@ struct Worker {
 
 impl Worker {
     fn spawn(timeout: u64) -> Result<Self, Error> {
-        let mut command =
-            Command::new(std::env::current_exe().map_err(|_| "cannot locate native worker")?);
+        let mut command = Command::new(crate::config::native_executable()?);
         command
             .arg("native-worker-pool")
             .stdin(Stdio::piped())
