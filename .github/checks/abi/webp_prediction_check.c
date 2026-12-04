@@ -6,6 +6,51 @@
 #include <webp/decode.h>
 #include <webp/encode.h>
 
+/* The lossless clustering search can change the bitstream for efforts 1–4.
+ * Check every decoded RGBA sample, including RGB hidden by transparent alpha.
+ * Other efforts must also retain the distribution encoder's identical bytes.
+ */
+static int check_lossless_efforts(void) {
+  enum { W = 389, H = 301 };
+  static uint8_t rgba[H][W][4];
+  for (int y = 0; y < H; ++y) {
+    for (int x = 0; x < W; ++x) {
+      rgba[y][x][0] = (uint8_t)(x * 17 + y / 3);
+      rgba[y][x][1] = (uint8_t)(x / 5 + (y ^ x));
+      rgba[y][x][2] = (uint8_t)((x / 11) * (y / 13));
+      rgba[y][x][3] = (x + y) % 17 ? (uint8_t)(x + 3 * y) : 0;
+    }
+  }
+  for (int method = 0; method <= 6; ++method) {
+    WebPConfig config;
+    WebPPicture pic;
+    WebPMemoryWriter writer;
+    if (!WebPConfigInit(&config) || !WebPPictureInit(&pic)) return 1;
+    config.lossless = 1;
+    config.exact = 1;
+    config.quality = 100.f;
+    config.method = method;
+    pic.use_argb = 1;
+    pic.width = W;
+    pic.height = H;
+    WebPMemoryWriterInit(&writer);
+    pic.writer = WebPMemoryWrite;
+    pic.custom_ptr = &writer;
+    if (!WebPPictureImportRGBA(&pic, &rgba[0][0][0], 4 * W) ||
+        !WebPEncode(&config, &pic)) return 2;
+    int width, height;
+    uint8_t *decoded = WebPDecodeRGBA(writer.mem, writer.size, &width, &height);
+    if (!decoded || width != W || height != H ||
+        memcmp(decoded, rgba, sizeof(rgba)) != 0) return 3;
+    WebPFree(decoded);
+    if ((method == 0 || method >= 5) &&
+        fwrite(writer.mem, 1, writer.size, stdout) != writer.size) return 4;
+    WebPPictureFree(&pic);
+    WebPMemoryWriterClear(&writer);
+  }
+  return 0;
+}
+
 int main(void) {
   enum { W = 67, H = 49 };
   uint8_t rgba[H][W][4];
@@ -51,5 +96,5 @@ int main(void) {
     WebPPictureFree(&pic);
     WebPMemoryWriterClear(&writer);
   }
-  return 0;
+  return check_lossless_efforts();
 }

@@ -6,7 +6,9 @@ Notable changes are recorded here for users, following [Keep a Changelog](https:
 
 ### Added
 
-- Reduce the work needed to compare and merge histograms when encoding lossless WebP.
+- Load librsvg when a native SVG request first needs it, reducing worker memory for raster and simple geometry inputs.
+- Reuse horizontal sampling positions when decoding scaled WebP planes on ARM64.
+- Reduce the work needed to compare and merge histograms when encoding lossless WebP. At efforts 1 through 4, large lossless WebP images can encode faster with a small change in file size.
 
 - Reduce repeated work in grayscale resampling and indexed PNG palette selection. On AMD64, eligible crops of static SVGs with an opaque background can skip the full-size render used to determine transparency.
 

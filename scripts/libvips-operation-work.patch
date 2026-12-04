@@ -545,9 +545,120 @@ diff --git a/libvips/foreign/nsgifload.c b/libvips/foreign/nsgifload.c
  	/* Strips 8 pixels high to avoid too many tiny regions.
  	 */
 diff --git a/libvips/foreign/svgload.c b/libvips/foreign/svgload.c
+index e65fa1e..b5aba2b 100644
 --- a/libvips/foreign/svgload.c
 +++ b/libvips/foreign/svgload.c
-@@ -572,16 +572,13 @@
+@@ -20,12 +20,12 @@
+  * 11/9/19
+  * 	- rework as a sequential loader to reduce overcomputation
+  * 11/6/21
+- * 	- switch to rsvg_handle_render_document()
++ * 	- switch to RSVG(render_document)()
+  * 	- librsvg can no longer render very large images :(
+  * 14/10/21
+  * 	- allow utf-8 headers for svg detection
+  * 28/4/22
+- * 	- support rsvg_handle_get_intrinsic_size_in_pixels()
++ * 	- support RSVG(get_intrinsic_size_in_pixels)()
+  * 5/6/22
+  * 	- allow random access
+  * 20/5/25
+@@ -83,6 +83,58 @@
+ #include <cairo.h>
+ #include <librsvg/rsvg.h>
+ 
++#ifdef PIXSTRIDE_DEFER_RSVG
++#include <gmodule.h>
++
++static struct {
++	__typeof__(&rsvg_handle_get_geometry_for_element) get_geometry_for_element;
++	__typeof__(&rsvg_handle_get_intrinsic_dimensions) get_intrinsic_dimensions;
++	__typeof__(&rsvg_handle_get_intrinsic_size_in_pixels) get_intrinsic_size_in_pixels;
++	__typeof__(&rsvg_handle_new_from_gfile_sync) new_from_gfile_sync;
++	__typeof__(&rsvg_handle_new_from_stream_sync) new_from_stream_sync;
++	__typeof__(&rsvg_handle_render_document) render_document;
++	__typeof__(&rsvg_handle_set_dpi) set_dpi;
++	__typeof__(&rsvg_handle_set_stylesheet) set_stylesheet;
++} rsvg_backend;
++
++/* GOnce publishes all function pointers before any handle can be constructed.
++ * GObject types and handles from librsvg may outlive an individual operation.
++ */
++static gboolean
++vips_svg_backend_ready(void)
++{
++	static gsize state;
++
++	if (g_once_init_enter(&state)) {
++		GModule *module = g_module_open("librsvg-2.so.2", G_MODULE_BIND_LOCAL);
++#define RESOLVE(name) \
++	g_module_symbol(module, "rsvg_handle_" #name, (gpointer *) &rsvg_backend.name)
++		gboolean ready = module &&
++			RESOLVE(get_geometry_for_element) &&
++			RESOLVE(get_intrinsic_dimensions) &&
++			RESOLVE(get_intrinsic_size_in_pixels) &&
++			RESOLVE(new_from_gfile_sync) &&
++			RESOLVE(new_from_stream_sync) &&
++			RESOLVE(render_document) &&
++			RESOLVE(set_dpi) &&
++			RESOLVE(set_stylesheet);
++#undef RESOLVE
++		if (ready)
++			g_module_make_resident(module);
++		if (module)
++			g_module_close(module);
++		g_once_init_leave(&state, ready ? 1 : 2);
++	}
++	if (state != 1)
++		vips_error("svgload", "%s", _("unable to load the SVG renderer"));
++	return state == 1;
++}
++#define RSVG(name) rsvg_backend.name
++#else
++#define vips_svg_backend_ready() TRUE
++#define RSVG(name) rsvg_handle_ ## name
++#endif
++
+ /* Render SVGs with tiles this size. They need to be pretty big to limit
+  * overcomputation.
+  */
+@@ -449,7 +501,7 @@ vips_foreign_load_svg_get_natural_size(VipsForeignLoadSvg *svg,
+ 
+ #if LIBRSVG_CHECK_VERSION(2, 52, 0)
+ 
+-	if (!rsvg_handle_get_intrinsic_size_in_pixels(svg->page,
++	if (!RSVG(get_intrinsic_size_in_pixels)(svg->page,
+ 			&width, &height)) {
+ 		RsvgRectangle viewbox;
+ 
+@@ -459,7 +511,7 @@ vips_foreign_load_svg_get_natural_size(VipsForeignLoadSvg *svg,
+ 		RsvgLength iwidth, iheight;
+ 		gboolean has_viewbox;
+ 
+-		rsvg_handle_get_intrinsic_dimensions(svg->page,
++		RSVG(get_intrinsic_dimensions)(svg->page,
+ 			&has_width, &iwidth,
+ 			&has_height, &iheight,
+ 			&has_viewbox, &viewbox);
+@@ -516,7 +568,7 @@ vips_foreign_load_svg_get_natural_size(VipsForeignLoadSvg *svg,
+ 			/* We haven't found a usable set of sizes, so try
+ 			 * working out the visible area.
+ 			 */
+-			rsvg_handle_get_geometry_for_element(svg->page, NULL,
++			RSVG(get_geometry_for_element)(svg->page, NULL,
+ 				&viewbox, NULL, NULL);
+ 			width = viewbox.x + viewbox.width;
+ 			height = viewbox.y + viewbox.height;
+@@ -558,7 +610,7 @@ vips_foreign_load_svg_get_scaled_size(VipsForeignLoadSvg *svg,
+ 
+ 	/* Set target DPI to scale non-pixel units correctly.
+ 	 */
+-	rsvg_handle_set_dpi(svg->page, svg->dpi);
++	RSVG(set_dpi)(svg->page, svg->dpi);
+ 	if (vips_foreign_load_svg_get_natural_size(svg, &width, &height))
+ 		return -1;
+ 
+@@ -572,16 +624,13 @@ vips_foreign_load_svg_get_scaled_size(VipsForeignLoadSvg *svg,
  }
  
  static int
@@ -566,12 +677,10 @@ diff --git a/libvips/foreign/svgload.c b/libvips/foreign/svgload.c
  	if (width <= 0 ||
  		height <= 0) {
  		vips_error(class->nickname, "%s", _("zero-sized image"));
-@@ -606,6 +603,16 @@
- 		return -1;
- 
+@@ -608,6 +657,16 @@ vips_foreign_load_svg_parse(VipsForeignLoadSvg *svg, VipsImage *out)
  	return 0;
-+}
-+
+ }
+ 
 +static int
 +vips_foreign_load_svg_parse(VipsForeignLoadSvg *svg, VipsImage *out)
 +{
@@ -580,10 +689,30 @@ diff --git a/libvips/foreign/svgload.c b/libvips/foreign/svgload.c
 +	if (vips_foreign_load_svg_get_scaled_size(svg, &width, &height))
 +		return -1;
 +	return vips_foreign_load_svg_fields(svg, out, width, height);
- }
- 
++}
++
  static int
-@@ -867,7 +874,7 @@
+ vips_foreign_load_svg_header(VipsForeignLoad *load)
+ {
+@@ -658,7 +717,7 @@ vips_foreign_load_svg_generate(VipsRegion *out_region,
+ 	if (svg->stylesheet &&
+ 		g_utf8_validate(svg->stylesheet, -1, NULL)) {
+ 		GError *error = NULL;
+-		if (!rsvg_handle_set_stylesheet(svg->page,
++		if (!RSVG(set_stylesheet)(svg->page,
+ 				(const guint8 *) svg->stylesheet,
+ 				g_utf8_strlen(svg->stylesheet, -1), &error)) {
+ 			cairo_destroy(cr);
+@@ -689,7 +748,7 @@ vips_foreign_load_svg_generate(VipsRegion *out_region,
+ 		 */
+ 		cairo_translate(cr, -r->left, -r->top);
+ 
+-		if (!rsvg_handle_render_document(svg->page, cr, &viewport, &error)) {
++		if (!RSVG(render_document)(svg->page, cr, &viewport, &error)) {
+ 			cairo_destroy(cr);
+ 			vips_operation_invalidate(VIPS_OPERATION(svg));
+ 			vips_error(class->nickname,
+@@ -867,7 +926,7 @@ vips_foreign_load_svg_source_is_a_source(VipsSource *source)
  }
  
  static int
@@ -592,14 +721,16 @@ diff --git a/libvips/foreign/svgload.c b/libvips/foreign/svgload.c
  {
  	VipsForeignLoadSvg *svg = (VipsForeignLoadSvg *) load;
  	VipsForeignLoadSvgSource *source =
-@@ -878,10 +885,27 @@
+@@ -878,11 +937,31 @@ vips_foreign_load_svg_source_header(VipsForeignLoad *load)
  
  	GInputStream *gstream;
  
 -	if (vips_source_rewind(source->source))
--		return -1;
--
++	if (!vips_svg_backend_ready())
+ 		return -1;
+ 
 -	gstream = vips_g_input_stream_new_from_source(source->source);
+-	if (!(svg->page = rsvg_handle_new_from_stream_sync(
 +	/* A memory source is immutable for the lifetime of the graph. Take an
 +	 * exclusively owned, header-only handle when the same source is reopened
 +	 * at another DPI. A fresh memory stream has its own read position.
@@ -621,10 +752,11 @@ diff --git a/libvips/foreign/svgload.c b/libvips/foreign/svgload.c
 +			return -1;
 +		gstream = vips_g_input_stream_new_from_source(source->source);
 +	}
- 	if (!(svg->page = rsvg_handle_new_from_stream_sync(
++	if (!(svg->page = RSVG(new_from_stream_sync)(
  			  gstream, NULL, flags, NULL, &error))) {
  		g_object_unref(gstream);
-@@ -890,7 +914,46 @@
+ 		vips_g_error(&error);
+@@ -890,7 +969,46 @@ vips_foreign_load_svg_source_header(VipsForeignLoad *load)
  	}
  	g_object_unref(gstream);
  
@@ -672,7 +804,7 @@ diff --git a/libvips/foreign/svgload.c b/libvips/foreign/svgload.c
  }
  
  static int
-@@ -898,7 +961,10 @@
+@@ -898,7 +1016,10 @@ vips_foreign_load_svg_source_load(VipsForeignLoad *load)
  {
  	VipsForeignLoadSvgSource *source = (VipsForeignLoadSvgSource *) load;
  
@@ -684,6 +816,33 @@ diff --git a/libvips/foreign/svgload.c b/libvips/foreign/svgload.c
  		vips_foreign_load_svg_load(load) ||
  		vips_source_decode(source->source))
  		return -1;
+@@ -975,8 +1096,11 @@ vips_foreign_load_svg_file_header(VipsForeignLoad *load)
+ 
+ 	GFile *gfile;
+ 
++	if (!vips_svg_backend_ready())
++		return -1;
++
+ 	gfile = g_file_new_for_path(file->filename);
+-	if (!(svg->page = rsvg_handle_new_from_gfile_sync(
++	if (!(svg->page = RSVG(new_from_gfile_sync)(
+ 			  gfile, flags, NULL, &error))) {
+ 		g_object_unref(gfile);
+ 		vips_g_error(&error);
+@@ -1058,9 +1182,12 @@ vips_foreign_load_svg_buffer_header(VipsForeignLoad *load)
+ 
+ 	GInputStream *gstream;
+ 
++	if (!vips_svg_backend_ready())
++		return -1;
++
+ 	gstream = g_memory_input_stream_new_from_data(
+ 		buffer->buf->data, buffer->buf->length, NULL);
+-	if (!(svg->page = rsvg_handle_new_from_stream_sync(
++	if (!(svg->page = RSVG(new_from_stream_sync)(
+ 			  gstream, NULL, flags, NULL, &error))) {
+ 		g_object_unref(gstream);
+ 		vips_g_error(&error);
 diff --git a/libvips/foreign/heifload.c b/libvips/foreign/heifload.c
 --- a/libvips/foreign/heifload.c
 +++ b/libvips/foreign/heifload.c
@@ -2132,3 +2291,23 @@ diff --git a/libvips/foreign/libnsgif/nsgif.h b/libvips/foreign/libnsgif/nsgif.h
 +uint8_t *nsgif_first_plane(const nsgif_t *gif, size_t *size, uint32_t *palette);
 +
  #endif
+diff --git a/meson.build b/meson.build
+index 1400f85..38e32f6 100644
+--- a/meson.build
++++ b/meson.build
+@@ -413,7 +413,14 @@ librsvg_dep = dependency('librsvg-2.0', version: '>=2.40.3', required: get_optio
+ cairo_dep = dependency('cairo', version: '>=1.2', required: get_option('rsvg'))
+ librsvg_found = librsvg_dep.found() and cairo_dep.found()
+ if librsvg_found
+-    external_deps += librsvg_dep
++    # Keep SVG entry points registered without mapping librsvg and its image
++    # loaders in processes that only use raster formats or validated geometry.
++    if host_machine.system() == 'linux' and modules_enabled and librsvg_dep.version().version_compare('>=2.54')
++        external_deps += librsvg_dep.partial_dependency(compile_args: true, includes: true)
++        cfg_var.set('PIXSTRIDE_DEFER_RSVG', true)
++    else
++        external_deps += librsvg_dep
++    endif
+     external_deps += cairo_dep
+     cfg_var.set('HAVE_RSVG', true)
+     # CAIRO_FORMAT_RGBA128F added in cairo 1.17.2

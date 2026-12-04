@@ -88,7 +88,7 @@ def check(prefix):
         raise ValueError('wrong libvips source identity')
     if stack.get('quantizr_patch_sha256') != '991dddcf2d0ffd10348c40f9c2793981b546f21a313d0e262b95679c7e9fc66d':
         raise ValueError('wrong Quantizr palette search patch identity')
-    if stack.get('vips_patch_sha256') != 'fb59078e98d20b050b8488bb226ddb65fe0c02c3b1b65ea2a04e6af789079397':
+    if stack.get('vips_patch_sha256') != '49a6bd9d7c6c123d839064df45158a6554f2d41143bf84bfb558766d8dd29e72':
         raise ValueError('wrong libvips operation patch identity')
     vips = c.CDLL('libvips.so.42')
     versions = {

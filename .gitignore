@@ -45,6 +45,8 @@
 !/scripts/libheif-dav1d-threads.patch
 !/scripts/libwebp-encoder-work.patch
 !/scripts/libwebp-histogram-ranges.patch
+!/scripts/libwebp-lossless-clustering.patch
+!/scripts/libwebp-planar-rescaler.patch
 !/scripts/build_native_webp.sh
 !/scripts/build_native_jpeg.sh
 !/scripts/jpeg_refinement_mask.h

@@ -19,6 +19,10 @@ static int check(int width, int target, int channels, unsigned pattern) {
     uint8_t *src = malloc(bytes);
     rescaler_t *reference = malloc(samples * sizeof(*reference));
     rescaler_t *actual = malloc(samples * sizeof(*actual));
+#if defined(__AARCH64EL__)
+    const size_t groups = channels == 1 ? WebPPlaneGroupCount(width, target) : 0;
+    WebPPlaneGroup *plan = groups ? calloc(groups, sizeof(*plan)) : NULL;
+#endif
     int okay = 0;
     if (!src || !reference || !actual) goto done;
     for (size_t i = 0; i < bytes; ++i) {
@@ -50,11 +54,20 @@ static int check(int width, int target, int channels, unsigned pattern) {
             sum = ((uint64_t)fraction * work.fx_scale + (UINT64_C(1) << 31)) >> 32;
         }
     }
+#if defined(__AARCH64EL__)
+    if (groups) {
+        if (!plan) goto done;
+        WebPPlanPlaneGroups(&work, plan);
+    }
+#endif
     WebPRescalerImportRowShrink_C(&work, src);
     okay = memcmp(reference, actual, samples * sizeof(*actual)) == 0;
 done:
     if (!okay) fprintf(stderr, "WebP row mismatch at %d -> %d, %d channels, pattern %u\n",
                        width, target, channels, pattern);
+#if defined(__AARCH64EL__)
+    free(plan);
+#endif
     free(actual);
     free(reference);
     free(src);
@@ -72,7 +85,7 @@ int main(void) {
     }
     for (int i = 0; i < 3000; ++i, ++count) {
         int width = 97 + next_random() % (16383 - 96);
-        int target = i % 3 == 0 ? 1 : i % 3 == 1 ? width : 1 + next_random() % width;
+        int target = i % 3 == 0 ? 1 : i % 3 == 1 ? width : 1 + (int)(next_random() % (unsigned)width);
         if (!check(width, target, i % 4 + 1, i % 5)) return 1;
     }
     printf("Verified %u horizontal WebP shrink rows\n", count);

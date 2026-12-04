@@ -43,6 +43,7 @@
 !/.github/checks/abi/jpeg_refinement_check.c
 !/.github/checks/abi/webp_rescaler_check.c
 !/.github/checks/abi/gray_reduce.c
+!/.github/checks/abi/svg_deferred.c
 !/.github/checks/abi/heif_regions.c
 !/.github/checks/abi/abi_harness.rs
 !/.github/checks/abi/abi_probe_tests.rs
@@ -56,6 +57,8 @@
 !scripts/libwebp-prediction-search.patch
 !scripts/libwebp-tile-entropy.patch
 !scripts/libwebp-histogram-ranges.patch
+!scripts/libwebp-lossless-clustering.patch
+!scripts/libwebp-planar-rescaler.patch
 !scripts/build_native_webp.sh
 !scripts/build_native_jpeg.sh
 !scripts/jpeg_refinement_mask.h

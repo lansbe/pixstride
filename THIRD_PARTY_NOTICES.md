@@ -67,11 +67,14 @@ DEALINGS IN THE SOFTWARE.
 The Linux image rebuilds the Ubuntu source package corresponding to the installed
 `libwebp7`. Pixstride batches VP8 arithmetic output and skips repeated histogram
 populations during lossless encoding. When merging histograms, it tracks the
-occupied range of each channel and reuses the prefix-code costs. The lossy encoder uses the quantizer’s
+occupied range of each channel and reuses the prefix-code costs. At maximum
+lossless quality, methods 1 through 4 group similar histograms before the final
+search when the image contains enough distinct histograms. The lossy encoder uses the quantizer’s
 empty-block flags for reconstruction and rate estimates. For fixed-quality lossy
 method 4 at qualities from 50 up to 100 exclusive, it scores nearby predictors
 after a preliminary squared-error comparison. The horizontal rescaler
-groups source samples while preserving fixed-point rounding. The Debian source and patches, Pixstride
+groups source samples while preserving fixed-point rounding. On ARM64 the RGB
+decoder shares horizontal sampling positions between matching planes. The Debian source and patches, Pixstride
 patches, build script, BSD license and patent grant accompany the library under
 `/usr/share/doc/pixstride/webp/`. Ubuntu supplies the shared SharpYUV library.
 
@@ -123,6 +126,10 @@ stages. Runtime libraries and modules live in `/opt/pixstride-codecs/lib/`.
 - libvips source: https://github.com/libvips/libvips/releases/tag/v8.18.7
 - Quantizr source commit: https://github.com/DarthSim/quantizr/tree/cfb26aaf3039ac1179d42a66cc7988c8c6feeba9
 
+
+The private Linux libvips build resolves its librsvg backend on first use.
+Raster inputs and SVGs handled entirely by the bounded geometry renderer
+can run without mapping librsvg or its image loader dependencies.
 
 ## ThorVG
 

@@ -1,0 +1,189 @@
+--- a/src/dec/io_dec.c
++++ b/src/dec/io_dec.c
+@@ -504,7 +504,13 @@
+   tmp_size2 = (uint64_t)num_rescalers * out_width;
+   total_size = tmp_size1 * sizeof(*work) + tmp_size2 * sizeof(*tmp);
+   rescaler_size = num_rescalers * sizeof(*p->scaler_y) + WEBP_ALIGN_CST;
+-  total_size += rescaler_size;
++  size_t plan_size = 0;
++#if defined(__AARCH64EL__)
++  const size_t y_groups = WebPPlaneGroupCount(io->mb_w, out_width);
++  const size_t uv_groups = WebPPlaneGroupCount(uv_in_width, out_width);
++  plan_size = (y_groups + uv_groups) * sizeof(WebPPlaneGroup);
++#endif
++  total_size += rescaler_size + plan_size;
+   if (!CheckSizeOverflow(total_size)) {
+     return 0;
+   }
+@@ -517,7 +523,7 @@
+   tmp = (uint8_t*)(work + tmp_size1);
+ 
+   scalers = (WebPRescaler*)WEBP_ALIGN(
+-      (const uint8_t*)work + total_size - rescaler_size);
++      (const uint8_t*)work + total_size - rescaler_size - plan_size);
+   p->scaler_y = &scalers[0];
+   p->scaler_u = &scalers[1];
+   p->scaler_v = &scalers[2];
+@@ -552,6 +558,22 @@
+     }
+     WebPInitAlphaProcessing();
+   }
++#if defined(__AARCH64EL__)
++  // Store both plans after the scaler array in its existing owned allocation.
++  WebPPlaneGroup* plan = (WebPPlaneGroup *)(scalers + num_rescalers);
++  if (y_groups) {
++    WebPPlanPlaneGroups(p->scaler_y, plan);
++    if (has_alpha) {
++      p->scaler_a->plane_plan = plan;
++      p->scaler_a->num_planned = p->scaler_y->num_planned;
++    }
++  }
++  if (uv_groups) {
++    WebPPlanPlaneGroups(p->scaler_u, plan + y_groups);
++    p->scaler_v->plane_plan = p->scaler_u->plane_plan;
++    p->scaler_v->num_planned = p->scaler_u->num_planned;
++  }
++#endif
+   return 1;
+ }
+ 
+--- a/src/utils/rescaler_utils.h
++++ b/src/utils/rescaler_utils.h
+@@ -28,7 +28,22 @@
+ // Structure used for on-the-fly rescaling
+ typedef uint32_t rescaler_t;   // type for side-buffer
+ typedef struct WebPRescaler WebPRescaler;
++#if defined(__AARCH64EL__)
++typedef struct {
++  uint8_t gather[16];
++  uint16_t fraction[4];
++  uint16_t consumed;
++} WebPPlaneGroup;
++
++// The RGB decoder allocates the plan once per distinct horizontal grid.
++size_t WebPPlaneGroupCount(int input, int output);
++void WebPPlanPlaneGroups(WebPRescaler* wrk, WebPPlaneGroup* groups);
++#endif
+ struct WebPRescaler {
++#if defined(__AARCH64EL__)
++  const WebPPlaneGroup *plane_plan;
++  int num_planned;
++#endif
+   int x_expand;               // true if we're expanding in the x direction
+   int y_expand;               // true if we're expanding in the y direction
+   int num_channels;           // bytes to jump between pixels
+--- a/src/utils/rescaler_utils.c
++++ b/src/utils/rescaler_utils.c
+@@ -21,6 +21,43 @@
+ 
+ //------------------------------------------------------------------------------
+ 
++#if defined(__AARCH64EL__)
++size_t WebPPlaneGroupCount(int input, int output) {
++  // Four output pixels gather at most sixteen source bytes. The explicit
++  // width bound also keeps the fraction in a uint16_t.
++  return (input >= output && (int64_t)input <= 4LL * output &&
++          output >= 16 && output <= 16383) ? (size_t)output / 4 : 0;
++}
++void WebPPlanPlaneGroups(WebPRescaler *w, WebPPlaneGroup *groups) {
++  int input = 0, phase = 0;
++  const int width = w->dst_width;
++  // Leave the tail to the scalar loop when a full vector load no longer fits.
++  for (int x = 0; x + 4 <= width && input + 16 <= w->src_width; x += 4) {
++    WebPPlaneGroup *g = groups + w->num_planned;
++    const int origin = input;
++    // An out-of-range table index produces zero. Put each boundary
++    // sample in the first byte so it can also supply the carry.
++    memset(g->gather, 255, sizeof(g->gather));
++    for (int j = 0; j < 4; ++j) {
++      const int start = input;
++      phase += w->x_add;
++      do {
++        ++input;
++        phase -= width;
++      } while (phase > 0);
++      g->gather[4 * j] = (uint8_t)(input - 1 - origin);
++      for (int k = start; k < input - 1; ++k) {
++        g->gather[4 * j + 1 + k - start] = (uint8_t)(k - origin);
++      }
++      g->fraction[j] = (uint16_t)-phase;
++    }
++    g->consumed = (uint16_t)(input - origin);
++    ++w->num_planned;
++  }
++  w->plane_plan = groups;
++}
++#endif
++
+ int WebPRescalerInit(WebPRescaler* const rescaler,
+                      int src_width, int src_height,
+                      uint8_t* const dst,
+@@ -31,6 +68,10 @@
+   const uint64_t total_size = 2ull * dst_width * num_channels * sizeof(*work);
+   if (!CheckSizeOverflow(total_size)) return 0;
+ 
++#if defined(__AARCH64EL__)
++  rescaler->plane_plan = NULL;
++  rescaler->num_planned = 0;
++#endif
+   rescaler->x_expand = (src_width < dst_width);
+   rescaler->y_expand = (src_height < dst_height);
+   rescaler->src_width = src_width;
+--- a/src/dsp/rescaler.c
++++ b/src/dsp/rescaler.c
+@@ -158,6 +158,42 @@
+ }
+ #endif
+ 
++#if defined(__AARCH64EL__)
++static void ShrinkPlannedPlane(WebPRescaler *wrk, const uint8_t *src) {
++  const unsigned sub = wrk->x_sub;
++  uint32x4_t carry = vdupq_n_u32(0);
++  unsigned input = 0, output = 0;
++  // Accumulate four output pixels, shifting the rounded boundary carry
++  // into the next lane exactly as in the scalar fixed-point recurrence.
++  for (int g = 0; g < wrk->num_planned; ++g, output += 4) {
++    const WebPPlaneGroup *group = wrk->plane_plan + g;
++    const uint8x16_t bytes = vqtbl1q_u8(vld1q_u8(src + input), vld1q_u8(group->gather));
++    const uint32x4_t sum = vpaddlq_u16(vpaddlq_u8(bytes));
++    const uint32x4_t last = vandq_u32(vreinterpretq_u32_u8(bytes), vdupq_n_u32(255));
++    const uint32x4_t frac = vmulq_u32(last, vmovl_u16(vld1_u16(group->fraction)));
++    const uint32x4_t next = vcombine_u32(
++      vrshrn_n_u64(vmull_n_u32(vget_low_u32(frac), wrk->fx_scale), 32),
++      vrshrn_n_u64(vmull_n_u32(vget_high_u32(frac), wrk->fx_scale), 32));
++    const uint32x4_t total = vaddq_u32(sum, vextq_u32(carry, next, 3));
++    vst1q_u32(wrk->frow + output, vsubq_u32(vmulq_n_u32(total, sub), frac));
++    input += group->consumed;
++    carry = next;
++  }
++  uint32_t sum = vgetq_lane_u32(carry, 3);
++  int phase = -(int)wrk->plane_plan[wrk->num_planned - 1].fraction[3];
++  for (; output < (unsigned)wrk->dst_width; ++output) {
++    phase += wrk->x_add;
++    do {
++      sum += src[input++];
++      phase -= (int)sub;
++    } while (phase > 0);
++    const uint32_t frac = src[input - 1] * (unsigned)-phase;
++    wrk->frow[output] = sum * sub - frac;
++    sum = (uint32_t)MULT_FIX(frac, wrk->fx_scale);
++  }
++}
++#endif
++
+ void WebPRescalerImportRowShrink_C(WebPRescaler* WEBP_RESTRICT const wrk,
+                                    const uint8_t* WEBP_RESTRICT src) {
+   const int x_stride = wrk->num_channels;
+@@ -165,6 +201,12 @@
+   int channel;
+   assert(!WebPRescalerInputDone(wrk));
+   assert(!wrk->x_expand);
++#if defined(__AARCH64EL__)
++  if (wrk->num_planned > 0) {
++    ShrinkPlannedPlane(wrk, src);
++    return;
++  }
++#endif
+   if (x_stride == 1 && wrk->x_add / wrk->x_sub >= 4) {
+     ShrinkPlaneRow(wrk, src);
+     return;
