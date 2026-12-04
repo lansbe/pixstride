@@ -1,0 +1,172 @@
+--- a/libvips/convolution/convi.c
++++ b/libvips/convolution/convi.c
+@@ -776,6 +776,119 @@
+ 	}
+ }
+ 
++#if defined(__aarch64__) || defined(__SSE2__)
++static unsigned short_average_shift(unsigned scale)
++{
++    unsigned s = 31;
++    for (unsigned v = scale - 1; v; v >>= 1)
++        ++s;
++    return s;
++}
++
++static uint32_t short_average_factor(unsigned scale, unsigned shift)
++{
++    return (uint32_t)(((UINT64_C(1) << shift) + scale - 1) / scale);
++}
++
++#if defined(__aarch64__)
++#include <arm_neon.h>
++
++static inline int16x4_t normalize_short(int32x4_t sum, int32_t multiplier, int shift)
++{
++    const int32x4_t mag = vabsq_s32(sum);
++    // Add back the high bit of the unsigned multiplier after the signed high
++    // multiply. The sum fits in an unsigned lane for all normalized weights.
++    const uint32x4_t high = vaddq_u32(vreinterpretq_u32_s32(mag),
++        vreinterpretq_u32_s32(vqdmulhq_n_s32(mag, multiplier)));
++    const int32x4_t div = vreinterpretq_s32_u32(vshlq_u32(high, vdupq_n_s32(shift)));
++    return vmovn_s32(vbslq_s32(vcltq_s32(sum, vdupq_n_s32(0)), vnegq_s32(div), div));
++}
++
++static inline void short_tiles(const int16_t *restrict in, int16_t *restrict out,
++    int count, const int *weights, const int *offsets, int taps, int scale,
++    uint32_t factor, unsigned shift)
++{
++    const int32x4_t bias = vdupq_n_s32(scale / 2);
++    const int32_t m = (int32_t)((int64_t)factor - INT64_C(2147483648));
++    for (int x = 0; x < count; x += 16) {
++        int32x4_t a = bias, b = bias, c = bias, d = bias;
++        for (int t = 0; t < taps; ++t) {
++            const int16_t *p = in + x + offsets[t];
++            const int16x8_t v = vld1q_s16(p), u = vld1q_s16(p + 8);
++            a = vmlal_n_s16(a, vget_low_s16(v), (int16_t)weights[t]);
++            b = vmlal_high_n_s16(b, v, (int16_t)weights[t]);
++            c = vmlal_n_s16(c, vget_low_s16(u), (int16_t)weights[t]);
++            d = vmlal_high_n_s16(d, u, (int16_t)weights[t]);
++        }
++        const int k = 31 - (int)shift;
++        vst1q_s16(out + x, vcombine_s16(normalize_short(a,m,k), normalize_short(b,m,k)));
++        vst1q_s16(out + x+8, vcombine_s16(normalize_short(c,m,k), normalize_short(d,m,k)));
++    }
++}
++
++static void short_lanes(const int16_t *restrict in, int16_t *restrict out,
++    int width, const int *weights, const int *offsets, int taps,
++    int scale, uint32_t factor, unsigned shift)
++{
++    const int count = width & ~15;
++    // The caller has checked that every weight is nonnegative and fits in a
++    // signed short. Retain the generic operation for a partial vector.
++    short_tiles(in, out, count, weights, offsets, taps, scale, factor, shift);
++    if (count != width)
++        vips_convi_short_average(in + count, out + count, width - count,
++            weights, offsets, taps, scale, (UINT64_C(1) << 32)/scale);
++}
++#else
++#include <emmintrin.h>
++
++static inline __m128i short_quotients(__m128i x, __m128i multiplier, __m128i shift)
++{
++    const __m128i sign = _mm_srai_epi32(x, 31);
++    const __m128i mag = _mm_sub_epi32(_mm_xor_si128(x, sign), sign);
++    const __m128i even = _mm_srl_epi64(_mm_mul_epu32(mag, multiplier), shift);
++    const __m128i odd = _mm_srl_epi64(_mm_mul_epu32(_mm_srli_si128(mag, 4), multiplier), shift);
++    const __m128i q = _mm_or_si128(even, _mm_slli_epi64(odd, 32));
++    return _mm_sub_epi32(_mm_xor_si128(q, sign), sign);
++}
++
++static void short_lanes(const int16_t *restrict in, int16_t *restrict out,
++    int width, const int *weights, const int *offsets, int taps,
++    int scale, uint32_t factor, unsigned shift)
++{
++    const __m128i mult = _mm_set1_epi32((int32_t)factor);
++    const __m128i count = _mm_cvtsi32_si128((int)shift);
++    const __m128i bias = _mm_set1_epi32(scale/2);
++    int x = 0;
++    for (; x <= width-16; x += 16) {
++        __m128i a = bias, b = bias, c = bias, d = bias;
++        for (int t = 0; t < taps; t += 2) {
++            const int16_t *p = in + x + offsets[t];
++            const __m128i u = _mm_loadu_si128((const __m128i *)p);
++            const __m128i uu = _mm_loadu_si128((const __m128i *)(p+8));
++            __m128i v = _mm_setzero_si128(), vv = v;
++            int packed = weights[t];
++            if (t+1 < taps) {
++                p = in+x+offsets[t+1];
++                v = _mm_loadu_si128((const __m128i *)p);
++                vv = _mm_loadu_si128((const __m128i *)(p+8));
++                packed |= weights[t+1] << 16;
++            }
++            const __m128i w = _mm_set1_epi32(packed);
++            a = _mm_add_epi32(a,_mm_madd_epi16(_mm_unpacklo_epi16(u,v),w));
++            b = _mm_add_epi32(b,_mm_madd_epi16(_mm_unpackhi_epi16(u,v),w));
++            c = _mm_add_epi32(c,_mm_madd_epi16(_mm_unpacklo_epi16(uu,vv),w));
++            d = _mm_add_epi32(d,_mm_madd_epi16(_mm_unpackhi_epi16(uu,vv),w));
++        }
++        _mm_storeu_si128((__m128i *)(out+x),_mm_packs_epi32(short_quotients(a,mult,count),short_quotients(b,mult,count)));
++        _mm_storeu_si128((__m128i *)(out+x+8),_mm_packs_epi32(short_quotients(c,mult,count),short_quotients(d,mult,count)));
++    }
++    if (x != width)
++        vips_convi_short_average(in+x, out+x, width-x, weights, offsets, taps, scale,
++            (UINT64_C(1) << 32)/scale);
++}
++#endif
++#endif
++
+ static int
+ vips_convi_gen(VipsRegion *out_region,
+ 	void *vseq, void *a, void *b, gboolean *stop)
+@@ -829,17 +942,31 @@
+ 	}
+ 
+ 	uint64_t reciprocal = 0;
++#if defined(__aarch64__) || defined(__SSE2__)
++    int max_weight = 0;
++    unsigned shift = 0;
++    uint32_t factor = 0;
++#endif
+ 	if (in->BandFmt == VIPS_FORMAT_SHORT && offset == 0 &&
+ 		scale >= 1 && scale <= 65534 && sz >= 32) {
+ 		int sum = 0;
+ 		for (i = 0; i < nnz; i++) {
+ 			if (t[i] < 0 || t[i] > scale - sum)
+ 				break;
++#if defined(__aarch64__) || defined(__SSE2__)
++            max_weight = VIPS_MAX(max_weight, t[i]);
++#endif
+ 			sum += t[i];
+ 		}
+ 		if (i == nnz && sum == scale)
+ 			reciprocal = (UINT64_C(1) << 32) / scale;
+ 	}
++#if defined(__aarch64__) || defined(__SSE2__)
++    if (reciprocal && max_weight <= INT16_MAX) {
++        shift = short_average_shift(scale);
++        factor = short_average_factor(scale, shift);
++    }
++#endif
+ 	VIPS_GATE_START("vips_convi_gen: work");
+ 
+ 	for (y = to; y < bo; y++) {
+@@ -856,8 +983,15 @@
+ 			CONV_INT(unsigned short, CLIP_USHORT);
+ 			break;
+ 
+-		case VIPS_FORMAT_SHORT:
+-			if (reciprocal)
++        case VIPS_FORMAT_SHORT:
++#if defined(__aarch64__) || defined(__SSE2__)
++            if (factor) {
++                short_lanes((const int16_t *)VIPS_REGION_ADDR(ir,le,y), (int16_t *)VIPS_REGION_ADDR(out_region,le,y),
++                    sz,t,seq->offsets,nnz,scale,factor,shift);
++                break;
++            }
++#endif
++            if (reciprocal)
+ 				vips_convi_short_average((const int16_t *) VIPS_REGION_ADDR(ir, le, y),
+ 					(int16_t *) VIPS_REGION_ADDR(out_region, le, y),
+ 					sz, t, seq->offsets, nnz, scale, reciprocal);
