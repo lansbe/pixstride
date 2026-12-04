@@ -166,6 +166,8 @@ The package uses fixed-stride band extraction and joining, batches normalized si
 
 In a separate ARM64 repetition against pinned imgproxy, 53 of the 60 former CPU-only failures passed every criterion on both routes. The direct sample retained 4,320 timed responses. R31 passed 47 on the same selection. [Case measurements and response hashes](benchmarks/results/v3/diagnostic-13fd1ce/measurements.json) · [Native pilot](https://github.com/lansbe/pixstride/actions/runs/47319222289) · [Full native campaign](https://github.com/lansbe/pixstride/actions/runs/47324057917)
 
+The fixed R32 pilot passed jointly on 6 of 8 cases across AMD64 and ARM64. Seven reached the CPU threshold and six reached the RAM threshold. All eight passed both latency percentiles, swap, disk reads and disk writes. Replaying the two native shards reproduced the hosted result from 1,152 timed requests. [Native pilot measurements](benchmarks/results/v3/diagnostic-13fd1ce/native-pilot)
+
 ## Historical resource qualification in protocol 3.1
 
 Each of the 10,000 cases gets one vote. Pixstride must return a valid image within the frozen pixel budgets in all 12 comparisons (two architectures, two routing modes, three repetitions). The target is more than 90%, or at least 9,001 cases, **for every metric and for the same cases across all metrics**.
