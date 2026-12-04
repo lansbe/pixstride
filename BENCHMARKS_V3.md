@@ -14,6 +14,22 @@ A case passes when Pixstride satisfies every condition across all twelve paired 
 
 An unavailable counter or a positive tie fails its resource check. The report counts accepted zero pairs separately from strict savings. Input bytes, workload options, quality budgets, reference image, service limits and sampling are identical to 3.1. Replaying all 600 archived shards from candidate `666f80b` gives **1,899 joint passes (18.99%)** under 3.2. CPU qualified in 2,100 cases and RAM in 8,389. Of the failures, 4,748 missed CPU alone. Use the existing replay command for that campaign with the additional argument `--rescore-as 3.2`. [Original measurements](benchmarks/results/v3/resource-candidate-666f80b) · [Protocol 3.2 replay](benchmarks/results/v3/resource-candidate-666f80b/summary-v3.2.json.gz)
 
+### Pixstride 0.9.0 release candidate `c1fcea6`
+
+The release candidate passed all seven metrics and the pixel checks in **9,285 of 10,000 workloads (92.85%)**. It fell short of the 95% joint target. Each workload was compared with imgproxy 4.0.25 in both routing modes on native Linux AMD64 and ARM64, with three repetitions. The 600 shards contain 4,320,000 timed HTTP responses.
+
+| Metric | Qualifying workloads | Share |
+| --- | ---: | ---: |
+| CPU time per request | 9,422 | 94.22% |
+| Peak cgroup RAM | 9,890 | 98.90% |
+| HTTP p50 latency | 9,693 | 96.93% |
+| HTTP p95 latency | 9,645 | 96.45% |
+| Peak swap | 9,953 | 99.53% |
+| Disk reads | 9,935 | 99.35% |
+| Disk writes | 9,935 | 99.35% |
+
+CPU and peak RAM each require a reduction of at least 25%. Both latency percentiles must be faster. Swap and physical disk I/O accept measured zero on both services. Missing counters and out-of-budget pixels count as failures. Of the 2,684 workloads that previously missed CPU alone on `3a2f4cd`, 2,519 now pass all seven metrics and pixel checks. The measured runtime source is commit `c1fcea6b4a8f3fb0b990c0503473ea77f963b290`. The release also updates the optional source-cookie dependency to 0.18.3, updates version metadata and moves two test modules and one unchanged function to separate files. The V3 measurements used local image sources and the candidate’s original dependency lock. [Dependency update](https://github.com/lansbe/pixstride/pull/59). [Raw reports, image pins, fixture manifest and replayed result](benchmarks/results/v3/resource-candidate-c1fcea6) · [Native workflow](https://github.com/lansbe/pixstride/actions/runs/47386313876)
+
 ### Native campaign for candidate `e12f3ce`
 
 Across 50 native shards, 742 of 800 workloads passed all twelve comparisons. The shards contain 360,000 timed HTTP responses. The [successor campaign](https://github.com/lansbe/pixstride/actions/runs/47370089175) took priority before collection finished. [Raw evidence](benchmarks/results/v3/interim-e12f3ce) · [Workflow](https://github.com/lansbe/pixstride/actions/runs/47358606784)

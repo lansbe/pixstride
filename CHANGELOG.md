@@ -8,6 +8,9 @@ Notable changes are recorded here for users, following [Keep a Changelog](https:
 
 ### Added
 
+- The release candidate passed all seven V3 metrics and pixel checks in 9,285/10,000 cases (92.85%) against imgproxy 4.0.25, across both native architectures, routing modes and three repetitions. The result fell short of the 95% target. [Full native campaign](https://github.com/lansbe/pixstride/blob/v0.9.0/BENCHMARKS_V3.md).
+- When upgrading from 0.8.0, refresh cached derivatives for affected transformations. Sampling and encoding changes can alter pixels, bytes and ETags for existing URLs. [Migration guide](https://github.com/lansbe/pixstride/blob/v0.9.0/COMPATIBILITY.md#upgrading-from-080).
+
 - Reuse horizontal bicubic samples during axis-aligned enlargement and vectorize normalized signed-short convolution on ARM64 and SSE2.
 - Skip discarded sequential JPEG amplitude bits together with their Huffman prefix when cropping.
 - Stream eligible large local JPEG, PNG, TIFF, BMP and GIF files directly to the isolated worker in automatic mode to reduce peak memory.
