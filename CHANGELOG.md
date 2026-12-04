@@ -90,6 +90,7 @@ Notable changes are recorded here for users, following [Keep a Changelog](https:
 
 ### Changed
 
+- Updated the transitive `cookie` dependency used for source-cookie forwarding from 0.18.2 to 0.18.3. Existing cookie settings carry over. [PR #59](https://github.com/lansbe/pixstride/pull/59)
 - For 8-bit lossy AVIF stills at quality 70–99, the native Linux encoder’s fastest automatic presets apply trellis quantization to the selected mode after a cheaper mode search. Encoded bytes and ETags may change.
 - Correct the order of native resizing and explicit rotations or mirrors when one axis grows and the other shrinks. Affected pixels and ETags may change.
 - Build the AVIF encoder with bounded link-time optimization in Linux images.
