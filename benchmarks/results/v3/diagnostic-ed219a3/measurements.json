@@ -91,5 +91,95 @@
     "rmse_delta_max": 0.29376568423063176,
     "output_size_change_percent_median": 0.10054976902483803,
     "output_size_change_percent_p95": 2.169714498973697
+  },
+  "imgproxy_diagnostic": {
+    "raw_file": "arm64-imgproxy-diagnostic.json.gz",
+    "uncompressed_sha256": "8c2115a4fdf173b2f0b455e72540accd036f5adf68b1918f734298b1cf542cf2",
+    "measurement": "One local ARM64 repetition using the unmodified V3 collector, both Pixstride routing modes against pinned imgproxy. The disjoint groups are selected in order from the original 2,684 CPU-only failures by increasing SHA-256 of r21-absolute: followed by the ID. The AVIF and WebP groups use output formats.",
+    "previous_candidate": "../diagnostic-b3fa591/measurements.json",
+    "timed_responses": 4320,
+    "joint_wins": 47,
+    "groups": {
+      "progressive": {
+        "ids": [
+          "v3-s2-earth-progressive-avif-quality-1",
+          "v3-s5-earth-progressive-force-1",
+          "v3-s2-earth-progressive-smart-fill-3",
+          "v3-s2-earth-progressive-dpr-1",
+          "v3-s2-earth-progressive-smart-fill-4",
+          "v3-s6-earth-progressive-avif-quality-4",
+          "v3-s4-earth-progressive-gravity-fill-3",
+          "v3-s6-earth-progressive-asymmetric-padding-2",
+          "v3-s4-earth-progressive-avif-quality-2",
+          "v3-s5-earth-progressive-offset-fill-2",
+          "v3-s5-earth-progressive-blur-sharpen-3",
+          "v3-s2-earth-progressive-fractional-crop-3",
+          "v3-s5-earth-progressive-webp-quality-1",
+          "v3-s5-earth-progressive-offset-fill-3",
+          "v3-s4-earth-progressive-sharpen-2",
+          "v3-s3-earth-progressive-avif-quality-1"
+        ],
+        "joint_wins": 14
+      },
+      "sequential": {
+        "ids": [
+          "v3-s5-photo-jpeg-offset-canvas-4",
+          "v3-s4-oriented-jpeg-gravity-fill-2",
+          "v3-s5-photo-jpeg-jpeg-quality-3",
+          "v3-s5-oriented-jpeg-gravity-fill-1",
+          "v3-s2-oriented-jpeg-fractional-crop-4",
+          "v3-s4-oriented-jpeg-dpr-1",
+          "v3-s6-photo-jpeg-asymmetric-padding-3",
+          "v3-s5-photo-jpeg-jpeg-quality-2",
+          "v3-s4-oriented-jpeg-rotated-resize-1",
+          "v3-s1-photo-jpeg-smart-fill-1",
+          "v3-s6-photo-jpeg-rotated-resize-2",
+          "v3-s4-oriented-jpeg-gravity-fill-4",
+          "v3-s3-oriented-jpeg-force-4",
+          "v3-s2-photo-jpeg-long-chain-4",
+          "v3-s3-photo-jpeg-offset-fill-2",
+          "v3-s2-oriented-jpeg-pixelate-4"
+        ],
+        "joint_wins": 8
+      },
+      "avif": {
+        "ids": [
+          "v3-s4-indexed-palette-avif-quality-4",
+          "v3-s6-panorama-lossy-canvas-4",
+          "v3-s1-texture-lossless-offset-fill-3",
+          "v3-s4-texture-lossless-fractional-crop-3",
+          "v3-s5-texture-lossless-long-chain-4",
+          "v3-s4-diagram-rgb-force-3",
+          "v3-s4-texture-lossless-filtered-canvas-4",
+          "v3-s3-diagram-rgb-avif-quality-3",
+          "v3-s4-animated-gif-fractional-crop-3",
+          "v3-s4-diagram-rgb-framed-crop-3",
+          "v3-s3-alpha-webp-offset-canvas-4",
+          "v3-s6-texture-lossless-smart-fill-4",
+          "v3-s2-panorama-lossy-sharpen-3",
+          "v3-s3-vector-curves-mirror-resize-4",
+          "v3-s2-alpha-webp-sharpen-1",
+          "v3-s5-oriented-jpeg-anisotropic-zoom-3"
+        ],
+        "joint_wins": 14
+      },
+      "webp": {
+        "ids": [
+          "v3-s5-animated-gif-webp-quality-2",
+          "v3-s3-diagram-rgb-blur-sharpen-4",
+          "v3-s4-photo-tiff-sharpen-3",
+          "v3-s1-poster-bmp-smart-fill-3",
+          "v3-s2-vector-curves-asymmetric-padding-2",
+          "v3-s5-gradient-alpha-webp-quality-3",
+          "v3-s5-animated-gif-pixelate-2",
+          "v3-s5-indexed-palette-pixelate-4",
+          "v3-s1-vector-curves-blur-1",
+          "v3-s6-oriented-jpeg-offset-fill-2",
+          "v3-s3-vector-curves-focus-fill-3",
+          "v3-s4-animated-gif-pixelate-3"
+        ],
+        "joint_wins": 11
+      }
+    }
   }
 }
