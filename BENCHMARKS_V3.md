@@ -98,6 +98,10 @@ An additional 288 signed requests covered 16 input families at two sizes. Of tho
 
 The same 60 former CPU-only failures used for the earlier ARM64 comparison yielded 47 joint wins in one repetition against pinned imgproxy, up from 44. The groups passed 14/16 for progressive JPEG input, 8/16 for sequential JPEG input, 14/16 for the remaining AVIF outputs and 11/12 for the remaining WebP outputs. Both routing modes had to pass all criteria. The archive contains 4,320 timed responses. [Raw comparison with imgproxy](benchmarks/results/v3/diagnostic-ed219a3/arm64-imgproxy-diagnostic.json.gz)
 
+### Lossless WebP measurements for candidate `466e3f8`
+
+Across 32 signed lossless WebP workloads on ARM64, median CPU per request fell 7.82%, latency fell 7.44% and peak RAM fell 0.10 MiB against `ed219a3`. All 10,000 signed outputs had the same SHA-256 as the preceding candidate, including the 9,960 that met the frozen pixel budgets. Both routing modes agreed on every one of the 1,990 WebP outputs. [Timing samples and output hashes](benchmarks/results/v3/diagnostic-466e3f8/measurements.json)
+
 ## Historical resource qualification in protocol 3.1
 
 Each of the 10,000 cases gets one vote. Pixstride must return a valid image within the frozen pixel budgets in all 12 comparisons (two architectures, two routing modes, three repetitions). The target is more than 90%, or at least 9,001 cases, **for every metric and for the same cases across all metrics**.
