@@ -82,6 +82,10 @@ Across 32 previously losing progressive JPEG cases, the median CPU saving was 18
 
 In a separate direct comparison against pinned imgproxy, 44 of 60 former CPU-only failures passed every metric on both routing modes in one local ARM64 repetition. This comprised 13 of 16 progressive JPEG inputs, 7 of 16 sequential JPEG inputs, 14 of 16 other AVIF outputs and 10 of 12 other WebP outputs. Full qualification uses all twelve comparisons across both architectures. [Selected cases and raw observations](benchmarks/results/v3/diagnostic-b3fa591/measurements.json) · [Native campaign](https://github.com/lansbe/pixstride/actions/runs/47265030777)
 
+### SVG and grayscale PNG measurements for candidate `3238436`
+
+On ARM64, 9,960 of 10,000 outputs met the frozen pixel budgets. The candidate corrected five SVG cases. Fourteen SVG responses changed, and all 624 SVG and 624 grayscale16 PNG requests produced the same bytes on both routing modes. Across the 14 changed SVGs, median CPU and latency fell 71.32% and 69.95% against `b3fa591`, while peak RAM rose 0.80 MiB in the median pair. Across 40 grayscale16 cases, median CPU fell 1.23% and median peak RAM fell 0.08 MiB. [CPU batches, latency samples, peak RAM and pixel comparisons](benchmarks/results/v3/diagnostic-3238436/measurements.json)
+
 ## Historical resource qualification in protocol 3.1
 
 Each of the 10,000 cases gets one vote. Pixstride must return a valid image within the frozen pixel budgets in all 12 comparisons (two architectures, two routing modes, three repetitions). The target is more than 90%, or at least 9,001 cases, **for every metric and for the same cases across all metrics**.
