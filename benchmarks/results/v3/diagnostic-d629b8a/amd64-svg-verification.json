@@ -1,0 +1,46 @@
+{
+  "candidate": {
+    "tag": "pixstride-cpuv3:official-r26-amd64",
+    "artifact_id": "15814469572",
+    "archive_digest": "sha256:40fc1177224f9daad84fcff3a211064ae06c572935fedac96af7eaed6cbc5257",
+    "native_config": "sha256:1f488b3b728a2b17ba80a3bd29a4c77b38d1eca96f6f1ae1279d3d7803bea9a8",
+    "manifest": "sha256:0a504defad708e8c069e2066126a609797d37b096da56f1bed2dd70ec49b52d6",
+    "revision": "d629b8a049c978b4dbc30b224fb6b9150f1ba18d",
+    "run": "47280069955"
+  },
+  "previous": {
+    "tag": "pixstride-cpuv3:official-r25-amd64",
+    "artifact_id": "15815137775",
+    "archive_digest": "sha256:783b04229747a7a79bc0bfab7d85724a62439c8e65cb1ecb225e1f17979dd011",
+    "native_config": "sha256:c50a48d755ff3e39fca9a31fec397ad99e38a795f7eca79e4fe6acbdaa08a236",
+    "manifest": "sha256:39bd337779a1e371bf590ff0ca77e41c989a1a7c1afb8a212ca55af0ec947bd1",
+    "revision": "baebd928029d3e662ffcdebc50fb964f2380f50a",
+    "run": "47278961745"
+  },
+  "reference": {
+    "pinned_index": "sha256:cad8bfc8031d75efaeab622454f62a3e10dd1fe3a21056d40ab67aed812388cb",
+    "child": {
+      "mediaType": "application/vnd.oci.image.manifest.v1+json",
+      "digest": "sha256:405b563a1fe604ccdac7375b2bfd2286f1024dfe858785d4d185312dfaeeef26",
+      "size": 3393,
+      "platform": {
+        "architecture": "amd64",
+        "os": "linux"
+      }
+    },
+    "image": "sha256:405b563a1fe604ccdac7375b2bfd2286f1024dfe858785d4d185312dfaeeef26"
+  },
+  "signed_svg_cases": 624,
+  "changed_outputs": 19,
+  "changed_passing_before_and_after": 19,
+  "method": "Local AMD64 emulation for response hashes and decoded pixels only. Both Pixstride routing modes were checked. The 19 changed responses use the pinned AMD64 imgproxy reference. The diagnostic deadline was extended under emulation. All timing data in native-pilot come from the native GitHub runners under the frozen protocol.",
+  "sha256": {
+    "amd64-svg-routes.json.gz": "6cccc3e7feec2fd8b48b89070f08b1a5a316e49273bfac7676074c5c17245b41",
+    "amd64-svg-changed-pixels.json.gz": "217b93454ffba616a01f690fb3609a39ab177e57bde61986b5c57af15d47c16a",
+    "native-pilot/manifest.json": "08295a633b8d99f2218f62b22306bc31b24f76572f50d0da9e56f7c1635edf9c",
+    "native-pilot/summary.json.gz": "f2e9ef89ef50fca3e83eca855a32a16e35177d573b10e1cabc29bc1ba37269dd",
+    "native-pilot/v3-raw-amd64-r1-s0-a1.json.gz": "cec84a1c18ac4ff94a1da9a266136114526c78a2618d2c68fb35d31c03e6cc3a",
+    "native-pilot/v3-raw-arm64-r1-s0-a1.json.gz": "4717392e784d632da99fbc00426bf6a955b32f00181ec10e7d6f5dc0c138c54a",
+    "native-pilot/versions.json": "46edc0da126041a5a6a75f6a32fc98c99c377b9c45f2985a7982e7f39bd54206"
+  }
+}
