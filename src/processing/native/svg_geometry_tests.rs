@@ -1,0 +1,175 @@
+use super::*;
+
+#[test]
+fn confines_geometry_to_the_supported_viewport_and_paint_model() {
+    fn check(body: &str, root: &str) -> bool {
+        let s = format!(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" width="9" height="6" {root}>{body}</svg>"#
+        );
+        supported(roxmltree::Document::parse(&s).unwrap().root_element())
+    }
+    assert!(check(
+        r##"<path d="M1 2L4 5Z" fill="#ff2211"/>"##,
+        "viewBox='0 0 9 6'"
+    ));
+    for body in [
+        "<text>label</text>",
+        "<image href='asset.png'/>",
+        "<style/>",
+        "<rect stroke='red'/>",
+        "<svg/>",
+        "<g filter='url(#f)'/>",
+    ] {
+        assert!(!check(body, ""));
+    }
+    assert!(!check("<rect/>", "viewBox='0 0 4 3'"));
+    assert!(!check("<rect/>", "preserveAspectRatio='none'"));
+}
+
+#[test]
+fn crop_requires_an_opaque_background_over_the_entire_scaled_viewport() {
+    let check = |content: &str, extra: &str, w, h| {
+        let svg = format!("<svg width='8' height='6' {extra}>{content}</svg>");
+        let doc = roxmltree::Document::parse(&svg).unwrap();
+        supported(doc.root_element()) && opaque_background(doc.root_element(), w, h)
+    };
+    let rect = "<rect width='100%' height='6px'/>";
+    assert!(check(rect, "", 12, 9));
+    assert!(!check(rect, "", 12, 10));
+    assert!(!check(rect, "opacity='.5'", 8, 6));
+    for attributes in [
+        "x='1'",
+        "ry='2'",
+        "transform='scale(.9)'",
+        "fill='#ffffff00'",
+        "fill='none'",
+    ] {
+        assert!(!check(
+            &format!("<rect width='8' height='6' {attributes}/>"),
+            "",
+            8,
+            6
+        ));
+    }
+    let gradient = "<defs><linearGradient id='g'><stop stop-color='#abc'/><stop offset='1' stop-color='#ffffff'/></linearGradient></defs><rect width='8' height='6' fill='url(#g)'/>";
+    assert!(check(gradient, "", 8, 6));
+    for unsafe_gradient in [
+        gradient.replace("offset='1'", "stop-opacity='.5'"),
+        gradient.replace("#abc", "#abcd"),
+        gradient.replace("id='g'", "id='other'"),
+        gradient.replace("<defs>", "<defs><path id='g'/>"),
+    ] {
+        assert!(!check(&unsafe_gradient, "", 8, 6));
+    }
+}
+
+#[test]
+fn header_hint_requires_static_geometry_with_explicit_pixel_dimensions() {
+    for (width, body, expected) in [
+        ("13px", "<rect/>", Some([13, 7])),
+        ("13", "<g/>", Some([13, 7])),
+        ("13%", "", None),
+        ("13mm", "", None),
+        ("13.5", "", None),
+        ("13", "<text/>", None),
+        ("100001", "", None),
+    ] {
+        let xml = format!(
+            "<svg xmlns='http://www.w3.org/2000/svg' width='{width}' height='7'>{body}</svg>"
+        );
+        let doc = roxmltree::Document::parse(&xml).unwrap();
+        assert_eq!(intrinsic_pixels(doc.root_element()), expected);
+    }
+}
+
+#[test]
+fn hinted_and_unhinted_svg_sources_agree_when_evaluated() {
+    use crate::request::{self, Config};
+    use std::sync::Arc;
+    super::super::engine::initialize().unwrap();
+    let xml = Arc::new(br#"<svg xmlns="http://www.w3.org/2000/svg" width="17px" height="13"><rect x="2" y="3" width="5" height="6" fill="red"/></svg>"#.to_vec());
+    let request = request::parse(
+        "/unsafe/plain/local:///fixture.svg@png",
+        &Config::unsafe_local(),
+    )
+    .unwrap();
+    let (_, hinted) = super::super::svg::header(&xml, &request).unwrap();
+    let plain = libvips::VipsSource::new_from_shared_memory(xml).unwrap();
+    for scale in [None, Some(0.39), Some(1.5)] {
+        let read = |source| super::super::scaled_decode::svg_image(source, scale).unwrap();
+        let a = read(&hinted);
+        let b = read(&plain);
+        let fields = |im: &VipsImage| {
+            (
+                im.get_width(),
+                im.get_height(),
+                im.get_bands(),
+                im.get_xres(),
+                im.get_yres(),
+            )
+        };
+        assert_eq!(fields(&a), fields(&b));
+        assert_eq!(a.write_to_memory(), b.write_to_memory());
+    }
+}
+
+#[test]
+fn a_window_preserves_source_opacity_and_uses_stored_coordinates() {
+    use crate::request::{self, Config};
+    if renderer().and_then(|renderer| renderer.window).is_none() {
+        return;
+    }
+    super::super::engine::initialize().unwrap();
+    let header = VipsImage::black(640, 512).unwrap();
+    let doc = br#"<svg xmlns="http://www.w3.org/2000/svg" width="640" height="512"><rect width="320" height="512" fill="red"/></svg>"#;
+    let west = request::parse(
+        "/unsafe/c:80:60:nowe/plain/local:///fixture.svg@bmp",
+        &Config::unsafe_local(),
+    )
+    .unwrap();
+    let (full, cropped) = image(doc, &header, &west).unwrap().unwrap();
+    assert!(!cropped);
+    assert_eq!(
+        (full.get_width(), full.get_height(), full.get_bands()),
+        (640, 512, 4)
+    );
+    let east = request::parse(
+        "/unsafe/rot:90/c:80:60:soea/plain/local:///fixture.svg@bmp",
+        &Config::unsafe_local(),
+    )
+    .unwrap();
+    let (view, cropped) = image(doc, &header, &east).unwrap().unwrap();
+    assert!(cropped);
+    assert_eq!(
+        (view.get_width(), view.get_height(), view.get_bands()),
+        (60, 80, 4)
+    );
+    assert!(super::super::raster::export(&view)
+        .unwrap()
+        .iter()
+        .all(|v| *v == 0));
+}
+
+#[test]
+fn installed_renderer_keeps_fractional_edges_and_channel_order() {
+    let Some(render) = renderer() else { return };
+    let data = br##"<svg xmlns="http://www.w3.org/2000/svg" width="2" height="2"><rect x=".5" width="1" height="2" fill="#ff0000"/></svg>"##;
+    let mut out = [0u32; 4];
+    // SAFETY: fixed 2x2 output with aligned storage, live input for the call.
+    assert_eq!(
+        unsafe {
+            (render.full)(
+                data.as_ptr().cast(),
+                data.len() as u32,
+                out.as_mut_ptr(),
+                2,
+                2,
+            )
+        },
+        0
+    );
+    for p in out {
+        let [red, green, blue, alpha] = p.to_le_bytes();
+        assert!((125..=130).contains(&alpha) && red >= 250 && green == 0 && blue == 0);
+    }
+}
