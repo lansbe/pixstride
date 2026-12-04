@@ -1,0 +1,187 @@
+{
+  "candidate_revision": "8c46b04a0113cd4e3f9bd89b18d602addcc03042",
+  "baseline_revision": "e12f3ce16c12a1c579fac6bfdcc96d76f1dc7a98",
+  "candidate_arm64": "sha256:3633ae05eb11f813a8f3e4b15878d616afdb0653ef0984647e4f5c6b82e86f92",
+  "baseline_arm64": "sha256:56604626cd8d3362549108d6149da270ac3baa2e77c5028f31e8a56816fbd2c1",
+  "imgproxy": "darthsim/imgproxy:v4.0.25@sha256:cad8bfc8031d75efaeab622454f62a3e10dd1fe3a21056d40ab67aed812388cb",
+  "catalog_sha256": "8af20ebd9bf58d50ade8876ee214e81b19405dbab6a4d6fbeebe7df47d0490ca",
+  "protocol": "3.2",
+  "catalog_responses": 10000,
+  "pixel_qualified_cases": 9961,
+  "prior_catalog": "../diagnostic-e12f3ce/measurements.json",
+  "route_hash_order": [
+    "r39_default",
+    "r39_native"
+  ],
+  "both_routes": {
+    "file": "both-routes.json.gz",
+    "uncompressed_sha256": "71ca7f603a94ade67f356bd64c85f453d0302c6d1bd5a63477b379651734866c"
+  },
+  "paired": {
+    "file": "paired-timing.json.gz",
+    "uncompressed_sha256": "995aed83b2e2e468550f7718414260961af3303359a03978c8b3ebb48f92d011"
+  },
+  "paired_groups": {
+    "r39-production-sample": {
+      "cases": 167,
+      "cpu_reduction_percent": -0.025940337224383825,
+      "latency_reduction_percent": 0.14600289456473403,
+      "peak_reduction_mib": 0.00390625
+    },
+    "r39-alpha-timing": {
+      "cases": 53,
+      "cpu_reduction_percent": 0.7849829351535886,
+      "latency_reduction_percent": 1.0816446333368313,
+      "peak_reduction_mib": 0.15625
+    }
+  },
+  "imgproxy_diagnostic": {
+    "raw": {
+      "file": "direct-imgproxy.json.gz",
+      "uncompressed_sha256": "e91b4431d2ff411e18e104e31761f2eff4db84ec9542298290d7d1fa83e81b5a"
+    },
+    "cases": 60,
+    "joint_passes": 51,
+    "failed_metrics": {
+      "latency_p95": 6,
+      "peak_memory": 2,
+      "cpu_per_request": 2
+    },
+    "timed_requests": 4320
+  },
+  "recent_native_losses": {
+    "r39": {
+      "raw": {
+        "file": "recent-r35-losses-r39.json.gz",
+        "uncompressed_sha256": "195747b6a0e1f31da5f3cd28f9839c9214e6e125ae46f512a223291fc4de2ad9"
+      },
+      "cases": 17,
+      "joint_passes": 9,
+      "failed_metrics": {
+        "peak_memory": 1,
+        "cpu_per_request": 5,
+        "latency_p50": 4,
+        "latency_p95": 5
+      },
+      "timed_requests": 1224
+    },
+    "r38": {
+      "raw": {
+        "file": "recent-r35-losses-r38.json.gz",
+        "uncompressed_sha256": "d401fdd0443b61c5b4cc5a97728f4813dcde517e6d50a9b339ddb3a14b3883c4"
+      },
+      "cases": 17,
+      "joint_passes": 10,
+      "failed_metrics": {
+        "cpu_per_request": 6,
+        "latency_p50": 4,
+        "latency_p95": 4,
+        "peak_memory": 2
+      },
+      "timed_requests": 1224
+    }
+  },
+  "native_pilot": "https://github.com/lansbe/pixstride/actions/runs/47361655512",
+  "native_campaign": "https://github.com/lansbe/pixstride/actions/runs/47363477401",
+  "scope": "Local timings use ARM64. Paired measurements use two warmups and six alternating four-request batches per build. Direct imgproxy diagnostics use one ARM64 repetition on both signed routes. Full V3 qualification requires observations on both architectures.",
+  "amd64_webp_resampling": {
+    "run": "https://github.com/lansbe/pixstride/actions/runs/47357415787",
+    "scope": "Same packaged R37 image, alternate resampling library. Two warmups and eight alternating batches of four signed requests.",
+    "identities": {
+      "controls": [
+        "sha256:34c4408f0e650f3ad1af55efc52dfecf00f5dedd0bb68bc9406de408d140f5fb",
+        "sha256:0b233910c1f599664193c805c4dc97885c6e73ed210a1063c7d9be7794cb615b"
+      ],
+      "pins": {
+        "schema_version": 1,
+        "pixstride": {
+          "published": false,
+          "version": "0.8.0",
+          "candidate": {
+            "revision": "46e9d0d606ed433f803eb36b9f4a9307cfe8d628",
+            "tree": "22700109d9ba3b5e964776c82727cac58aef3fe6",
+            "dockerfile_sha256": "05244c013562da7607d9e5a56a96b97bf2ea9b526dea1ccd47c51bcec3f727bc",
+            "cargo_lock_sha256": "c101f7b885a22c9481a3939a2e099434e37e181696c38332c1ada7827e41d49a"
+          },
+          "images": {
+            "amd64": "sha256:906c7b94fc2916acc9e1ff06bebdb38a391ed99375a9e7c89bd25d4879801272",
+            "arm64": "sha256:8eb639c968801e3112a58945cad832aff1c3c9cbe32b260673fb1d5f47444b91"
+          }
+        },
+        "imgproxy": {
+          "version": "4.0.25",
+          "image": "docker.io/darthsim/imgproxy:v4.0.25@sha256:cad8bfc8031d75efaeab622454f62a3e10dd1fe3a21056d40ab67aed812388cb"
+        },
+        "pillow": "13.0.0",
+        "corpus_sha256": "75d93d0020be99f08139001976a6c24d033abdf77b816f303ed8b2eca2569bd9",
+        "catalog_sha256": "8af20ebd9bf58d50ade8876ee214e81b19405dbab6a4d6fbeebe7df47d0490ca"
+      },
+      "selection": [
+        "v3-s1-alpha-webp-blur-sharpen-2",
+        "v3-s1-alpha-webp-canvas-1",
+        "v3-s1-alpha-webp-dpr-3",
+        "v3-s1-panorama-lossy-focus-fill-1",
+        "v3-s1-panorama-lossy-jpeg-quality-3",
+        "v3-s1-panorama-lossy-pixelate-1",
+        "v3-s2-alpha-webp-jpeg-quality-1",
+        "v3-s2-alpha-webp-offset-fill-2",
+        "v3-s2-alpha-webp-offset-fill-3",
+        "v3-s2-panorama-lossy-avif-quality-1",
+        "v3-s2-panorama-lossy-blur-sharpen-4",
+        "v3-s2-panorama-lossy-force-4",
+        "v3-s3-alpha-webp-anisotropic-zoom-2",
+        "v3-s3-alpha-webp-pixelate-3",
+        "v3-s3-alpha-webp-webp-quality-2",
+        "v3-s3-alpha-webp-webp-quality-4",
+        "v3-s3-panorama-lossy-fractional-crop-1",
+        "v3-s3-panorama-lossy-offset-fill-2",
+        "v3-s3-panorama-lossy-pixelate-4",
+        "v3-s4-alpha-webp-asymmetric-padding-3",
+        "v3-s4-alpha-webp-blur-3",
+        "v3-s4-alpha-webp-rotated-resize-1",
+        "v3-s4-panorama-lossy-fit-1",
+        "v3-s4-panorama-lossy-pixelate-1",
+        "v3-s4-panorama-lossy-smart-fill-2",
+        "v3-s5-alpha-webp-avif-quality-4",
+        "v3-s5-alpha-webp-focus-fill-1",
+        "v3-s5-alpha-webp-focus-fill-3",
+        "v3-s5-alpha-webp-webp-quality-1",
+        "v3-s5-panorama-lossy-dpr-2",
+        "v3-s5-panorama-lossy-focus-fill-3",
+        "v3-s5-panorama-lossy-jpeg-quality-4",
+        "v3-s6-alpha-webp-force-2",
+        "v3-s6-alpha-webp-rotated-resize-1",
+        "v3-s6-alpha-webp-smart-fill-3",
+        "v3-s6-panorama-lossy-blur-sharpen-4",
+        "v3-s6-panorama-lossy-pixelate-2",
+        "v3-s6-panorama-lossy-pixelate-3"
+      ],
+      "server_cores": [
+        0,
+        1
+      ]
+    },
+    "verified_row_computations": 22044,
+    "results": {
+      "file": "amd64-webp-signed.json.gz",
+      "uncompressed_sha256": "d32c8e56f05249801cd7cae42c590499f1c5d7e747b935ec137308bd49b5cab7"
+    },
+    "cpu_reduction_percent": 4.651746263061674
+  },
+  "amd64_bmp_channels": {
+    "run": "https://github.com/lansbe/pixstride/actions/runs/47355060900",
+    "scope": "Kernel timings and guarded boundaries across widths and layouts.",
+    "timings": {
+      "file": "amd64-bmp-rows.json.gz",
+      "uncompressed_sha256": "c00dac58e81fa5e5da7a644c93a34da58a6a5ffea268c4e9e756087da3e4fe30"
+    }
+  },
+  "sharpen_peak": {
+    "architecture": "arm64",
+    "scope": "Fresh cgroups, six signed requests per service, three repetitions for each input and library.",
+    "results": {
+      "file": "arm64-filter-peak.json.gz",
+      "uncompressed_sha256": "562c21223d8f4b3c46f3506dc72f792633a421c5f4c43466c2646ca151de9f19"
+    }
+  }
+}

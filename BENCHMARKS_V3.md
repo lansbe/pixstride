@@ -222,6 +222,12 @@ Across 96 paired ARM64 workloads, median CPU per request was 6.58% lower, latenc
 
 Against pinned imgproxy, one ARM64 repetition passed all thresholds on both routes in 50/60 historical CPU failures. Of 17 cases that failed on the R35 hosted runners, R38 passed 10/17 on this machine, compared with 8/17 for R37. [Measurements and encoded hashes](benchmarks/results/v3/diagnostic-e12f3ce/measurements.json) · [Native V3 campaign](https://github.com/lansbe/pixstride/actions/runs/47358606784)
 
+### Alpha sharpening, AMD64 WebP resizing and BMP conversion in candidate `8c46b04`
+
+Across 167 paired ARM64 workloads, median CPU per request was 0.03% higher, latency was 0.15% lower and peak RAM was 0.00 MiB lower relative to R38. Both signed modes produced identical files to R38 on all 10,000 inputs. Of those, 9,961 met the frozen imgproxy pixel limits. On a separate AMD64 runner the WebP resampler reduced median CPU per request by 4.65% across 38 signed inputs.
+
+Against pinned imgproxy, one ARM64 repetition passed all thresholds on both routes for 51/60 historical CPU failures. R39 passed 9/17 recent R35 failures in this check, compared with 10/17 on R38. [Measurements and encoded hashes](benchmarks/results/v3/diagnostic-8c46b04/measurements.json) · [Native V3 campaign](https://github.com/lansbe/pixstride/actions/runs/47363477401)
+
 ## Historical resource qualification in protocol 3.1
 
 Each of the 10,000 cases gets one vote. Pixstride must return a valid image within the frozen pixel budgets in all 12 comparisons (two architectures, two routing modes, three repetitions). The target is more than 90%, or at least 9,001 cases, **for every metric and for the same cases across all metrics**.
