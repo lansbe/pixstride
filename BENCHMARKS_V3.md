@@ -18,6 +18,10 @@ An unavailable counter or a positive tie fails its resource check. The report co
 
 Across 50 native shards, 742 of 800 workloads passed all twelve comparisons. The shards contain 360,000 timed HTTP responses. The [successor campaign](https://github.com/lansbe/pixstride/actions/runs/47370089175) took priority before collection finished. [Raw evidence](benchmarks/results/v3/interim-e12f3ce) · [Workflow](https://github.com/lansbe/pixstride/actions/runs/47358606784)
 
+### Native campaign for candidate `8c46b04`
+
+Across 68 native shards, 1,006 of 1,100 workloads passed all twelve comparisons. The shards contain 489,600 timed HTTP responses. The [successor campaign](https://github.com/lansbe/pixstride/actions/runs/47381572783) took priority before collection finished. [Raw evidence](benchmarks/results/v3/interim-8c46b04) · [Workflow](https://github.com/lansbe/pixstride/actions/runs/47363477401)
+
 ### Complete candidate campaign `3a2f4cd`
 
 Unreleased Pixstride `3a2f4cd` met every requirement in **5,329 of 10,000 workloads (53.29%)** against imgproxy 4.0.25. The target for that campaign was 9,001. All 600 native shards passed validation. They contain 4,320,000 timed HTTP responses. Independent replay of the raw shards reproduced the collection report. [Raw observations, native image pins, fixture manifest and summary](benchmarks/results/v3/resource-candidate-3a2f4cd) · [Collection run](https://github.com/lansbe/pixstride/actions/runs/47002385949)
