@@ -41,7 +41,11 @@ pub(super) fn try_load(data: &[u8], r: &Request) -> Result<Option<VipsImage>, Er
     if count * 3 > crate::MAX_FILE || size > crate::MAX_FILE {
         return Ok(None);
     }
-    let Some((chunks, Some(palette))) = super::png_payload::plain_stream(data, true)? else {
+    let Some(super::png_payload::PlainStream {
+        idat: chunks,
+        palette: Some(palette),
+    }) = super::png_payload::plain_stream(data, true)?
+    else {
         return Ok(None);
     };
     let compressed = super::png_payload::compressed(chunks)?;

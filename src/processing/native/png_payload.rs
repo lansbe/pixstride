@@ -3,14 +3,16 @@ use crate::Error;
 use libdeflate_sys as ffi;
 use std::borrow::Cow;
 
-pub(super) fn bare_idat(source: &[u8]) -> Result<Option<&[u8]>, Error> {
-    Ok(plain_stream(source, false)?.map(|(chunks, _)| chunks))
+pub(super) struct PlainStream<'a> {
+    pub idat: &'a [u8],
+    pub palette: Option<&'a [u8; 768]>,
 }
 
-pub(super) fn plain_stream(
-    source: &[u8],
-    indexed: bool,
-) -> Result<Option<(&[u8], Option<&[u8; 768]>)>, Error> {
+pub(super) fn bare_idat(source: &[u8]) -> Result<Option<&[u8]>, Error> {
+    Ok(plain_stream(source, false)?.map(|stream| stream.idat))
+}
+
+pub(super) fn plain_stream(source: &[u8], indexed: bool) -> Result<Option<PlainStream<'_>>, Error> {
     let mut pos = 8;
     let mut palette = None;
     let mut start = None;
@@ -40,7 +42,10 @@ pub(super) fn plain_stream(
             return Err("invalid PNG chunk checksum");
         }
         if kind == b"IEND" {
-            return Ok(start.map(|at| (&source[at..pos], palette)));
+            return Ok(start.map(|at| PlainStream {
+                idat: &source[at..pos],
+                palette,
+            }));
         }
         pos = end;
     }
