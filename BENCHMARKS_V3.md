@@ -132,6 +132,12 @@ On ARM64, `a8d533b` reduced median CPU per request by 3.32%, median HTTP latency
 
 The eight-case R28 pilot passed jointly in six cases. All eight used less CPU and memory and had lower p50 and p95 latency on both architectures and routes. Six reached the 25% threshold for CPU and six for RAM. All eight recorded qualifying zero pairs for swap and disk I/O. Independent replay reproduced the hosted report from 1,152 timed responses. [Pilot measurements](benchmarks/results/v3/diagnostic-a8d533b/native-pilot)
 
+### Packaged worker and palette measurements for candidate `19e3ff8`
+
+The packaged HTTP server and codec worker are separate executables. Across 53 ARM64 workloads selected for memory pressure, the median peak fell 2.76 MiB compared with `a8d533b`. Across all 113 paired workloads, the median CPU saving was 0.66% and median latency fell 0.31%. All 10,000 responses matched R28 byte for byte on both routes, including 9,961 within the fixed imgproxy pixel budgets. Palette and index bytes also agreed on 84 additional quantizer inputs.
+
+One ARM64 repetition against pinned imgproxy passed jointly on both routes for 47 of 60 previously CPU-blocked cases, compared with 42 on R28. The comparison contains 4,320 timed responses. [Paired measurements, image identities and output hashes](benchmarks/results/v3/diagnostic-19e3ff8/measurements.json) · [Native pilot](https://github.com/lansbe/pixstride/actions/runs/47297474813) · [Full native campaign](https://github.com/lansbe/pixstride/actions/runs/47302029959)
+
 ## Historical resource qualification in protocol 3.1
 
 Each of the 10,000 cases gets one vote. Pixstride must return a valid image within the frozen pixel budgets in all 12 comparisons (two architectures, two routing modes, three repetitions). The target is more than 90%, or at least 9,001 cases, **for every metric and for the same cases across all metrics**.
