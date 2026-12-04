@@ -32,7 +32,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     meson ninja-build cbindgen git curl libdav1d-dev libde265-dev libx265-dev libsharpyuv-dev \
     && rm -rf /var/lib/apt/lists/*
 COPY scripts/build_native_vips.sh /usr/local/bin/build-native-vips
-COPY scripts/libvips-operation-work.patch scripts/quantizr-palette-search.patch /usr/local/bin/
+COPY scripts/libvips-operation-work.patch scripts/quantizr-palette-search.patch .github/checks/abi/reduceh_dot_check.cpp .github/checks/abi/xyz_d65_check.c /usr/local/bin/
 RUN sh /usr/local/bin/build-native-vips /opt/pixstride-codecs
 ENV VIPS_PLUGIN_PATH=/opt/pixstride-codecs/lib/vips-modules-8.18
 

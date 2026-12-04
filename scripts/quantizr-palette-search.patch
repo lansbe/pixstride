@@ -63,7 +63,7 @@
 +    }
 +
 +    // Use the same separation bounds for palette remapping and clustering.
-+    pub(crate) fn remap_neighbors(&self) -> Vec<Vec<Neighbor>> {
++    pub(crate) fn remap_neighbors(&self) -> Vec<NeighborRow> {
 +        nearest_neighbors(&self.entries)
 +    }
 +
@@ -72,16 +72,16 @@
 +        &self,
 +        query: &[f32; 4],
 +        index: u8,
-+        neighbors: &[Vec<Neighbor>],
++        neighbors: &[NeighborRow],
 +    ) -> Option<(u8, [f32; 4], f32)> {
 +        let center = usize::from(index);
 +        let (winner, distance) =
-+            nearest_from_center(&self.entries, neighbors.get(center)?, center, query)?;
++            nearest_from_center(&self.entries, neighbors.get(center)?.as_slice(), center, query)?;
 +        Some((winner, self.entries[winner as usize], distance))
      }
  
      pub(crate) fn get_palette(&self) -> &Palette {
-@@ -90,6 +131,63 @@
+@@ -90,6 +131,79 @@
      pub(crate) fn nearest_ind(&self, color: &[f32; 4]) -> (u8, [f32; 4], f32) {
          self.tree.find_nearest(color)
      }
@@ -91,9 +91,19 @@
 +// center, that other center cannot win (triangle inequality). The small margin
 +// accounts for rounding in the squared four-channel distance.
 +const NEIGHBOR_COUNT: usize = 12;
-+type Neighbor = (f32, usize);
++type Neighbor = (f32, u8);
++pub(crate) struct NeighborRow {
++    rivals: [Neighbor; NEIGHBOR_COUNT],
++    len: u8,
++}
++impl NeighborRow {
++    fn as_slice(&self) -> &[Neighbor] {
++        &self.rivals[..usize::from(self.len)]
++    }
++}
 +
-+fn nearest_neighbors(entries: &[[f32; 4]]) -> Vec<Vec<Neighbor>> {
++fn nearest_neighbors(entries: &[[f32; 4]]) -> Vec<NeighborRow> {
++    debug_assert!(entries.len() <= 256);
 +    entries
 +        .iter()
 +        .enumerate()
@@ -102,14 +112,19 @@
 +                .iter()
 +                .enumerate()
 +                .filter(|(j, _)| i != *j)
-+                .map(|(j, other)| (vpsearch::dist(center, other) * 0.24999, j))
++                .map(|(j, other)| (vpsearch::dist(center, other) * 0.24999, j as u8))
 +                .collect();
 +            if nearby.len() > NEIGHBOR_COUNT {
 +                nearby.select_nth_unstable_by(NEIGHBOR_COUNT - 1, |a, b| a.0.total_cmp(&b.0));
 +                nearby.truncate(NEIGHBOR_COUNT);
 +            }
 +            nearby.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
-+            nearby
++            let mut row = NeighborRow {
++                rivals: [(0.0, 0); NEIGHBOR_COUNT],
++                len: nearby.len() as u8,
++            };
++            row.rivals[..nearby.len()].copy_from_slice(&nearby);
++            row
 +        })
 +        .collect()
 +}
@@ -131,6 +146,7 @@
 +        if distance < bound {
 +            break;
 +        }
++        let rival = usize::from(rival);
 +        let d = vpsearch::dist(query, &entries[rival]);
 +        if d < minimum {
 +            best = rival;
@@ -145,7 +161,7 @@
  }
  
  fn kmeans(
-@@ -97,13 +195,21 @@
+@@ -97,13 +211,21 @@
      entries: &mut [[f32; 4]],
      tree: &vpsearch::SearchTree,
      total_weight: f32,
@@ -168,7 +184,7 @@
          for entry in cluster.entries.iter() {
              let hist_color = [
                  entry.color[0] as f32,
-@@ -113,8 +219,22 @@
+@@ -113,8 +235,22 @@
              ];
              let weight = entry.weight as f32;
  
@@ -180,7 +196,7 @@
 +                } else {
 +                    cluster_id
 +                };
-+                nearest_from_center(entries, &neighbors[center], center, &hist_color)
++                nearest_from_center(entries, neighbors[center].as_slice(), center, &hist_color)
 +            });
 +            let (ind, err) = predicted.unwrap_or_else(|| {
 +                let (index, _, distance) = tree.find_nearest(&hist_color);
@@ -193,7 +209,7 @@
              let color = &mut colors[usize::from(ind)];
              add_color(color, &hist_color, weight);
  
-@@ -221,3 +341,42 @@
+@@ -221,3 +357,42 @@
      dst[2] += src[2] * weight;
      dst[3] += src[3] * weight;
  }
@@ -226,7 +242,7 @@
 +                        (entries[c][k] + sample() * 0.025 - 3.).clamp(0., 255.)
 +                    }),
 +                };
-+                if let Some((id, d)) = nearest_from_center(&entries, &nearby[c], c, &query) {
++                if let Some((id, d)) = nearest_from_center(&entries, nearby[c].as_slice(), c, &query) {
 +                    let (expected, _, distance) = tree.find_nearest(&query);
 +                    assert_eq!((id, d.to_bits()), (expected, distance.to_bits()));
 +                    accepted += 1;

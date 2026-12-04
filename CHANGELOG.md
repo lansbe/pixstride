@@ -6,6 +6,9 @@ Notable changes are recorded here for users, following [Keep a Changelog](https:
 
 ### Added
 
+- Reduce repeated color conversions when sharpening photographs and converting linear RGB rows to sRGB.
+- Store indexed PNG palette neighbors contiguously to reduce CPU and peak memory during quantization.
+- Reduce CPU work during horizontal RGB and RGBA resizing on Linux ARM64 processors with I8MM and AMD64 processors with AVX-512 VNNI.
 - Reduce row expansion work for sparse RGB PNGs. Linux codec workers can transfer large encoded responses through pipe-backed pages and release them after the server receives the complete frame.
 - Decode eligible WebP alpha streams with one byte of history per pixel. Crop PNGs from the last independent scanline before the requested area and verify standard zlib streams in bounded strips.
 - Reduce entropy decoding work for sequential JPEG and avoid repeated priority calculations when building indexed PNG palettes.

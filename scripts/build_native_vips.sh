@@ -26,6 +26,12 @@ test -f vips/LICENSE && test -f quantizr/LICENSE
 cp "$patch_dir/libvips-operation-work.patch" "$patch_dir/quantizr-palette-search.patch" .
 (cd quantizr && git apply ../quantizr-palette-search.patch)
 (cd vips && git apply ../libvips-operation-work.patch)
+c++ -std=c++17 -O2 -Wall -Wextra -Werror $(pkg-config --cflags vips) \
+    -I vips/libvips/resample "$patch_dir/reduceh_dot_check.cpp" -o "$work/check-horizontal"
+"$work/check-horizontal"
+cc -std=c11 -O2 -Wall -Wextra -Werror $(pkg-config --cflags vips) \
+    "$patch_dir/xyz_d65_check.c" -lm -o "$work/check-d65"
+"$work/check-d65"
 python3 - <<'PY'
 from pathlib import Path
 import tomllib

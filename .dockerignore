@@ -45,6 +45,8 @@
 !/.github/checks/abi/webp_alpha_rows_check.c
 !/.github/checks/abi/vertical_reduce_check.c
 !/.github/checks/abi/gray_reduce.c
+!/.github/checks/abi/reduceh_dot_check.cpp
+!/.github/checks/abi/xyz_d65_check.c
 !/.github/checks/abi/band_layout_check.c
 !/.github/checks/abi/short_convolution_check.c
 !/.github/checks/abi/packed_rotation.c
