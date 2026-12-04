@@ -102,6 +102,7 @@
 !/.github/checks/abi/*.c
 !/.github/checks/abi/reduceh_dot_check.cpp
 !/.github/checks/abi/xyz_d65_check.c
+!/.github/checks/abi/heif_rgb_check.c
 !/.github/checks/abi/*.sh
 
 # Never version build output, credentials, media, or editor files.

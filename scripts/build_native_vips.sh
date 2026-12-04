@@ -32,6 +32,9 @@ c++ -std=c++17 -O2 -Wall -Wextra -Werror $(pkg-config --cflags vips) \
 cc -std=c11 -O2 -Wall -Wextra -Werror $(pkg-config --cflags vips) \
     "$patch_dir/xyz_d65_check.c" -lm -o "$work/check-d65"
 "$work/check-d65"
+cc -std=c11 -O2 -Wall -Wextra -Werror -I vips/libvips/foreign \
+    "$patch_dir/heif_rgb_check.c" -o "$work/check-heif-rgb"
+"$work/check-heif-rgb"
 python3 - <<'PY'
 from pathlib import Path
 import tomllib

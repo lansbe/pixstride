@@ -6,6 +6,7 @@ Notable changes are recorded here for users, following [Keep a Changelog](https:
 
 ### Added
 
+- Reduce CPU time when decoding eligible full-range AVIF on AMD64 processors with AVX-512 VBMI, and when encoding lossless WebP on AMD64 and ARM64.
 - Share a bounded window of converted pixels when sharpening images with an alpha channel, reducing peak memory.
 - Accelerate planar WebP resizing and BMP channel conversion on compatible AMD64 CPUs.
 - Accelerate Paeth reconstruction of RGB and RGBA PNG rows on AMD64.
