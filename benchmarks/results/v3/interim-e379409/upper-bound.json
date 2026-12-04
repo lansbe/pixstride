@@ -1,0 +1,2216 @@
+{
+  "candidate_qualified": null,
+  "catalog_sha256": "8af20ebd9bf58d50ade8876ee214e81b19405dbab6a4d6fbeebe7df47d0490ca",
+  "confirmed_distinct_losses": 256,
+  "corpus_sha256": "75d93d0020be99f08139001976a6c24d033abdf77b816f303ed8b2eca2569bd9",
+  "coverage_complete": false,
+  "fully_observed_cases": 1100,
+  "fully_observed_wins": 864,
+  "harness_revision": "e379409175a1ed30352619aa3dcd7cf4b483e479",
+  "loss_witnesses": {
+    "v3-s1-indexed-palette-dpr-1": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r3-s10-a1.json.gz",
+      "reasons": [
+        "latency_p95"
+      ]
+    },
+    "v3-s1-indexed-palette-dpr-4": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r2-s11-a1.json.gz",
+      "reasons": [
+        "cpu_per_request"
+      ]
+    },
+    "v3-s1-photo-avif-webp-quality-4": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r1-s0-a1.json.gz",
+      "reasons": [
+        "cpu_per_request",
+        "latency_p50"
+      ]
+    },
+    "v3-s1-photo-jpeg-webp-quality-4": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r1-s4-a1.json.gz",
+      "reasons": [
+        "cpu_per_request",
+        "latency_p50",
+        "latency_p95"
+      ]
+    },
+    "v3-s1-photo-tiff-webp-quality-4": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r1-s8-a1.json.gz",
+      "reasons": [
+        "cpu_per_request",
+        "latency_p50",
+        "latency_p95"
+      ]
+    },
+    "v3-s1-poster-bmp-asymmetric-padding-3": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r2-s4-a1.json.gz",
+      "reasons": [
+        "disk_read_bytes",
+        "disk_write_bytes",
+        "resource_unavailable"
+      ]
+    },
+    "v3-s1-texture-lossless-webp-quality-4": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r1-s3-a1.json.gz",
+      "reasons": [
+        "pixels"
+      ]
+    },
+    "v3-s1-vector-curves-webp-quality-1": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r1-s9-a1.json.gz",
+      "reasons": [
+        "pixels"
+      ]
+    },
+    "v3-s2-animated-gif-blur-sharpen-3": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-arm64-r1-s2-a1.json.gz",
+      "reasons": [
+        "cpu_per_request"
+      ]
+    },
+    "v3-s2-animated-gif-fit-4": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r1-s0-a1.json.gz",
+      "reasons": [
+        "cpu_per_request"
+      ]
+    },
+    "v3-s2-animated-gif-rotated-resize-4": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r1-s4-a1.json.gz",
+      "reasons": [
+        "cpu_per_request"
+      ]
+    },
+    "v3-s2-earth-progressive-mirror-resize-1": {
+      "mode": "pixstride_native",
+      "raw_file": "v3-raw-amd64-r3-s10-a1.json.gz",
+      "reasons": [
+        "latency_p95"
+      ]
+    },
+    "v3-s2-indexed-palette-fit-4": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r2-s11-a1.json.gz",
+      "reasons": [
+        "cpu_per_request"
+      ]
+    },
+    "v3-s2-photo-jpeg-literal-crop-3": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-arm64-r1-s10-a1.json.gz",
+      "reasons": [
+        "cpu_per_request"
+      ]
+    },
+    "v3-s2-vector-curves-blur-sharpen-2": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r1-s8-a1.json.gz",
+      "reasons": [
+        "pixels"
+      ]
+    },
+    "v3-s3-animated-gif-avif-quality-4": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r3-s6-a1.json.gz",
+      "reasons": [
+        "cpu_per_request"
+      ]
+    },
+    "v3-s3-animated-gif-sharpen-3": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r1-s1-a1.json.gz",
+      "reasons": [
+        "peak_memory"
+      ]
+    },
+    "v3-s3-diagram-rgb-avif-quality-4": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-arm64-r1-s10-a1.json.gz",
+      "reasons": [
+        "cpu_per_request"
+      ]
+    },
+    "v3-s3-diagram-rgb-blur-3": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-arm64-r1-s2-a1.json.gz",
+      "reasons": [
+        "cpu_per_request"
+      ]
+    },
+    "v3-s3-diagram-rgb-dpr-4": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r1-s9-a1.json.gz",
+      "reasons": [
+        "cpu_per_request"
+      ]
+    },
+    "v3-s3-diagram-rgb-framed-crop-4": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r2-s7-a1.json.gz",
+      "reasons": [
+        "cpu_per_request"
+      ]
+    },
+    "v3-s3-earth-progressive-jpeg-quality-1": {
+      "mode": "pixstride_native",
+      "raw_file": "v3-raw-amd64-r1-s6-a1.json.gz",
+      "reasons": [
+        "latency_p95"
+      ]
+    },
+    "v3-s3-photo-jpeg-blur-sharpen-3": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-arm64-r1-s1-a1.json.gz",
+      "reasons": [
+        "cpu_per_request"
+      ]
+    },
+    "v3-s3-photo-jpeg-literal-crop-1": {
+      "mode": "pixstride_native",
+      "raw_file": "v3-raw-amd64-r1-s7-a1.json.gz",
+      "reasons": [
+        "cpu_per_request"
+      ]
+    },
+    "v3-s3-vector-curves-anisotropic-zoom-3": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r1-s6-a1.json.gz",
+      "reasons": [
+        "cpu_per_request",
+        "latency_p50",
+        "latency_p95"
+      ]
+    },
+    "v3-s4-animated-gif-blur-sharpen-3": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r1-s7-a1.json.gz",
+      "reasons": [
+        "cpu_per_request"
+      ]
+    },
+    "v3-s4-animated-gif-framed-crop-4": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r1-s4-a1.json.gz",
+      "reasons": [
+        "cpu_per_request"
+      ]
+    },
+    "v3-s4-animated-gif-rotated-resize-2": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r1-s5-a1.json.gz",
+      "reasons": [
+        "cpu_per_request"
+      ]
+    },
+    "v3-s4-diagram-rgb-avif-quality-1": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-arm64-r2-s0-a1.json.gz",
+      "reasons": [
+        "cpu_per_request"
+      ]
+    },
+    "v3-s4-diagram-rgb-avif-quality-2": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r1-s1-a1.json.gz",
+      "reasons": [
+        "cpu_per_request"
+      ]
+    },
+    "v3-s4-diagram-rgb-avif-quality-3": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r1-s2-a1.json.gz",
+      "reasons": [
+        "cpu_per_request"
+      ]
+    },
+    "v3-s4-diagram-rgb-avif-quality-4": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r1-s3-a1.json.gz",
+      "reasons": [
+        "cpu_per_request"
+      ]
+    },
+    "v3-s4-diagram-rgb-dpr-3": {
+      "mode": "pixstride_native",
+      "raw_file": "v3-raw-amd64-r1-s5-a1.json.gz",
+      "reasons": [
+        "cpu_per_request"
+      ]
+    },
+    "v3-s4-indexed-palette-avif-quality-4": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-arm64-r1-s10-a1.json.gz",
+      "reasons": [
+        "cpu_per_request"
+      ]
+    },
+    "v3-s4-indexed-palette-fit-4": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r2-s11-a1.json.gz",
+      "reasons": [
+        "cpu_per_request"
+      ]
+    },
+    "v3-s4-indexed-palette-offset-fill-3": {
+      "mode": "pixstride_native",
+      "raw_file": "v3-raw-amd64-r3-s0-a1.json.gz",
+      "reasons": [
+        "latency_p95"
+      ]
+    },
+    "v3-s4-oriented-jpeg-avif-quality-2": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r1-s9-a1.json.gz",
+      "reasons": [
+        "cpu_per_request"
+      ]
+    },
+    "v3-s4-oriented-jpeg-avif-quality-3": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-arm64-r1-s10-a1.json.gz",
+      "reasons": [
+        "cpu_per_request"
+      ]
+    },
+    "v3-s4-oriented-jpeg-avif-quality-4": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r2-s11-a1.json.gz",
+      "reasons": [
+        "cpu_per_request"
+      ]
+    },
+    "v3-s4-panorama-lossy-blur-2": {
+      "mode": "pixstride_native",
+      "raw_file": "v3-raw-amd64-r3-s10-a1.json.gz",
+      "reasons": [
+        "latency_p95"
+      ]
+    },
+    "v3-s4-panorama-lossy-long-chain-4": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r2-s8-a1.json.gz",
+      "reasons": [
+        "peak_memory"
+      ]
+    },
+    "v3-s4-photo-tiff-sharpen-3": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r3-s10-a1.json.gz",
+      "reasons": [
+        "latency_p95"
+      ]
+    },
+    "v3-s4-vector-curves-force-3": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r1-s8-a1.json.gz",
+      "reasons": [
+        "cpu_per_request",
+        "latency_p50",
+        "latency_p95"
+      ]
+    },
+    "v3-s5-alpha-webp-asymmetric-padding-1": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r2-s2-a1.json.gz",
+      "reasons": [
+        "cpu_per_request"
+      ]
+    },
+    "v3-s5-alpha-webp-avif-quality-1": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r1-s6-a1.json.gz",
+      "reasons": [
+        "cpu_per_request"
+      ]
+    },
+    "v3-s5-alpha-webp-avif-quality-2": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r2-s7-a1.json.gz",
+      "reasons": [
+        "cpu_per_request"
+      ]
+    },
+    "v3-s5-alpha-webp-avif-quality-3": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-arm64-r1-s8-a1.json.gz",
+      "reasons": [
+        "cpu_per_request"
+      ]
+    },
+    "v3-s5-alpha-webp-avif-quality-4": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r1-s9-a1.json.gz",
+      "reasons": [
+        "cpu_per_request"
+      ]
+    },
+    "v3-s5-alpha-webp-filtered-canvas-4": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r1-s0-a1.json.gz",
+      "reasons": [
+        "cpu_per_request"
+      ]
+    },
+    "v3-s5-alpha-webp-force-1": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-arm64-r2-s11-a1.json.gz",
+      "reasons": [
+        "cpu_per_request"
+      ]
+    },
+    "v3-s5-alpha-webp-gravity-fill-1": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-arm64-r2-s11-a1.json.gz",
+      "reasons": [
+        "cpu_per_request",
+        "latency_p50"
+      ]
+    },
+    "v3-s5-alpha-webp-literal-crop-2": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-arm64-r1-s4-a1.json.gz",
+      "reasons": [
+        "cpu_per_request"
+      ]
+    },
+    "v3-s5-alpha-webp-long-chain-3": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r1-s1-a1.json.gz",
+      "reasons": [
+        "cpu_per_request"
+      ]
+    },
+    "v3-s5-alpha-webp-offset-canvas-1": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-arm64-r1-s0-a1.json.gz",
+      "reasons": [
+        "cpu_per_request",
+        "latency_p50",
+        "latency_p95"
+      ]
+    },
+    "v3-s5-alpha-webp-offset-fill-1": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-arm64-r1-s1-a1.json.gz",
+      "reasons": [
+        "cpu_per_request",
+        "latency_p50",
+        "latency_p95"
+      ]
+    },
+    "v3-s5-animated-gif-long-chain-3": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r1-s8-a1.json.gz",
+      "reasons": [
+        "cpu_per_request"
+      ]
+    },
+    "v3-s5-animated-gif-pixelate-1": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r3-s10-a1.json.gz",
+      "reasons": [
+        "cpu_per_request"
+      ]
+    },
+    "v3-s5-diagram-rgb-asymmetric-padding-1": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r1-s3-a1.json.gz",
+      "reasons": [
+        "cpu_per_request"
+      ]
+    },
+    "v3-s5-diagram-rgb-blur-sharpen-2": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r1-s0-a1.json.gz",
+      "reasons": [
+        "cpu_per_request",
+        "peak_memory"
+      ]
+    },
+    "v3-s5-diagram-rgb-fit-3": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r1-s8-a1.json.gz",
+      "reasons": [
+        "cpu_per_request"
+      ]
+    },
+    "v3-s5-diagram-rgb-focus-fill-1": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-arm64-r1-s1-a1.json.gz",
+      "reasons": [
+        "cpu_per_request"
+      ]
+    },
+    "v3-s5-diagram-rgb-gravity-fill-1": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r2-s3-a1.json.gz",
+      "reasons": [
+        "peak_memory"
+      ]
+    },
+    "v3-s5-earth-progressive-focus-fill-4": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-arm64-r2-s10-a1.json.gz",
+      "reasons": [
+        "cpu_per_request"
+      ]
+    },
+    "v3-s5-earth-progressive-fractional-crop-2": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r1-s8-a1.json.gz",
+      "reasons": [
+        "cpu_per_request"
+      ]
+    },
+    "v3-s5-earth-progressive-long-chain-2": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-arm64-r1-s1-a1.json.gz",
+      "reasons": [
+        "cpu_per_request"
+      ]
+    },
+    "v3-s5-gradient-alpha-dpr-2": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-arm64-r1-s9-a1.json.gz",
+      "reasons": [
+        "cpu_per_request"
+      ]
+    },
+    "v3-s5-gradient-alpha-gravity-fill-1": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r1-s2-a1.json.gz",
+      "reasons": [
+        "cpu_per_request",
+        "latency_p95",
+        "peak_memory"
+      ]
+    },
+    "v3-s5-gradient-alpha-offset-canvas-4": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-arm64-r1-s3-a1.json.gz",
+      "reasons": [
+        "cpu_per_request"
+      ]
+    },
+    "v3-s5-gray-ramp-asymmetric-padding-3": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r1-s7-a1.json.gz",
+      "reasons": [
+        "cpu_per_request"
+      ]
+    },
+    "v3-s5-gray-ramp-long-chain-3": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r1-s3-a1.json.gz",
+      "reasons": [
+        "cpu_per_request"
+      ]
+    },
+    "v3-s5-gray-ramp-sharpen-4": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-arm64-r1-s5-a1.json.gz",
+      "reasons": [
+        "cpu_per_request"
+      ]
+    },
+    "v3-s5-gray16-png-filtered-canvas-2": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r1-s5-a1.json.gz",
+      "reasons": [
+        "peak_memory"
+      ]
+    },
+    "v3-s5-gray16-png-literal-crop-1": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r1-s9-a1.json.gz",
+      "reasons": [
+        "cpu_per_request",
+        "latency_p50",
+        "latency_p95",
+        "peak_memory"
+      ]
+    },
+    "v3-s5-gray16-png-mirror-resize-4": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r1-s4-a1.json.gz",
+      "reasons": [
+        "peak_memory"
+      ]
+    },
+    "v3-s5-gray16-png-rotated-crop-2": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r1-s7-a1.json.gz",
+      "reasons": [
+        "cpu_per_request",
+        "latency_p50",
+        "latency_p95",
+        "peak_memory"
+      ]
+    },
+    "v3-s5-gray16-png-rotated-crop-3": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r1-s7-a1.json.gz",
+      "reasons": [
+        "peak_memory"
+      ]
+    },
+    "v3-s5-indexed-palette-force-3": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-arm64-r2-s11-a1.json.gz",
+      "reasons": [
+        "cpu_per_request"
+      ]
+    },
+    "v3-s5-indexed-palette-fractional-crop-3": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r1-s8-a1.json.gz",
+      "reasons": [
+        "cpu_per_request"
+      ]
+    },
+    "v3-s5-indexed-palette-framed-crop-3": {
+      "mode": "pixstride_native",
+      "raw_file": "v3-raw-arm64-r1-s1-a1.json.gz",
+      "reasons": [
+        "cpu_per_request"
+      ]
+    },
+    "v3-s5-indexed-palette-literal-crop-1": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r2-s10-a1.json.gz",
+      "reasons": [
+        "peak_memory"
+      ]
+    },
+    "v3-s5-indexed-palette-long-chain-4": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r1-s1-a1.json.gz",
+      "reasons": [
+        "cpu_per_request"
+      ]
+    },
+    "v3-s5-indexed-palette-rotated-crop-2": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r1-s9-a1.json.gz",
+      "reasons": [
+        "cpu_per_request",
+        "peak_memory"
+      ]
+    },
+    "v3-s5-oriented-jpeg-asymmetric-padding-2": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r1-s9-a1.json.gz",
+      "reasons": [
+        "peak_memory"
+      ]
+    },
+    "v3-s5-oriented-jpeg-canvas-1": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r1-s3-a1.json.gz",
+      "reasons": [
+        "cpu_per_request"
+      ]
+    },
+    "v3-s5-oriented-jpeg-fractional-crop-3": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r1-s0-a1.json.gz",
+      "reasons": [
+        "cpu_per_request"
+      ]
+    },
+    "v3-s5-oriented-jpeg-framed-crop-4": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r1-s6-a1.json.gz",
+      "reasons": [
+        "cpu_per_request",
+        "peak_memory"
+      ]
+    },
+    "v3-s5-oriented-jpeg-offset-canvas-1": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r1-s6-a1.json.gz",
+      "reasons": [
+        "cpu_per_request"
+      ]
+    },
+    "v3-s5-oriented-jpeg-offset-canvas-4": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r2-s4-a1.json.gz",
+      "reasons": [
+        "cpu_per_request"
+      ]
+    },
+    "v3-s5-oriented-jpeg-offset-fill-1": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r1-s4-a1.json.gz",
+      "reasons": [
+        "cpu_per_request"
+      ]
+    },
+    "v3-s5-oriented-jpeg-rotated-resize-4": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r1-s5-a1.json.gz",
+      "reasons": [
+        "cpu_per_request",
+        "latency_p50",
+        "latency_p95",
+        "peak_memory"
+      ]
+    },
+    "v3-s5-panorama-lossy-blur-4": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-arm64-r1-s7-a1.json.gz",
+      "reasons": [
+        "cpu_per_request"
+      ]
+    },
+    "v3-s5-panorama-lossy-blur-sharpen-2": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r2-s11-a1.json.gz",
+      "reasons": [
+        "cpu_per_request"
+      ]
+    },
+    "v3-s5-panorama-lossy-force-2": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r1-s9-a1.json.gz",
+      "reasons": [
+        "cpu_per_request"
+      ]
+    },
+    "v3-s5-photo-avif-dpr-2": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r1-s10-a1.json.gz",
+      "reasons": [
+        "latency_p50",
+        "latency_p95"
+      ]
+    },
+    "v3-s5-photo-avif-dpr-4": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r1-s9-a1.json.gz",
+      "reasons": [
+        "cpu_per_request",
+        "latency_p50",
+        "latency_p95"
+      ]
+    },
+    "v3-s5-photo-avif-force-3": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-arm64-r2-s6-a1.json.gz",
+      "reasons": [
+        "latency_p50"
+      ]
+    },
+    "v3-s5-photo-avif-fractional-crop-4": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r1-s6-a1.json.gz",
+      "reasons": [
+        "latency_p50",
+        "latency_p95"
+      ]
+    },
+    "v3-s5-photo-avif-framed-crop-2": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-arm64-r1-s10-a1.json.gz",
+      "reasons": [
+        "cpu_per_request",
+        "latency_p50",
+        "latency_p95"
+      ]
+    },
+    "v3-s5-photo-avif-gravity-fill-1": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r1-s5-a1.json.gz",
+      "reasons": [
+        "latency_p50",
+        "latency_p95"
+      ]
+    },
+    "v3-s5-photo-avif-literal-crop-2": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r1-s0-a1.json.gz",
+      "reasons": [
+        "latency_p50",
+        "latency_p95"
+      ]
+    },
+    "v3-s5-photo-avif-mirror-resize-3": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r1-s1-a1.json.gz",
+      "reasons": [
+        "cpu_per_request",
+        "latency_p50"
+      ]
+    },
+    "v3-s5-photo-avif-offset-canvas-4": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r1-s6-a1.json.gz",
+      "reasons": [
+        "latency_p50",
+        "latency_p95"
+      ]
+    },
+    "v3-s5-photo-avif-offset-fill-4": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-arm64-r1-s7-a1.json.gz",
+      "reasons": [
+        "latency_p50",
+        "latency_p95"
+      ]
+    },
+    "v3-s5-photo-avif-rotated-resize-1": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r1-s7-a1.json.gz",
+      "reasons": [
+        "latency_p50"
+      ]
+    },
+    "v3-s5-photo-avif-rotated-resize-2": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r1-s2-a1.json.gz",
+      "reasons": [
+        "cpu_per_request",
+        "latency_p50",
+        "latency_p95"
+      ]
+    },
+    "v3-s5-photo-avif-rotated-resize-3": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r2-s7-a1.json.gz",
+      "reasons": [
+        "latency_p50"
+      ]
+    },
+    "v3-s5-photo-avif-sharpen-1": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r2-s11-a1.json.gz",
+      "reasons": [
+        "latency_p50"
+      ]
+    },
+    "v3-s5-photo-avif-sharpen-3": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r1-s8-a1.json.gz",
+      "reasons": [
+        "cpu_per_request",
+        "latency_p50",
+        "latency_p95"
+      ]
+    },
+    "v3-s5-photo-jpeg-canvas-1": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r1-s6-a1.json.gz",
+      "reasons": [
+        "cpu_per_request"
+      ]
+    },
+    "v3-s5-photo-jpeg-canvas-3": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r1-s0-a1.json.gz",
+      "reasons": [
+        "cpu_per_request"
+      ]
+    },
+    "v3-s5-photo-jpeg-filtered-canvas-3": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r1-s1-a1.json.gz",
+      "reasons": [
+        "cpu_per_request"
+      ]
+    },
+    "v3-s5-photo-jpeg-fractional-crop-3": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r1-s3-a1.json.gz",
+      "reasons": [
+        "cpu_per_request",
+        "peak_memory"
+      ]
+    },
+    "v3-s5-photo-jpeg-framed-crop-4": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r1-s7-a1.json.gz",
+      "reasons": [
+        "cpu_per_request"
+      ]
+    },
+    "v3-s5-photo-jpeg-offset-canvas-1": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r1-s7-a1.json.gz",
+      "reasons": [
+        "cpu_per_request"
+      ]
+    },
+    "v3-s5-photo-jpeg-offset-canvas-4": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r1-s5-a1.json.gz",
+      "reasons": [
+        "cpu_per_request"
+      ]
+    },
+    "v3-s5-photo-jpeg-offset-fill-1": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r1-s7-a1.json.gz",
+      "reasons": [
+        "cpu_per_request"
+      ]
+    },
+    "v3-s5-photo-jpeg-rotated-resize-4": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r1-s7-a1.json.gz",
+      "reasons": [
+        "cpu_per_request",
+        "latency_p50",
+        "latency_p95",
+        "peak_memory"
+      ]
+    },
+    "v3-s5-photo-tiff-dpr-4": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r3-s10-a1.json.gz",
+      "reasons": [
+        "cpu_per_request"
+      ]
+    },
+    "v3-s5-photo-tiff-fractional-crop-4": {
+      "mode": "pixstride_native",
+      "raw_file": "v3-raw-amd64-r2-s8-a1.json.gz",
+      "reasons": [
+        "cpu_per_request"
+      ]
+    },
+    "v3-s5-photo-tiff-literal-crop-2": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r1-s2-a1.json.gz",
+      "reasons": [
+        "peak_memory"
+      ]
+    },
+    "v3-s5-photo-tiff-mirror-resize-3": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r1-s4-a1.json.gz",
+      "reasons": [
+        "cpu_per_request"
+      ]
+    },
+    "v3-s5-photo-tiff-rotated-resize-1": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-arm64-r2-s8-a1.json.gz",
+      "reasons": [
+        "cpu_per_request"
+      ]
+    },
+    "v3-s5-photo-tiff-rotated-resize-2": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r2-s5-a1.json.gz",
+      "reasons": [
+        "cpu_per_request"
+      ]
+    },
+    "v3-s5-photo-tiff-rotated-resize-3": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r1-s10-a1.json.gz",
+      "reasons": [
+        "cpu_per_request"
+      ]
+    },
+    "v3-s5-photo-tiff-sharpen-3": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r2-s11-a1.json.gz",
+      "reasons": [
+        "cpu_per_request"
+      ]
+    },
+    "v3-s5-poster-bmp-anisotropic-zoom-1": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r2-s5-a1.json.gz",
+      "reasons": [
+        "cpu_per_request"
+      ]
+    },
+    "v3-s5-poster-bmp-filtered-canvas-4": {
+      "mode": "pixstride_native",
+      "raw_file": "v3-raw-amd64-r1-s0-a1.json.gz",
+      "reasons": [
+        "cpu_per_request"
+      ]
+    },
+    "v3-s5-poster-bmp-fit-4": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r1-s4-a1.json.gz",
+      "reasons": [
+        "cpu_per_request",
+        "latency_p50"
+      ]
+    },
+    "v3-s5-poster-bmp-long-chain-3": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r1-s1-a1.json.gz",
+      "reasons": [
+        "cpu_per_request"
+      ]
+    },
+    "v3-s5-poster-bmp-long-chain-4": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r1-s4-a1.json.gz",
+      "reasons": [
+        "cpu_per_request"
+      ]
+    },
+    "v3-s5-poster-bmp-pixelate-3": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r1-s2-a1.json.gz",
+      "reasons": [
+        "cpu_per_request"
+      ]
+    },
+    "v3-s5-texture-lossless-offset-fill-4": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r3-s6-a1.json.gz",
+      "reasons": [
+        "cpu_per_request"
+      ]
+    },
+    "v3-s5-vector-curves-force-1": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r1-s9-a1.json.gz",
+      "reasons": [
+        "peak_memory"
+      ]
+    },
+    "v3-s5-vector-curves-fractional-crop-4": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r1-s6-a1.json.gz",
+      "reasons": [
+        "peak_memory"
+      ]
+    },
+    "v3-s5-vector-curves-framed-crop-4": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r1-s9-a1.json.gz",
+      "reasons": [
+        "peak_memory"
+      ]
+    },
+    "v3-s5-vector-curves-literal-crop-2": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r1-s3-a1.json.gz",
+      "reasons": [
+        "peak_memory"
+      ]
+    },
+    "v3-s5-vector-curves-mirror-resize-1": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r1-s10-a1.json.gz",
+      "reasons": [
+        "peak_memory"
+      ]
+    },
+    "v3-s5-vector-curves-offset-fill-3": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r1-s3-a1.json.gz",
+      "reasons": [
+        "peak_memory"
+      ]
+    },
+    "v3-s6-alpha-webp-asymmetric-padding-4": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-arm64-r1-s6-a1.json.gz",
+      "reasons": [
+        "cpu_per_request"
+      ]
+    },
+    "v3-s6-alpha-webp-canvas-3": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r3-s7-a1.json.gz",
+      "reasons": [
+        "cpu_per_request"
+      ]
+    },
+    "v3-s6-alpha-webp-filtered-canvas-3": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-arm64-r1-s8-a1.json.gz",
+      "reasons": [
+        "cpu_per_request",
+        "latency_p50",
+        "latency_p95"
+      ]
+    },
+    "v3-s6-alpha-webp-gravity-fill-1": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-arm64-r1-s0-a1.json.gz",
+      "reasons": [
+        "cpu_per_request",
+        "latency_p50",
+        "latency_p95"
+      ]
+    },
+    "v3-s6-alpha-webp-mirror-resize-4": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r1-s6-a1.json.gz",
+      "reasons": [
+        "cpu_per_request"
+      ]
+    },
+    "v3-s6-alpha-webp-rotated-resize-3": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r1-s0-a1.json.gz",
+      "reasons": [
+        "cpu_per_request"
+      ]
+    },
+    "v3-s6-alpha-webp-sharpen-3": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r2-s11-a1.json.gz",
+      "reasons": [
+        "cpu_per_request",
+        "peak_memory"
+      ]
+    },
+    "v3-s6-alpha-webp-smart-fill-4": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-arm64-r1-s2-a1.json.gz",
+      "reasons": [
+        "cpu_per_request"
+      ]
+    },
+    "v3-s6-animated-gif-blur-sharpen-2": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-arm64-r1-s2-a1.json.gz",
+      "reasons": [
+        "cpu_per_request"
+      ]
+    },
+    "v3-s6-animated-gif-long-chain-2": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-arm64-r1-s5-a1.json.gz",
+      "reasons": [
+        "cpu_per_request"
+      ]
+    },
+    "v3-s6-animated-gif-mirror-resize-1": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-arm64-r1-s4-a1.json.gz",
+      "reasons": [
+        "cpu_per_request"
+      ]
+    },
+    "v3-s6-diagram-rgb-blur-1": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r1-s7-a1.json.gz",
+      "reasons": [
+        "peak_memory"
+      ]
+    },
+    "v3-s6-diagram-rgb-blur-sharpen-4": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r1-s8-a1.json.gz",
+      "reasons": [
+        "cpu_per_request",
+        "peak_memory"
+      ]
+    },
+    "v3-s6-diagram-rgb-filtered-canvas-2": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r1-s0-a1.json.gz",
+      "reasons": [
+        "peak_memory"
+      ]
+    },
+    "v3-s6-diagram-rgb-filtered-canvas-4": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r1-s3-a1.json.gz",
+      "reasons": [
+        "cpu_per_request",
+        "peak_memory"
+      ]
+    },
+    "v3-s6-diagram-rgb-focus-fill-2": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r1-s9-a1.json.gz",
+      "reasons": [
+        "latency_p95",
+        "peak_memory"
+      ]
+    },
+    "v3-s6-diagram-rgb-fractional-crop-3": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r1-s9-a1.json.gz",
+      "reasons": [
+        "cpu_per_request",
+        "peak_memory"
+      ]
+    },
+    "v3-s6-diagram-rgb-fractional-crop-4": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-arm64-r1-s3-a1.json.gz",
+      "reasons": [
+        "cpu_per_request",
+        "latency_p50",
+        "latency_p95"
+      ]
+    },
+    "v3-s6-diagram-rgb-literal-crop-3": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r2-s11-a1.json.gz",
+      "reasons": [
+        "cpu_per_request",
+        "latency_p50",
+        "latency_p95"
+      ]
+    },
+    "v3-s6-diagram-rgb-long-chain-2": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r1-s5-a1.json.gz",
+      "reasons": [
+        "cpu_per_request",
+        "peak_memory"
+      ]
+    },
+    "v3-s6-diagram-rgb-offset-canvas-1": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r1-s8-a1.json.gz",
+      "reasons": [
+        "peak_memory"
+      ]
+    },
+    "v3-s6-diagram-rgb-rotated-crop-1": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-arm64-r1-s8-a1.json.gz",
+      "reasons": [
+        "cpu_per_request"
+      ]
+    },
+    "v3-s6-diagram-rgb-rotated-crop-3": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-arm64-r1-s4-a1.json.gz",
+      "reasons": [
+        "cpu_per_request"
+      ]
+    },
+    "v3-s6-diagram-rgb-rotated-resize-1": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r1-s5-a1.json.gz",
+      "reasons": [
+        "cpu_per_request",
+        "peak_memory"
+      ]
+    },
+    "v3-s6-diagram-rgb-webp-quality-1": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r1-s0-a1.json.gz",
+      "reasons": [
+        "cpu_per_request",
+        "peak_memory"
+      ]
+    },
+    "v3-s6-diagram-rgb-webp-quality-2": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r1-s1-a1.json.gz",
+      "reasons": [
+        "cpu_per_request",
+        "peak_memory"
+      ]
+    },
+    "v3-s6-diagram-rgb-webp-quality-3": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r1-s2-a1.json.gz",
+      "reasons": [
+        "cpu_per_request",
+        "peak_memory"
+      ]
+    },
+    "v3-s6-diagram-rgb-webp-quality-4": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r1-s3-a1.json.gz",
+      "reasons": [
+        "pixels",
+        "cpu_per_request",
+        "latency_p50",
+        "latency_p95",
+        "peak_memory"
+      ]
+    },
+    "v3-s6-earth-progressive-dpr-2": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r1-s1-a1.json.gz",
+      "reasons": [
+        "cpu_per_request"
+      ]
+    },
+    "v3-s6-earth-progressive-dpr-3": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r1-s5-a1.json.gz",
+      "reasons": [
+        "cpu_per_request"
+      ]
+    },
+    "v3-s6-earth-progressive-filtered-canvas-2": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r1-s5-a1.json.gz",
+      "reasons": [
+        "cpu_per_request",
+        "peak_memory"
+      ]
+    },
+    "v3-s6-earth-progressive-force-3": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r1-s6-a1.json.gz",
+      "reasons": [
+        "cpu_per_request"
+      ]
+    },
+    "v3-s6-earth-progressive-framed-crop-1": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r1-s6-a1.json.gz",
+      "reasons": [
+        "cpu_per_request"
+      ]
+    },
+    "v3-s6-earth-progressive-gravity-fill-2": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r1-s7-a1.json.gz",
+      "reasons": [
+        "cpu_per_request"
+      ]
+    },
+    "v3-s6-earth-progressive-long-chain-1": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r1-s9-a1.json.gz",
+      "reasons": [
+        "cpu_per_request"
+      ]
+    },
+    "v3-s6-earth-progressive-long-chain-4": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r1-s8-a1.json.gz",
+      "reasons": [
+        "cpu_per_request",
+        "peak_memory"
+      ]
+    },
+    "v3-s6-earth-progressive-mirror-resize-3": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r2-s7-a1.json.gz",
+      "reasons": [
+        "cpu_per_request"
+      ]
+    },
+    "v3-s6-earth-progressive-mirror-resize-4": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r1-s8-a1.json.gz",
+      "reasons": [
+        "cpu_per_request"
+      ]
+    },
+    "v3-s6-earth-progressive-offset-canvas-4": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r1-s4-a1.json.gz",
+      "reasons": [
+        "cpu_per_request"
+      ]
+    },
+    "v3-s6-earth-progressive-rotated-crop-1": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r2-s1-a1.json.gz",
+      "reasons": [
+        "peak_memory"
+      ]
+    },
+    "v3-s6-earth-progressive-rotated-crop-3": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r1-s8-a1.json.gz",
+      "reasons": [
+        "cpu_per_request"
+      ]
+    },
+    "v3-s6-earth-progressive-sharpen-1": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r1-s2-a1.json.gz",
+      "reasons": [
+        "cpu_per_request",
+        "peak_memory"
+      ]
+    },
+    "v3-s6-gradient-alpha-blur-sharpen-3": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r1-s1-a1.json.gz",
+      "reasons": [
+        "cpu_per_request",
+        "peak_memory"
+      ]
+    },
+    "v3-s6-gradient-alpha-offset-canvas-3": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r2-s11-a1.json.gz",
+      "reasons": [
+        "peak_memory"
+      ]
+    },
+    "v3-s6-gradient-alpha-sharpen-1": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r1-s0-a1.json.gz",
+      "reasons": [
+        "cpu_per_request"
+      ]
+    },
+    "v3-s6-gradient-alpha-webp-quality-4": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r1-s7-a1.json.gz",
+      "reasons": [
+        "cpu_per_request",
+        "latency_p50",
+        "latency_p95"
+      ]
+    },
+    "v3-s6-gray-ramp-asymmetric-padding-2": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r1-s0-a1.json.gz",
+      "reasons": [
+        "cpu_per_request"
+      ]
+    },
+    "v3-s6-gray-ramp-blur-sharpen-3": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r1-s9-a1.json.gz",
+      "reasons": [
+        "cpu_per_request"
+      ]
+    },
+    "v3-s6-gray-ramp-dpr-1": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r2-s11-a1.json.gz",
+      "reasons": [
+        "peak_memory"
+      ]
+    },
+    "v3-s6-gray-ramp-force-3": {
+      "mode": "pixstride_native",
+      "raw_file": "v3-raw-amd64-r2-s2-a1.json.gz",
+      "reasons": [
+        "peak_memory"
+      ]
+    },
+    "v3-s6-gray-ramp-fractional-crop-2": {
+      "mode": "pixstride_native",
+      "raw_file": "v3-raw-arm64-r2-s10-a1.json.gz",
+      "reasons": [
+        "latency_p95"
+      ]
+    },
+    "v3-s6-gray-ramp-gravity-fill-4": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r1-s2-a1.json.gz",
+      "reasons": [
+        "peak_memory"
+      ]
+    },
+    "v3-s6-gray-ramp-rotated-resize-4": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r2-s11-a1.json.gz",
+      "reasons": [
+        "cpu_per_request"
+      ]
+    },
+    "v3-s6-gray-ramp-smart-fill-4": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r1-s3-a1.json.gz",
+      "reasons": [
+        "cpu_per_request"
+      ]
+    },
+    "v3-s6-gray16-png-blur-sharpen-4": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r1-s7-a1.json.gz",
+      "reasons": [
+        "peak_memory"
+      ]
+    },
+    "v3-s6-gray16-png-filtered-canvas-1": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r1-s3-a1.json.gz",
+      "reasons": [
+        "peak_memory"
+      ]
+    },
+    "v3-s6-gray16-png-filtered-canvas-2": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r1-s10-a1.json.gz",
+      "reasons": [
+        "peak_memory"
+      ]
+    },
+    "v3-s6-gray16-png-filtered-canvas-3": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r1-s0-a1.json.gz",
+      "reasons": [
+        "peak_memory"
+      ]
+    },
+    "v3-s6-gray16-png-framed-crop-4": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r3-s2-a1.json.gz",
+      "reasons": [
+        "cpu_per_request"
+      ]
+    },
+    "v3-s6-gray16-png-literal-crop-1": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r1-s7-a1.json.gz",
+      "reasons": [
+        "cpu_per_request",
+        "latency_p50",
+        "latency_p95",
+        "peak_memory"
+      ]
+    },
+    "v3-s6-gray16-png-long-chain-4": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r1-s3-a1.json.gz",
+      "reasons": [
+        "peak_memory"
+      ]
+    },
+    "v3-s6-gray16-png-rotated-crop-3": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r1-s8-a1.json.gz",
+      "reasons": [
+        "cpu_per_request",
+        "peak_memory"
+      ]
+    },
+    "v3-s6-indexed-palette-blur-2": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-arm64-r1-s10-a1.json.gz",
+      "reasons": [
+        "cpu_per_request",
+        "latency_p50"
+      ]
+    },
+    "v3-s6-indexed-palette-blur-sharpen-3": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r1-s1-a1.json.gz",
+      "reasons": [
+        "cpu_per_request"
+      ]
+    },
+    "v3-s6-indexed-palette-blur-sharpen-4": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r1-s9-a1.json.gz",
+      "reasons": [
+        "cpu_per_request"
+      ]
+    },
+    "v3-s6-indexed-palette-focus-fill-4": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r1-s6-a1.json.gz",
+      "reasons": [
+        "cpu_per_request"
+      ]
+    },
+    "v3-s6-indexed-palette-mirror-resize-2": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-arm64-r2-s11-a1.json.gz",
+      "reasons": [
+        "cpu_per_request"
+      ]
+    },
+    "v3-s6-indexed-palette-mirror-resize-4": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-arm64-r1-s8-a1.json.gz",
+      "reasons": [
+        "cpu_per_request"
+      ]
+    },
+    "v3-s6-indexed-palette-pixelate-3": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r1-s2-a1.json.gz",
+      "reasons": [
+        "cpu_per_request"
+      ]
+    },
+    "v3-s6-indexed-palette-rotated-crop-3": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r1-s9-a1.json.gz",
+      "reasons": [
+        "cpu_per_request",
+        "peak_memory"
+      ]
+    },
+    "v3-s6-indexed-palette-rotated-resize-4": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r1-s4-a1.json.gz",
+      "reasons": [
+        "cpu_per_request"
+      ]
+    },
+    "v3-s6-indexed-palette-smart-fill-3": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r1-s3-a1.json.gz",
+      "reasons": [
+        "cpu_per_request"
+      ]
+    },
+    "v3-s6-oriented-jpeg-asymmetric-padding-3": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r1-s3-a1.json.gz",
+      "reasons": [
+        "cpu_per_request",
+        "latency_p50"
+      ]
+    },
+    "v3-s6-oriented-jpeg-force-4": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r1-s5-a1.json.gz",
+      "reasons": [
+        "cpu_per_request"
+      ]
+    },
+    "v3-s6-oriented-jpeg-mirror-resize-3": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r1-s10-a1.json.gz",
+      "reasons": [
+        "cpu_per_request"
+      ]
+    },
+    "v3-s6-oriented-jpeg-offset-canvas-2": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r1-s1-a1.json.gz",
+      "reasons": [
+        "cpu_per_request"
+      ]
+    },
+    "v3-s6-oriented-jpeg-rotated-crop-3": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r1-s6-a1.json.gz",
+      "reasons": [
+        "cpu_per_request",
+        "latency_p50",
+        "latency_p95"
+      ]
+    },
+    "v3-s6-oriented-jpeg-rotated-resize-1": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r1-s9-a1.json.gz",
+      "reasons": [
+        "peak_memory"
+      ]
+    },
+    "v3-s6-oriented-jpeg-rotated-resize-3": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r1-s7-a1.json.gz",
+      "reasons": [
+        "cpu_per_request",
+        "latency_p50",
+        "latency_p95"
+      ]
+    },
+    "v3-s6-oriented-jpeg-webp-quality-1": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r1-s8-a1.json.gz",
+      "reasons": [
+        "cpu_per_request"
+      ]
+    },
+    "v3-s6-oriented-jpeg-webp-quality-2": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r1-s9-a1.json.gz",
+      "reasons": [
+        "cpu_per_request"
+      ]
+    },
+    "v3-s6-oriented-jpeg-webp-quality-3": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r1-s10-a1.json.gz",
+      "reasons": [
+        "cpu_per_request"
+      ]
+    },
+    "v3-s6-oriented-jpeg-webp-quality-4": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r2-s11-a1.json.gz",
+      "reasons": [
+        "cpu_per_request",
+        "latency_p50",
+        "latency_p95",
+        "peak_memory"
+      ]
+    },
+    "v3-s6-panorama-lossy-blur-sharpen-2": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r2-s0-a1.json.gz",
+      "reasons": [
+        "cpu_per_request"
+      ]
+    },
+    "v3-s6-panorama-lossy-blur-sharpen-3": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-arm64-r1-s10-a1.json.gz",
+      "reasons": [
+        "cpu_per_request"
+      ]
+    },
+    "v3-s6-photo-avif-blur-sharpen-3": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r2-s11-a1.json.gz",
+      "reasons": [
+        "cpu_per_request",
+        "latency_p50",
+        "latency_p95"
+      ]
+    },
+    "v3-s6-photo-avif-canvas-1": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r1-s10-a1.json.gz",
+      "reasons": [
+        "latency_p50",
+        "latency_p95"
+      ]
+    },
+    "v3-s6-photo-avif-fit-1": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r1-s5-a1.json.gz",
+      "reasons": [
+        "cpu_per_request",
+        "latency_p50",
+        "latency_p95"
+      ]
+    },
+    "v3-s6-photo-avif-focus-fill-1": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r2-s4-a1.json.gz",
+      "reasons": [
+        "latency_p50",
+        "latency_p95"
+      ]
+    },
+    "v3-s6-photo-avif-force-1": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r1-s7-a1.json.gz",
+      "reasons": [
+        "latency_p50",
+        "latency_p95"
+      ]
+    },
+    "v3-s6-photo-avif-fractional-crop-1": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-arm64-r1-s10-a1.json.gz",
+      "reasons": [
+        "cpu_per_request",
+        "latency_p50",
+        "latency_p95"
+      ]
+    },
+    "v3-s6-photo-avif-fractional-crop-3": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r1-s8-a1.json.gz",
+      "reasons": [
+        "latency_p50",
+        "latency_p95"
+      ]
+    },
+    "v3-s6-photo-avif-long-chain-1": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r1-s0-a1.json.gz",
+      "reasons": [
+        "cpu_per_request",
+        "latency_p50",
+        "latency_p95"
+      ]
+    },
+    "v3-s6-photo-avif-mirror-resize-1": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r1-s8-a1.json.gz",
+      "reasons": [
+        "cpu_per_request",
+        "latency_p50",
+        "latency_p95"
+      ]
+    },
+    "v3-s6-photo-avif-rotated-crop-1": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-arm64-r2-s11-a1.json.gz",
+      "reasons": [
+        "latency_p50",
+        "latency_p95"
+      ]
+    },
+    "v3-s6-photo-avif-rotated-crop-2": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r1-s2-a1.json.gz",
+      "reasons": [
+        "latency_p50",
+        "latency_p95"
+      ]
+    },
+    "v3-s6-photo-jpeg-asymmetric-padding-3": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r1-s4-a1.json.gz",
+      "reasons": [
+        "cpu_per_request"
+      ]
+    },
+    "v3-s6-photo-jpeg-fractional-crop-1": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r1-s9-a1.json.gz",
+      "reasons": [
+        "cpu_per_request",
+        "latency_p50",
+        "latency_p95"
+      ]
+    },
+    "v3-s6-photo-jpeg-mirror-resize-4": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r1-s9-a1.json.gz",
+      "reasons": [
+        "cpu_per_request",
+        "latency_p50",
+        "latency_p95"
+      ]
+    },
+    "v3-s6-photo-jpeg-offset-canvas-2": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r1-s2-a1.json.gz",
+      "reasons": [
+        "cpu_per_request"
+      ]
+    },
+    "v3-s6-photo-jpeg-rotated-crop-2": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r1-s3-a1.json.gz",
+      "reasons": [
+        "cpu_per_request",
+        "latency_p50",
+        "latency_p95"
+      ]
+    },
+    "v3-s6-photo-jpeg-rotated-resize-3": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r2-s11-a1.json.gz",
+      "reasons": [
+        "cpu_per_request",
+        "latency_p50",
+        "latency_p95"
+      ]
+    },
+    "v3-s6-photo-tiff-force-1": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r1-s10-a1.json.gz",
+      "reasons": [
+        "cpu_per_request"
+      ]
+    },
+    "v3-s6-photo-tiff-jpeg-quality-3": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r3-s0-a1.json.gz",
+      "reasons": [
+        "cpu_per_request"
+      ]
+    },
+    "v3-s6-photo-tiff-rotated-crop-2": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r1-s4-a1.json.gz",
+      "reasons": [
+        "cpu_per_request",
+        "latency_p50",
+        "latency_p95",
+        "peak_memory"
+      ]
+    },
+    "v3-s6-poster-bmp-framed-crop-3": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r1-s1-a1.json.gz",
+      "reasons": [
+        "cpu_per_request"
+      ]
+    },
+    "v3-s6-poster-bmp-offset-canvas-3": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r1-s2-a1.json.gz",
+      "reasons": [
+        "cpu_per_request"
+      ]
+    },
+    "v3-s6-poster-bmp-rotated-resize-3": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r1-s0-a1.json.gz",
+      "reasons": [
+        "cpu_per_request",
+        "latency_p50",
+        "latency_p95"
+      ]
+    },
+    "v3-s6-texture-lossless-avif-quality-4": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r1-s8-a1.json.gz",
+      "reasons": [
+        "cpu_per_request"
+      ]
+    },
+    "v3-s6-texture-lossless-long-chain-4": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r1-s9-a1.json.gz",
+      "reasons": [
+        "cpu_per_request"
+      ]
+    },
+    "v3-s6-vector-curves-asymmetric-padding-4": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r1-s7-a1.json.gz",
+      "reasons": [
+        "peak_memory"
+      ]
+    },
+    "v3-s6-vector-curves-fractional-crop-2": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r1-s5-a1.json.gz",
+      "reasons": [
+        "peak_memory"
+      ]
+    },
+    "v3-s6-vector-curves-jpeg-quality-1": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r1-s2-a1.json.gz",
+      "reasons": [
+        "peak_memory"
+      ]
+    },
+    "v3-s6-vector-curves-jpeg-quality-2": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r1-s3-a1.json.gz",
+      "reasons": [
+        "peak_memory"
+      ]
+    },
+    "v3-s6-vector-curves-jpeg-quality-3": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r1-s4-a1.json.gz",
+      "reasons": [
+        "peak_memory"
+      ]
+    },
+    "v3-s6-vector-curves-jpeg-quality-4": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r1-s5-a1.json.gz",
+      "reasons": [
+        "peak_memory"
+      ]
+    },
+    "v3-s6-vector-curves-smart-fill-2": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r1-s3-a1.json.gz",
+      "reasons": [
+        "peak_memory"
+      ]
+    },
+    "v3-s6-vector-curves-smart-fill-4": {
+      "mode": "pixstride_default",
+      "raw_file": "v3-raw-amd64-r1-s4-a1.json.gz",
+      "reasons": [
+        "peak_memory"
+      ]
+    }
+  },
+  "maximum_possible_wins": 9744,
+  "observed_distinct_cases": 1200,
+  "protocol_version": "3.2",
+  "raw_reports": [
+    {
+      "raw_file": "v3-raw-amd64-r1-s0-a1.json.gz",
+      "raw_sha256": "57e3cf20785955cc0680e036b92cf360821e607769998667f3be000bf082e86e"
+    },
+    {
+      "raw_file": "v3-raw-amd64-r1-s1-a1.json.gz",
+      "raw_sha256": "fbecf7f68ea7f544dec4035eda80e1b681e5bc3262ba756163076e4d20c44590"
+    },
+    {
+      "raw_file": "v3-raw-amd64-r1-s10-a1.json.gz",
+      "raw_sha256": "e5ebc611ae5d3e9addfa6ea096096cf4280312f7831a835263cbfc978854b9f0"
+    },
+    {
+      "raw_file": "v3-raw-amd64-r1-s2-a1.json.gz",
+      "raw_sha256": "c5c61328c39124333f82d2b9e7399f70f65485fdaf61208bf281f2cfcd40b62b"
+    },
+    {
+      "raw_file": "v3-raw-amd64-r1-s3-a1.json.gz",
+      "raw_sha256": "98564d8dbd1c38482afc8d5860c2723295a0fc6cff6a4d38fdefa339e2fe8408"
+    },
+    {
+      "raw_file": "v3-raw-amd64-r1-s4-a1.json.gz",
+      "raw_sha256": "2b00737986e7041245185f833a5bc41ef539d7a783164212b7b265e0007acba1"
+    },
+    {
+      "raw_file": "v3-raw-amd64-r1-s5-a1.json.gz",
+      "raw_sha256": "4e1f4ba8f5df59b84dcd31487edaae3b1db7d7051a22f570884eac3c67710295"
+    },
+    {
+      "raw_file": "v3-raw-amd64-r1-s6-a1.json.gz",
+      "raw_sha256": "2d54d63cd75157f7182cd7358e89320037ceadcede5c7747ac9e910b8f704e02"
+    },
+    {
+      "raw_file": "v3-raw-amd64-r1-s7-a1.json.gz",
+      "raw_sha256": "71c4648f41796e7c04e52a5d513873cb5f0e1b4af5be1e6fbcb80c60906c7003"
+    },
+    {
+      "raw_file": "v3-raw-amd64-r1-s8-a1.json.gz",
+      "raw_sha256": "350240e4a4e03c396a789865c141162da7afd127c79e8ac56934183a7cecc13e"
+    },
+    {
+      "raw_file": "v3-raw-amd64-r1-s9-a1.json.gz",
+      "raw_sha256": "48a3f142ce3333ca5c8f62a9d4d3da48618271f7e21f4793ce000473a0b4735a"
+    },
+    {
+      "raw_file": "v3-raw-amd64-r2-s0-a1.json.gz",
+      "raw_sha256": "ae3d94d72f340d1694242959a8c1544b97b2cf66e2c63cc02f414f7e965b9672"
+    },
+    {
+      "raw_file": "v3-raw-amd64-r2-s1-a1.json.gz",
+      "raw_sha256": "e967ffa1c117c90f39b06d699fa8d9cba71ad8bc92a36602324b5c8c762f1f20"
+    },
+    {
+      "raw_file": "v3-raw-amd64-r2-s10-a1.json.gz",
+      "raw_sha256": "7090e8c3c27f22f5d88d1314a09abbd1dbb9ad042f85c49005fcc02f35bed279"
+    },
+    {
+      "raw_file": "v3-raw-amd64-r2-s11-a1.json.gz",
+      "raw_sha256": "fb6f294e530053b06ab76271e674964100f71bb28ce6811280c16e418efe4939"
+    },
+    {
+      "raw_file": "v3-raw-amd64-r2-s2-a1.json.gz",
+      "raw_sha256": "9042a7f6cf5ba8353f9ecd58922e3337cd287db8be902ddfc545807f34e62153"
+    },
+    {
+      "raw_file": "v3-raw-amd64-r2-s3-a1.json.gz",
+      "raw_sha256": "703c8bc552f40a28b77bfcf9fcfe6f5138ed980a85363f3cfc3e3a3520f89ccb"
+    },
+    {
+      "raw_file": "v3-raw-amd64-r2-s4-a1.json.gz",
+      "raw_sha256": "6a57af28d42428313df6d7a1f35f91868ee58d77a0ead3a04771030bb7795b4f"
+    },
+    {
+      "raw_file": "v3-raw-amd64-r2-s5-a1.json.gz",
+      "raw_sha256": "7cf6b790e0a19747eaaca7ea706e19d70822d9bc81798edac457760d900a7a34"
+    },
+    {
+      "raw_file": "v3-raw-amd64-r2-s6-a1.json.gz",
+      "raw_sha256": "fb4d46d7127fcc8af673800748d24dc9228221912b548d350444fe16adaf67da"
+    },
+    {
+      "raw_file": "v3-raw-amd64-r2-s7-a1.json.gz",
+      "raw_sha256": "54232a2de460f63371c4ac084f63bf3e8f78fa99c15722a3e9fe10aa6766e6e3"
+    },
+    {
+      "raw_file": "v3-raw-amd64-r2-s8-a1.json.gz",
+      "raw_sha256": "bff75045c4be0be45745ef731c20d5efdf5f797818483042c6a81021db5a211b"
+    },
+    {
+      "raw_file": "v3-raw-amd64-r2-s9-a1.json.gz",
+      "raw_sha256": "247e1b8339c6ce4a71c085ef493dffac4f02f85e4191021864dc0fb4ab7d08c5"
+    },
+    {
+      "raw_file": "v3-raw-amd64-r3-s0-a1.json.gz",
+      "raw_sha256": "e60f46924950b5f21cbdfcd55b24fc29bea4c9b34ab69a819ebf94359ef13ed7"
+    },
+    {
+      "raw_file": "v3-raw-amd64-r3-s1-a1.json.gz",
+      "raw_sha256": "cfd207eb669135c507624e234c0fe932bec4df8e4f604ac394db846d282a1b5f"
+    },
+    {
+      "raw_file": "v3-raw-amd64-r3-s10-a1.json.gz",
+      "raw_sha256": "ab8b2e7c0b753b75adc1d61b9974baccccb3c758e5ad1b154115b9a6af7d8c70"
+    },
+    {
+      "raw_file": "v3-raw-amd64-r3-s11-a1.json.gz",
+      "raw_sha256": "72015b13edebd802053afb8b92840f80422301a5aa3736352f878b8014fa5318"
+    },
+    {
+      "raw_file": "v3-raw-amd64-r3-s2-a1.json.gz",
+      "raw_sha256": "40865213f4904ed0019190aa57af962531e70e5dee5fc680ffdae5de3fd9aa56"
+    },
+    {
+      "raw_file": "v3-raw-amd64-r3-s3-a1.json.gz",
+      "raw_sha256": "a49e084e7eec5e7570434ad65931e86cbfd972e2205e21a964fee98fe5cd5582"
+    },
+    {
+      "raw_file": "v3-raw-amd64-r3-s4-a1.json.gz",
+      "raw_sha256": "f0f342fed7c7dcc2a07423e1d681b61e0c630f1485684fe798f80e080720b17a"
+    },
+    {
+      "raw_file": "v3-raw-amd64-r3-s5-a1.json.gz",
+      "raw_sha256": "e57b729c5e6b235a54093e509816a1deb5f9468932306d1ac8006d185024ea87"
+    },
+    {
+      "raw_file": "v3-raw-amd64-r3-s6-a1.json.gz",
+      "raw_sha256": "ed3f7dde9316a28a61313bb0671dbec5c78fe4766bc0e12cf7dbec748e9b982c"
+    },
+    {
+      "raw_file": "v3-raw-amd64-r3-s7-a1.json.gz",
+      "raw_sha256": "2ddb268b5556ffe09030a89da7f919cef5caa18b8423a79abe9e1013b5e89836"
+    },
+    {
+      "raw_file": "v3-raw-amd64-r3-s8-a1.json.gz",
+      "raw_sha256": "98a5c601c020a2d596e31770688e8d6856335118871c0e4eccb289154900cc14"
+    },
+    {
+      "raw_file": "v3-raw-amd64-r3-s9-a1.json.gz",
+      "raw_sha256": "d8f7cd385e6ada2adda47d3590e92dcb13759c060fcd26f8986d54b2675c2d25"
+    },
+    {
+      "raw_file": "v3-raw-arm64-r1-s0-a1.json.gz",
+      "raw_sha256": "d8dfca256dc1ebf79d1e2869b0135344bb0eff946a0c7a43b59b33d7d6c5a644"
+    },
+    {
+      "raw_file": "v3-raw-arm64-r1-s1-a1.json.gz",
+      "raw_sha256": "ace2ca93dcc8e6e8445711e974bf026135d25655d4e0d4fd0b7efd554e94a55f"
+    },
+    {
+      "raw_file": "v3-raw-arm64-r1-s10-a1.json.gz",
+      "raw_sha256": "afba4173e2440272ce87df176c6dad491cb6f7b5bb397a8263c96dd2686e106f"
+    },
+    {
+      "raw_file": "v3-raw-arm64-r1-s2-a1.json.gz",
+      "raw_sha256": "fdd06afb5106c9e01511b39637f12c38078e6150796d55c64a829ac9711e81f4"
+    },
+    {
+      "raw_file": "v3-raw-arm64-r1-s3-a1.json.gz",
+      "raw_sha256": "89f28c910ed6437e33d6db0eb79f759927286eab73e61dee551f7eb3fc15d3c1"
+    },
+    {
+      "raw_file": "v3-raw-arm64-r1-s4-a1.json.gz",
+      "raw_sha256": "7dae46e7307b01cc11e551e7883c3d2dd1d7981cf49c4d51559f2039ae06af4e"
+    },
+    {
+      "raw_file": "v3-raw-arm64-r1-s5-a1.json.gz",
+      "raw_sha256": "543a1fae775568adeaead10620b2f915037079282d9cc770b161920c4c6b6eb7"
+    },
+    {
+      "raw_file": "v3-raw-arm64-r1-s6-a1.json.gz",
+      "raw_sha256": "36ca7063e31a4f19e8029b762e71e75cf76eb419c9351034645652959b6e67ce"
+    },
+    {
+      "raw_file": "v3-raw-arm64-r1-s7-a1.json.gz",
+      "raw_sha256": "1eeeaefb2a5184fb24ffaa3a38943687d3b83f0bf872e94b8dc7f7aca5ee0431"
+    },
+    {
+      "raw_file": "v3-raw-arm64-r1-s8-a1.json.gz",
+      "raw_sha256": "2b2382809763090ef45419113257195f014084e3ab1aa69e211b84eda25c784f"
+    },
+    {
+      "raw_file": "v3-raw-arm64-r1-s9-a1.json.gz",
+      "raw_sha256": "8644786fcd46d44061b261413f7df16cf47862102451d63de6fd28b1dae79d19"
+    },
+    {
+      "raw_file": "v3-raw-arm64-r2-s0-a1.json.gz",
+      "raw_sha256": "7f29618f432e1bc3cb0087839915b8ed11bd131bfc9cf92cbdb824322acfa26c"
+    },
+    {
+      "raw_file": "v3-raw-arm64-r2-s1-a1.json.gz",
+      "raw_sha256": "c5626e60af0bba5d21c2c9fe72e1b900645688d935840ca29fe29b6b226d8f3e"
+    },
+    {
+      "raw_file": "v3-raw-arm64-r2-s10-a1.json.gz",
+      "raw_sha256": "2cfe73f08d2c0517abc7d95987b85fdafe50ecb2643fee8fa65d42de6913dd83"
+    },
+    {
+      "raw_file": "v3-raw-arm64-r2-s11-a1.json.gz",
+      "raw_sha256": "6d593bf28a105e842d2473092e4898e3d14ff4d3b5fdd0f5f431c66758fd73be"
+    },
+    {
+      "raw_file": "v3-raw-arm64-r2-s2-a1.json.gz",
+      "raw_sha256": "29e4122ee705107d2bcc8a5116f113268d9269c95a18827d9ab32b3554925245"
+    },
+    {
+      "raw_file": "v3-raw-arm64-r2-s3-a1.json.gz",
+      "raw_sha256": "5aebad62e60fa74edfe43572ebbe85a52da541cb7fc61eef9296578c1f419c47"
+    },
+    {
+      "raw_file": "v3-raw-arm64-r2-s4-a1.json.gz",
+      "raw_sha256": "64a05004dbbeb9992d96d9d475329d782c506bc467a0830c5a61fb67245fae4b"
+    },
+    {
+      "raw_file": "v3-raw-arm64-r2-s5-a1.json.gz",
+      "raw_sha256": "1a71eff747adabe53094c54b969b4a03c86a29c674d93e592404b705edc1fdae"
+    },
+    {
+      "raw_file": "v3-raw-arm64-r2-s6-a1.json.gz",
+      "raw_sha256": "30e9c3456c79680a0a8dbfad6226202c3d3379f9e1874743f356f3d60c979a01"
+    },
+    {
+      "raw_file": "v3-raw-arm64-r2-s7-a1.json.gz",
+      "raw_sha256": "f0b9ed411a45c47082c6a053dd841ea5133862a3d45fc635997c31adf2182c36"
+    },
+    {
+      "raw_file": "v3-raw-arm64-r2-s8-a1.json.gz",
+      "raw_sha256": "5ca70b6221e2fd8705cac8e4b35ebc16bb15eaab3437d29b22b6d7d5c77f9a7d"
+    },
+    {
+      "raw_file": "v3-raw-arm64-r2-s9-a1.json.gz",
+      "raw_sha256": "c9bce4cb5e75e642f660b3fbe63de30538601580ffffd0e2c1422287fcd05b29"
+    },
+    {
+      "raw_file": "v3-raw-arm64-r3-s0-a1.json.gz",
+      "raw_sha256": "fd08ce0166ed96abbb3eb786e90471f6a4cb1b6c51676f242a55c6d3e0752010"
+    },
+    {
+      "raw_file": "v3-raw-arm64-r3-s1-a1.json.gz",
+      "raw_sha256": "40ef7b9844d225b2e271aadf391a41d2f202fa0a280df0d675856c68cbc935a2"
+    },
+    {
+      "raw_file": "v3-raw-arm64-r3-s10-a1.json.gz",
+      "raw_sha256": "6873030bc0c3e716507a51737828e24e422437a7e20a68690561b998d27d50e5"
+    },
+    {
+      "raw_file": "v3-raw-arm64-r3-s11-a1.json.gz",
+      "raw_sha256": "b28f0197c0908b449b364b5cf0ef4395f2229b685bf3edea0707cf766a99f2f8"
+    },
+    {
+      "raw_file": "v3-raw-arm64-r3-s2-a1.json.gz",
+      "raw_sha256": "843581f71fa2aa5330729abaa2cd66c0257f27cd128f81dd51d3c8291c8d4f7e"
+    },
+    {
+      "raw_file": "v3-raw-arm64-r3-s3-a1.json.gz",
+      "raw_sha256": "367ad23b08ea97459c337957a6a300ddcf56198f209d05d3efe7ea5f6ed816be"
+    },
+    {
+      "raw_file": "v3-raw-arm64-r3-s4-a1.json.gz",
+      "raw_sha256": "2db090ef0baa160662cd189dc5ebd51f5ad5c02c8abf4fe26bd960f0239d88ef"
+    },
+    {
+      "raw_file": "v3-raw-arm64-r3-s5-a1.json.gz",
+      "raw_sha256": "3cb245a5ef8ac856f7addcd0679c81bdcfed1f45ed7f7cfa528f3d3f99967e18"
+    },
+    {
+      "raw_file": "v3-raw-arm64-r3-s6-a1.json.gz",
+      "raw_sha256": "ce07df71b668e45e38242d80a465ea5438bf44aba5cd2b1f205951b3219ffaae"
+    },
+    {
+      "raw_file": "v3-raw-arm64-r3-s7-a1.json.gz",
+      "raw_sha256": "8c84ab94283b739879a0d18662062f6296df6c956672937e6edeef7ac7f77cb9"
+    },
+    {
+      "raw_file": "v3-raw-arm64-r3-s8-a1.json.gz",
+      "raw_sha256": "76aa7d77b1d0dc8df90f89e8097e417c1e8fcfa0f1ad4579cc63b8201869008e"
+    },
+    {
+      "raw_file": "v3-raw-arm64-r3-s9-a1.json.gz",
+      "raw_sha256": "9781df8767331bf3cc0729f6fefa9a9576b7e8e59d2eb548a9332c30abedf74b"
+    }
+  ],
+  "report_count": 70,
+  "required_distinct_wins": 9001,
+  "retained_timed_requests": 504000,
+  "scope": "intermediate candidate, partial collection",
+  "total_planned_cases": 10000,
+  "workflow_url": "https://github.com/lansbe/pixstride/actions/runs/47251433564"
+}

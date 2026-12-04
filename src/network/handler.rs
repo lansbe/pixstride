@@ -3,15 +3,35 @@ use crate::{fetch, local::LocalRoot, pipeline, protocol, request};
 use std::time::{Duration, Instant};
 
 const MAX_SOURCE: usize = 64 * 1024 * 1024;
-pub(crate) enum Source {
+enum Source {
     Local(crate::Buffer),
     Remote(Vec<u8>),
+    #[cfg(feature = "native-codecs")]
+    LocalWorker(crate::local::LocalFile),
 }
+
 impl Source {
-    fn bytes_mut(&mut self) -> &mut [u8] {
+    fn len(&self) -> usize {
         match self {
-            Self::Local(b) => b.as_mut_slice(),
-            Self::Remote(b) => b,
+            Self::Local(bytes) => bytes.len(),
+            Self::Remote(bytes) => bytes.len(),
+            #[cfg(feature = "native-codecs")]
+            Self::LocalWorker(file) => file.len(),
+        }
+    }
+
+    fn process(
+        self,
+        request: &request::Request,
+        watermark: &crate::watermark::Config,
+    ) -> Result<pipeline::Processed, crate::Error> {
+        match self {
+            Self::Local(bytes) => pipeline::process(bytes, request, watermark),
+            Self::Remote(bytes) => pipeline::process(bytes, request, watermark),
+            #[cfg(feature = "native-codecs")]
+            Self::LocalWorker(file) => {
+                crate::processing::native::process_local(file, request, watermark)
+            }
         }
     }
 }
@@ -153,14 +173,27 @@ pub(super) fn handle(
         );
     }
     let started = Instant::now();
-    let (mut source, transfers, upstream, new_connections, modified, origin_cache) =
+    let (source, transfers, upstream, new_connections, modified, origin_cache) =
         if request.source.starts_with("local:///") {
             match root
                 .as_ref()
                 .ok_or_else(|| "local sources are disabled".to_string())
-                .and_then(|root| root.read_with_modified(&request.source))
-            {
-                Ok((b, modified)) => (Source::Local(b), 0, 0, 0, modified, None),
+                .and_then(|root| {
+                    let file = root.open_source(&request.source)?;
+                    let modified = file.modified();
+                    // Small sources fit in one upload. For larger sources already
+                    // bound for a worker, keep only the pinned file while queued.
+                    // A configured fallback still needs source-read errors here.
+                    #[cfg(feature = "native-codecs")]
+                    if file.len() >= 256 * 1024
+                        && settings.fallback.is_none()
+                        && (request.extra.native || file.needs_worker(&request)?)
+                    {
+                        return Ok((Source::LocalWorker(file), modified));
+                    }
+                    Ok((Source::Local(file.read()?), modified))
+                }) {
+                Ok((b, modified)) => (b, 0, 0, 0, modified, None),
                 Err(e) => {
                     if let Some((loaded, code)) = fallback(settings, 422) {
                         fallback_status = Some(code);
@@ -229,7 +262,8 @@ pub(super) fn handle(
                 }
             }
         };
-    if source.bytes_mut().len() > request.extra.max_source_bytes {
+    let origin_length = source.len();
+    if origin_length > request.extra.max_source_bytes {
         return failure(
             socket,
             context.head,
@@ -247,11 +281,9 @@ pub(super) fn handle(
     };
     let queue_ms = queued.elapsed().as_secs_f64() * 1000.0;
     let processing = Instant::now();
-    let origin_length = source.bytes_mut().len();
-    let output = pipeline::process(source.bytes_mut(), &request, watermark);
+    let output = source.process(&request, watermark);
     let process_ms = processing.elapsed().as_secs_f64() * 1000.0;
     drop(lock);
-    drop(source);
     match output {
         Ok(out) => {
             let mut extra=format!("Server-Timing: fetch;dur={fetch_ms:.3}, queue;dur={queue_ms:.3}, engine;dur={process_ms:.3}\r\nX-Image-Engine: pixstride\r\nX-Upstream-Transfers: {transfers}\r\nX-Upstream-Bytes: {upstream}\r\nX-Image-Width: {}\r\nX-Image-Height: {}\r\n",out.width,out.height);

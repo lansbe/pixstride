@@ -1,0 +1,73 @@
+name: Build benchmark V3 candidate images
+on: workflow_call
+permissions:
+  contents: read
+jobs:
+  build:
+    name: Build candidate once on native ${{ matrix.arch }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 120
+    env:
+      BENCHMARK_ARCH: ${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Build exact committed source with full application checks
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test -z "$(git status --porcelain)"
+          docker build --pull --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --iidfile "$RUNNER_TEMP/image-id.txt" -t pixstride:v3-candidate .
+          python3 scripts/benchmark_v2_candidate.py manifest \
+            --image "$(cat "$RUNNER_TEMP/image-id.txt")" --revision "$GITHUB_SHA" \
+            --architecture "$BENCHMARK_ARCH" --output "$RUNNER_TEMP/manifest.json"
+          docker save "$(cat "$RUNNER_TEMP/image-id.txt")" | gzip -1 > "$RUNNER_TEMP/image.tar.gz"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: v3-candidate-image-${{ matrix.arch }}
+          path: ${{ runner.temp }}/image.tar.gz
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: v3-candidate-manifest-${{ matrix.arch }}
+          path: |
+            ${{ runner.temp }}/manifest.json
+            ${{ runner.temp }}/image-id.txt
+          if-no-files-found: warn
+          retention-days: 90
+  pins:
+    name: Bind both native images to the clean harness source
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          pattern: v3-candidate-manifest-*
+          path: ${{ runner.temp }}/manifests
+      - name: Generate explicit unreleased pins outside the source checkout
+        run: |
+          python3 scripts/benchmark_v3_candidate.py \
+            --manifests "$RUNNER_TEMP"/manifests/v3-candidate-manifest-*/manifest.json \
+            --revision "$GITHUB_SHA" --output "$RUNNER_TEMP/candidate-pins.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: v3-candidate-pins
+          path: ${{ runner.temp }}/candidate-pins.json
+          if-no-files-found: error
+          retention-days: 90

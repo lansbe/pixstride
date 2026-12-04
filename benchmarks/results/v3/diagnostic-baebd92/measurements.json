@@ -1,0 +1,143 @@
+{
+  "candidate_revision": "baebd928029d3e662ffcdebc50fb964f2380f50a",
+  "baseline_revision": "466e3f8e5e9621f48c381e6f9ae492f339fc99ac",
+  "candidate_arm64": "sha256:3523beb581b6c9dcfbbd2f493f4325f96ca78df28eecfa11dcca6db0ee168072",
+  "baseline_arm64": "sha256:daeff39475a97368bf2a930d7173370765464902fc7bc819600262391d1e7861",
+  "imgproxy": "darthsim/imgproxy:v4.0.25@sha256:cad8bfc8031d75efaeab622454f62a3e10dd1fe3a21056d40ab67aed812388cb",
+  "catalog_sha256": "8af20ebd9bf58d50ade8876ee214e81b19405dbab6a4d6fbeebe7df47d0490ca",
+  "protocol": "3.2",
+  "catalog_responses": 10000,
+  "prior_catalog": "../diagnostic-466e3f8/measurements.json",
+  "changed_outputs": {
+    "file": "changed-outputs.json.gz",
+    "uncompressed_sha256": "7263012feda3a2a6e51bb8f5058528999856919163cde7bed69a0247ab8a46f7"
+  },
+  "catalog_hashes": {
+    "file": "catalog-hashes.json.gz",
+    "uncompressed_sha256": "71483e7f7d6ddfcd429c3bc9613da28ae9cac9d7a82b57927bf920791de5d520"
+  },
+  "pixel_qualified_cases": 9961,
+  "route_hash_order": [
+    "r24_default",
+    "r25_default",
+    "r24_native",
+    "r25_native"
+  ],
+  "route_workloads": 3490,
+  "both_routes": {
+    "file": "both-routes.json.gz",
+    "uncompressed_sha256": "aa4f0ddb00508d2484e2087e8a72026241023644caccee012958523c0de03841"
+  },
+  "paired": {
+    "file": "paired-timing.json.gz",
+    "uncompressed_sha256": "6d88a5c972be3271ae6eac1c5ffddd7205c840914443232392ac4c86c77c4147"
+  },
+  "paired_groups": {
+    "jpeg-pairs-target": {
+      "cases": 48,
+      "cpu_reduction_percent": 7.762604197057971,
+      "latency_reduction_percent": 7.453960781767776,
+      "peak_reduction_mib": 0.18359375
+    },
+    "webp-lossless-target": {
+      "cases": 32,
+      "cpu_reduction_percent": 7.5582738010101185,
+      "latency_reduction_percent": 8.498876194475452,
+      "peak_reduction_mib": 0.048828125
+    }
+  },
+  "paired_method": "Two fresh ARM64 services, two warm-ups each, six alternating four-request batches per service and case. CPU/request from cgroup, wall latency from HTTP, memory from lifetime cgroup peak. Relative to R24.",
+  "imgproxy_diagnostic": {
+    "file": {
+      "file": "direct-imgproxy.json.gz",
+      "uncompressed_sha256": "cf8c7eaec5b583cb2cd6ed9d5d530949a2a483fba969174cb3b4d396b96d34cd"
+    },
+    "total": 60,
+    "all_metrics": 51,
+    "timed_responses": 4320,
+    "groups": {
+      "progressive": {
+        "ids": [
+          "v3-s2-earth-progressive-avif-quality-1",
+          "v3-s5-earth-progressive-force-1",
+          "v3-s2-earth-progressive-smart-fill-3",
+          "v3-s2-earth-progressive-dpr-1",
+          "v3-s2-earth-progressive-smart-fill-4",
+          "v3-s6-earth-progressive-avif-quality-4",
+          "v3-s4-earth-progressive-gravity-fill-3",
+          "v3-s6-earth-progressive-asymmetric-padding-2",
+          "v3-s4-earth-progressive-avif-quality-2",
+          "v3-s5-earth-progressive-offset-fill-2",
+          "v3-s5-earth-progressive-blur-sharpen-3",
+          "v3-s2-earth-progressive-fractional-crop-3",
+          "v3-s5-earth-progressive-webp-quality-1",
+          "v3-s5-earth-progressive-offset-fill-3",
+          "v3-s4-earth-progressive-sharpen-2",
+          "v3-s3-earth-progressive-avif-quality-1"
+        ],
+        "joint_wins": 15
+      },
+      "sequential": {
+        "ids": [
+          "v3-s5-photo-jpeg-offset-canvas-4",
+          "v3-s4-oriented-jpeg-gravity-fill-2",
+          "v3-s5-photo-jpeg-jpeg-quality-3",
+          "v3-s5-oriented-jpeg-gravity-fill-1",
+          "v3-s2-oriented-jpeg-fractional-crop-4",
+          "v3-s4-oriented-jpeg-dpr-1",
+          "v3-s6-photo-jpeg-asymmetric-padding-3",
+          "v3-s5-photo-jpeg-jpeg-quality-2",
+          "v3-s4-oriented-jpeg-rotated-resize-1",
+          "v3-s1-photo-jpeg-smart-fill-1",
+          "v3-s6-photo-jpeg-rotated-resize-2",
+          "v3-s4-oriented-jpeg-gravity-fill-4",
+          "v3-s3-oriented-jpeg-force-4",
+          "v3-s2-photo-jpeg-long-chain-4",
+          "v3-s3-photo-jpeg-offset-fill-2",
+          "v3-s2-oriented-jpeg-pixelate-4"
+        ],
+        "joint_wins": 9
+      },
+      "avif": {
+        "ids": [
+          "v3-s4-indexed-palette-avif-quality-4",
+          "v3-s6-panorama-lossy-canvas-4",
+          "v3-s1-texture-lossless-offset-fill-3",
+          "v3-s4-texture-lossless-fractional-crop-3",
+          "v3-s5-texture-lossless-long-chain-4",
+          "v3-s4-diagram-rgb-force-3",
+          "v3-s4-texture-lossless-filtered-canvas-4",
+          "v3-s3-diagram-rgb-avif-quality-3",
+          "v3-s4-animated-gif-fractional-crop-3",
+          "v3-s4-diagram-rgb-framed-crop-3",
+          "v3-s3-alpha-webp-offset-canvas-4",
+          "v3-s6-texture-lossless-smart-fill-4",
+          "v3-s2-panorama-lossy-sharpen-3",
+          "v3-s3-vector-curves-mirror-resize-4",
+          "v3-s2-alpha-webp-sharpen-1",
+          "v3-s5-oriented-jpeg-anisotropic-zoom-3"
+        ],
+        "joint_wins": 15
+      },
+      "webp": {
+        "ids": [
+          "v3-s5-animated-gif-webp-quality-2",
+          "v3-s3-diagram-rgb-blur-sharpen-4",
+          "v3-s4-photo-tiff-sharpen-3",
+          "v3-s1-poster-bmp-smart-fill-3",
+          "v3-s2-vector-curves-asymmetric-padding-2",
+          "v3-s5-gradient-alpha-webp-quality-3",
+          "v3-s5-animated-gif-pixelate-2",
+          "v3-s5-indexed-palette-pixelate-4",
+          "v3-s1-vector-curves-blur-1",
+          "v3-s6-oriented-jpeg-offset-fill-2",
+          "v3-s3-vector-curves-focus-fill-3",
+          "v3-s4-animated-gif-pixelate-3"
+        ],
+        "joint_wins": 12
+      }
+    },
+    "scope": "One ARM64 repetition of both routing modes on the same 60 previously CPU-blocked cases used for R21 and R23."
+  },
+  "native_campaign": "https://github.com/lansbe/pixstride/actions/runs/47278961745"
+}

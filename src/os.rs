@@ -33,13 +33,13 @@ impl InputFile {
         self.read_limited(crate::MAX_FILE)
     }
     pub fn read_limited(&self, limit: usize) -> Result<Buffer, Error> {
-        crate::local::read_checked_limit(
+        crate::local::LocalFile::new(
             self.file
                 .try_clone()
                 .map_err(|_| "cannot clone source handle")?,
             limit as u64,
-            || {},
         )
+        .and_then(|file| file.read())
         .map_err(|_| "cannot read source safely")
     }
 }

@@ -56,7 +56,7 @@ class DocumentationTests(unittest.TestCase):
     def setUp(self):
         self.directory = tempfile.TemporaryDirectory(prefix="pixstride-project-test-")
         self.root = Path(self.directory.name)
-        for name in ("Cargo.toml", "Cargo.lock", "README.md", "SECURITY.md", "CHANGELOG.md", "CONTRIBUTING.md", "COMPATIBILITY.md", "BENCHMARKS.md", "BENCHMARKS_V2.md", "LICENSE", "THIRD_PARTY_NOTICES.md"):
+        for name in ("Cargo.toml", "Cargo.lock", "README.md", "SECURITY.md", "CHANGELOG.md", "CONTRIBUTING.md", "COMPATIBILITY.md", "BENCHMARKS.md", "BENCHMARKS_V2.md", "BENCHMARKS_V3.md", "LICENSE", "THIRD_PARTY_NOTICES.md"):
             shutil.copyfile(ROOT / name, self.root / name)
         shutil.copytree(ROOT / "src", self.root / "src")
         shutil.copytree(ROOT / "benchmarks", self.root / "benchmarks")
@@ -69,6 +69,7 @@ class DocumentationTests(unittest.TestCase):
         shutil.copyfile(ROOT / '.github/workflows/benchmark-v1.yml', self.root / '.github/workflows/benchmark-v1.yml')
         shutil.copyfile(ROOT / '.github/workflows/benchmark-candidate.yml', self.root / '.github/workflows/benchmark-candidate.yml')
         shutil.copyfile(ROOT / '.github/workflows/benchmark-v2-candidate.yml', self.root / '.github/workflows/benchmark-v2-candidate.yml')
+        shutil.copyfile(ROOT / '.github/workflows/benchmark-v3.yml', self.root / '.github/workflows/benchmark-v3.yml')
         shutil.copyfile(ROOT / '.github/workflows/allocator-diagnostics.yml', self.root / '.github/workflows/allocator-diagnostics.yml')
         (self.root / 'scripts').mkdir()
         shutil.copyfile(ROOT / 'scripts/benchmark_fixtures.py', self.root / 'scripts/benchmark_fixtures.py')

@@ -17,6 +17,18 @@ pub(crate) fn compress(input: &[u8]) -> Result<Vec<u8>, Error> {
 }
 
 fn compress_bounded(input: &[u8], limit: usize) -> Result<Vec<u8>, Error> {
+    let mut output = Vec::new();
+    append_zlib(input, &mut output, limit, 0)?;
+    Ok(output)
+}
+
+/// Append one bounded stream and reserve room for the container's trailer.
+pub(crate) fn append_zlib(
+    input: &[u8],
+    output: &mut Vec<u8>,
+    limit: usize,
+    trailer: usize,
+) -> Result<(), Error> {
     if input.len() > MAX_FILE || limit < 8 {
         return Err("PNG: data or output budget exceeds limit");
     }
@@ -29,27 +41,27 @@ fn compress_bounded(input: &[u8], limit: usize) -> Result<Vec<u8>, Error> {
         unsafe { ffi::libdeflate_zlib_compress_bound(compressor.0.as_ptr(), input.len()) }
             .min(limit)
             .min(MAX_ZLIB);
-    let mut output = Vec::new();
+    let start = output.len();
     output
-        .try_reserve_exact(capacity)
+        .try_reserve_exact(capacity.checked_add(trailer).ok_or("PNG: size overflow")?)
         .map_err(|_| "PNG: allocation failed")?;
-    output.resize(capacity, 0);
-    // SAFETY: input/output are disjoint live byte slices of the supplied sizes.
-    // libdeflate returns zero without exceeding the destination on insufficient space.
+    // SAFETY: the output tail has at least capacity writable bytes. libdeflate
+    // initializes the first written bytes without reading the destination.
     let written = unsafe {
         ffi::libdeflate_zlib_compress(
             compressor.0.as_ptr(),
             input.as_ptr().cast(),
             input.len(),
-            output.as_mut_ptr().cast(),
-            output.len(),
+            output.spare_capacity_mut().as_mut_ptr().cast(),
+            capacity,
         )
     };
-    if written == 0 || written > output.len() {
+    if written == 0 || written > capacity {
         return Err("PNG: compressed output exceeds limit");
     }
-    output.truncate(written);
-    Ok(output)
+    // SAFETY: start bytes were initialized on entry and libdeflate initialized written more.
+    unsafe { output.set_len(start + written) };
+    Ok(())
 }
 
 #[cfg(test)]

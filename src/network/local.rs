@@ -2,9 +2,9 @@
 //!
 //! Each relative path component is opened with `O_NOFOLLOW`. The
 //! directory descriptor remains authoritative if the configured path is
-//! renamed or replaced. Sources are read into one bounded private buffer.
+//! renamed or replaced. Each read is checked against its initial file metadata.
 
-use crate::Buffer;
+use crate::{Buffer, Error};
 #[cfg(test)]
 #[path = "local_tests.rs"]
 mod tests;
@@ -85,10 +85,7 @@ impl LocalRoot {
         {
             return Err("invalid local source path".into());
         }
-        let mut directory = self
-            .directory
-            .try_clone()
-            .map_err(|_| "cannot duplicate source root")?;
+        let mut directory = None;
         let mut components = name.split('/').peekable();
         while let Some(component) = components.next() {
             if matches!(component, "" | "." | "..") {
@@ -108,7 +105,8 @@ impl LocalRoot {
                 // SAFETY: directory pins the parent while openat resolves one
                 // NUL-terminated component. NOFOLLOW applies at every level;
                 // no creation flag is set, and success transfers one owned fd.
-                let fd = unsafe { openat(directory.as_raw_fd(), component.as_ptr(), flags) };
+                let parent = directory.as_ref().unwrap_or(&self.directory);
+                let fd = unsafe { openat(parent.as_raw_fd(), component.as_ptr(), flags) };
                 if fd >= 0 {
                     break unsafe { File::from_raw_fd(fd) };
                 }
@@ -119,18 +117,13 @@ impl LocalRoot {
             if components.peek().is_none() {
                 return Ok(file);
             }
-            directory = file;
+            directory = Some(file);
         }
         Err("local object required".into())
     }
 
-    pub fn read_with_modified(
-        &self,
-        source: &str,
-    ) -> Result<(Buffer, Option<std::time::SystemTime>), String> {
-        let file = self.open_name(source)?;
-        let modified = file.metadata().ok().and_then(|m| m.modified().ok());
-        Ok((read_checked(file, || {})?, modified))
+    pub fn open_source(&self, source: &str) -> Result<LocalFile, String> {
+        LocalFile::new(self.open_name(source)?, MAX_SOURCE).map_err(str::to_owned)
     }
 }
 
@@ -145,48 +138,208 @@ fn same_identity(before: &Metadata, after: &Metadata) -> bool {
         && after.ctime_nsec() == before.ctime_nsec()
 }
 
-// The hook is a zero-cost no-op in the normal call. Tests use it to create a
-// deterministic mutation exactly after the initial metadata snapshot.
-pub(crate) fn read_checked<F: FnOnce()>(file: File, after_snapshot: F) -> Result<Buffer, String> {
-    read_checked_limit(file, MAX_SOURCE, after_snapshot)
+/// A pinned regular file and the identity against which its private copy is validated.
+pub(crate) struct LocalFile {
+    file: File,
+    before: Metadata,
 }
 
-pub(crate) fn read_checked_limit<F: FnOnce()>(
-    file: File,
-    limit: u64,
-    after_snapshot: F,
-) -> Result<Buffer, String> {
-    let before = file.metadata().map_err(|_| "cannot inspect source file")?;
-    if !before.file_type().is_file() {
-        return Err("source is not a regular file".into());
+impl LocalFile {
+    pub(crate) fn new(file: File, limit: u64) -> Result<Self, Error> {
+        let before = file.metadata().map_err(|_| "cannot inspect source file")?;
+        if !before.is_file() {
+            return Err("source is not a regular file");
+        }
+        if before.len() > limit.min(MAX_SOURCE) {
+            return Err("source exceeds read limit");
+        }
+        Ok(Self { file, before })
     }
-    if before.len() > limit.min(MAX_SOURCE) {
-        return Err("source exceeds read limit".into());
+
+    pub(crate) fn len(&self) -> usize {
+        // The size is bounded to 64 MiB on the supported 64-bit Unix targets.
+        self.before.len() as usize
     }
-    let len = usize::try_from(before.len()).map_err(|_| "source exceeds address space")?;
-    after_snapshot();
-    let mut result = Buffer::new(len)?;
-    let mut used = 0usize;
-    while used < len {
-        match file.read_at(&mut result.as_mut_slice()[used..], used as u64) {
-            Ok(0) => return Err("source file changed while reading".into()),
-            Ok(n) => used = used.checked_add(n).ok_or("source read overflow")?,
-            Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
-            Err(_) => return Err("source read failed".into()),
+
+    pub(crate) fn modified(&self) -> Option<std::time::SystemTime> {
+        self.before.modified().ok()
+    }
+
+    fn read_at(&self, bytes: &mut [u8], offset: usize) -> Result<usize, Error> {
+        loop {
+            match self.file.read_at(bytes, offset as u64) {
+                Ok(n) => return Ok(n),
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+                Err(_) => return Err("source read failed"),
+            }
         }
     }
-    let mut extra = [0u8; 1];
-    loop {
-        match file.read_at(&mut extra, len as u64) {
-            Ok(0) => break,
-            Ok(_) => return Err("source file changed while reading".into()),
-            Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
-            Err(_) => return Err("source read failed".into()),
+
+    fn read_exact_at(&self, mut bytes: &mut [u8], mut offset: usize) -> Result<(), Error> {
+        while !bytes.is_empty() {
+            let n = self.read_at(bytes, offset)?;
+            if n == 0 {
+                return Err("source file changed while reading");
+            }
+            bytes = &mut bytes[n..];
+            offset += n;
+        }
+        Ok(())
+    }
+
+    pub(crate) fn finish(&self) -> Result<(), Error> {
+        if self.read_at(&mut [0], self.len())? != 0 {
+            return Err("source file changed while reading");
+        }
+        let after = self
+            .file
+            .metadata()
+            .map_err(|_| "cannot inspect source file")?;
+        if !same_identity(&self.before, &after) {
+            return Err("source file changed while reading");
+        }
+        Ok(())
+    }
+
+    pub(crate) fn read(&self) -> Result<Buffer, Error> {
+        let mut bytes = Buffer::new(self.len())?;
+        self.read_exact_at(bytes.as_mut_slice(), 0)?;
+        self.finish()?;
+        Ok(bytes)
+    }
+
+    #[cfg(feature = "native-codecs")]
+    pub(crate) fn stream_from(
+        &self,
+        mut offset: usize,
+        mut send: impl FnMut(&[u8]) -> Result<(), Error>,
+    ) -> Result<(), Error> {
+        let mut chunk = [0; 64 * 1024];
+        while offset < self.len() {
+            let size = chunk.len().min(self.len() - offset);
+            self.read_exact_at(&mut chunk[..size], offset)?;
+            send(&chunk[..size])?;
+            offset += size;
+        }
+        Ok(())
+    }
+
+    #[cfg(all(feature = "native-codecs", target_os = "linux"))]
+    pub(crate) fn file(&self) -> &File {
+        &self.file
+    }
+
+    #[cfg(feature = "native-codecs")]
+    pub(crate) fn needs_worker(&self, request: &crate::request::Request) -> Result<bool, Error> {
+        use crate::processing::native;
+        use crate::request::OutputFormat;
+
+        let mut header = [0; 32];
+        let n = self.len().min(header.len());
+        self.read_exact_at(&mut header[..n], 0)?;
+        let header = &header[..n];
+        if native::needs(header) {
+            return Ok(true);
+        }
+        if !request.extra.accelerated
+            || !request.strip_metadata
+            || (request.format == Some(OutputFormat::Webp)
+                && request.quality.is_some_and(|q| q != 100))
+        {
+            return Ok(false);
+        }
+        match native::sniff(header) {
+            // The compatibility facade has no built-in image shortcut for
+            // these inputs in accelerated mode. Establish that its metadata
+            // checks would succeed before streaming directly to the worker.
+            Some(OutputFormat::Jpeg)
+                if self.len() >= 1024 * 1024 && request.format != Some(OutputFormat::Png) =>
+            {
+                // The parser returns success only at SOS or EOI. A short
+                // prefix therefore cannot hide a later pre-scan metadata error.
+                let mut prefix = [0; 4096];
+                prefix[..header.len()].copy_from_slice(header);
+                self.read_exact_at(&mut prefix[header.len()..], header.len())?;
+                Ok(crate::metadata::jpeg_metadata(&prefix, true)
+                    .is_ok_and(|metadata| metadata.icc.is_none()))
+            }
+            Some(OutputFormat::Png)
+                if self.len() >= 1024 * 1024
+                    && request.format.is_some_and(|f| f != OutputFormat::Png) =>
+            {
+                self.has_plain_png_chunks()
+            }
+            Some(OutputFormat::Gif) => Ok(true),
+            Some(OutputFormat::Bmp) if header.len() >= 18 => {
+                let dib = u32::from_le_bytes(header[14..18].try_into().unwrap());
+                Ok(matches!(dib, 12 | 40 | 52 | 56 | 64 | 108) && self.len() >= 14 + dib as usize)
+            }
+            Some(OutputFormat::Tiff) if header.len() >= 8 => self.has_plain_tiff_directory(header),
+            _ => Ok(false),
         }
     }
-    let after = file.metadata().map_err(|_| "cannot inspect source file")?;
-    if !same_identity(&before, &after) {
-        return Err("source file changed while reading".into());
+
+    #[cfg(feature = "native-codecs")]
+    fn has_plain_png_chunks(&self) -> Result<bool, Error> {
+        // Only the data chunks may be skipped. The complete decoder still
+        // receives the entire verified snapshot, including all data CRCs.
+        let mut head = [0; 33];
+        self.read_exact_at(&mut head, 0)?;
+        if &head[8..16] != b"\0\0\0\rIHDR"
+            || crc32fast::hash(&head[12..29])
+                != u32::from_be_bytes(head[29..33].try_into().unwrap())
+        {
+            return Ok(false);
+        }
+        let mut at = head.len();
+        let mut saw_data = false;
+        let mut chunk = [0; 8];
+        for _ in 0..1024 {
+            if self.len() - at < 12 {
+                return Ok(false);
+            }
+            self.read_exact_at(&mut chunk, at)?;
+            let len = u32::from_be_bytes(chunk[..4].try_into().unwrap()) as usize;
+            if len > self.len() - at - 12 {
+                return Ok(false);
+            }
+            match &chunk[4..] {
+                b"IDAT" => saw_data = true,
+                b"PLTE" if at == 33 && (3..=768).contains(&len) && len.is_multiple_of(3) => (),
+                b"IEND" => return Ok(saw_data && len == 0 && at + 12 == self.len()),
+                _ => return Ok(false),
+            }
+            at += 12 + len;
+        }
+        Ok(false)
     }
-    Ok(result)
+
+    #[cfg(feature = "native-codecs")]
+    fn has_plain_tiff_directory(&self, header: &[u8]) -> Result<bool, Error> {
+        // The first IFD may follow megabytes of compressed strips. Read only
+        // its directory. Profiles, orientation, multiple pages and unusual
+        // directory sizes retain the full metadata parser.
+        let little = header.starts_with(b"II");
+        let at = crate::metadata::read32(header, 4, little)? as usize;
+        if at < 8 || at > self.len() {
+            return Ok(false);
+        }
+        let mut directory = [0; 512];
+        let size = (self.len() - at).min(directory.len());
+        let dir = &mut directory[..size];
+        self.read_exact_at(dir, at)?;
+        let Ok(count) = crate::metadata::read16(dir, 0, little) else {
+            return Ok(false);
+        };
+        let end = 2 + usize::from(count) * 12;
+        if crate::metadata::read32(dir, end, little) != Ok(0) {
+            return Ok(false);
+        }
+        for entry in dir[2..end].chunks_exact(12) {
+            if matches!(crate::metadata::read16(entry, 0, little)?, 0x0112 | 0x8773) {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
 }

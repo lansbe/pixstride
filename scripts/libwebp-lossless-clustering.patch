@@ -1,0 +1,81 @@
+--- a/src/enc/vp8l_enc.c
++++ b/src/enc/vp8l_enc.c
+@@ -845,10 +845,11 @@
+ static int EncodeImageInternal(
+     VP8LBitWriter* const bw, const uint32_t* const argb,
+     VP8LHashChain* const hash_chain, VP8LBackwardRefs refs_array[4], int width,
+-    int height, int quality, int low_effort, const CrunchConfig* const config,
++    int height, int quality, int method, const CrunchConfig* const config,
+     int* cache_bits, int histogram_bits_in, size_t init_byte_position,
+     int* const hdr_size, int* const data_size, const WebPPicture* const pic,
+     int percent_range, int* const percent) {
++  const int low_effort = method == 0;
+   const uint32_t histogram_image_xysize =
+       VP8LSubSampleSize(width, histogram_bits_in) *
+       VP8LSubSampleSize(height, histogram_bits_in);
+@@ -944,7 +945,7 @@
+       i_percent_range = i_remaining_percent / 3;
+       i_remaining_percent -= i_percent_range;
+       if (!VP8LGetHistoImageSymbols(
+-              width, height, &refs_array[i_cache], quality, low_effort,
++              width, height, &refs_array[i_cache], quality, method,
+               histogram_bits, cache_bits_tmp, histogram_image, tmp_histo,
+               histogram_argb, pic, i_percent_range, percent)) {
+         goto Error;
+@@ -1629,7 +1630,7 @@
+     // Encode and write the transformed image.
+     if (!EncodeImageInternal(
+             bw, enc->argb_, &enc->hash_chain_, enc->refs_, enc->current_width_,
+-            height, quality, low_effort, &crunch_configs[idx],
++            height, quality, config->method, &crunch_configs[idx],
+             &enc->cache_bits_, enc->histo_bits_, byte_position, &hdr_size,
+             &data_size, picture, remaining_percent, &percent)) {
+       goto Error;
+--- a/src/enc/histogram_enc.c
++++ b/src/enc/histogram_enc.c
+@@ -1207,7 +1207,7 @@
+ 
+ int VP8LGetHistoImageSymbols(int xsize, int ysize,
+                              const VP8LBackwardRefs* const refs, int quality,
+-                             int low_effort, int histogram_bits, int cache_bits,
++                             int method, int histogram_bits, int cache_bits,
+                              VP8LHistogramSet* const image_histo,
+                              VP8LHistogram* const tmp_histo,
+                              uint32_t* const histogram_symbols,
+@@ -1217,12 +1217,12 @@
+       histogram_bits ? VP8LSubSampleSize(xsize, histogram_bits) : 1;
+   const int histo_ysize =
+       histogram_bits ? VP8LSubSampleSize(ysize, histogram_bits) : 1;
++  const int low_effort = method == 0;
+   const int image_histo_raw_size = histo_xsize * histo_ysize;
+   VP8LHistogramSet* const orig_histo =
+       VP8LAllocateHistogramSet(image_histo_raw_size, cache_bits);
+-  // Don't attempt linear bin-partition heuristic for
+-  // histograms of small sizes (as bin_map will be very sparse) and
+-  // maximum quality q==100 (to preserve the compression gains at that level).
++  // Small histogram sets cannot populate enough bins to benefit. At maximum
++  // quality, methods 5 and 6 skip the preliminary entropy-bin grouping.
+   const int entropy_combine_num_bins = low_effort ? NUM_PARTITIONS : BIN_SIZE;
+   int entropy_combine;
+   uint16_t* const map_tmp =
+@@ -1242,7 +1242,8 @@
+                           histogram_symbols);
+ 
+   entropy_combine =
+-      (num_used > entropy_combine_num_bins * 2) && (quality < 100);
++      (num_used > entropy_combine_num_bins * 2) &&
++      (quality < 100 || (method >= 1 && method <= 4));
+ 
+   if (entropy_combine) {
+     uint16_t* const bin_map = map_tmp;
+--- a/src/enc/histogram_enc.h
++++ b/src/enc/histogram_enc.h
+@@ -112,7 +112,7 @@
+ // Returns false in case of error (stored in pic->error_code).
+ int VP8LGetHistoImageSymbols(int xsize, int ysize,
+                              const VP8LBackwardRefs* const refs, int quality,
+-                             int low_effort, int histogram_bits, int cache_bits,
++                             int method, int histogram_bits, int cache_bits,
+                              VP8LHistogramSet* const image_histo,
+                              VP8LHistogram* const tmp_histo,
+                              uint32_t* const histogram_symbols,

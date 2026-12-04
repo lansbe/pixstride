@@ -1,0 +1,332 @@
+--- a/src/dec/frame_dec.c
++++ b/src/dec/frame_dec.c
+@@ -696,13 +696,10 @@
+   const size_t cache_height = (16 * num_caches
+                             + kFilterExtraRows[dec->filter_type_]) * 3 / 2;
+   const size_t cache_size = top_size * cache_height;
+-  // alpha_size is the only one that scales as width x height.
+-  const uint64_t alpha_size = (dec->alpha_data_ != NULL) ?
+-      (uint64_t)dec->pic_hdr_.width_ * dec->pic_hdr_.height_ : 0ULL;
+   const uint64_t needed = (uint64_t)intra_pred_mode_size
+                         + top_size + mb_info_size + f_info_size
+                         + yuv_size + mb_data_size
+-                        + cache_size + alpha_size + WEBP_ALIGN_CST;
++                        + cache_size + WEBP_ALIGN_CST;
+   uint8_t* mem;
+ 
+   if (!CheckSizeOverflow(needed)) return 0;  // check for overflow
+@@ -766,9 +763,7 @@
+   }
+   mem += cache_size;
+ 
+-  // alpha plane
+-  dec->alpha_plane_ = alpha_size ? mem : NULL;
+-  mem += alpha_size;
++  // The alpha decoder owns its own output allocation.
+   assert(mem <= (uint8_t*)dec->mem_ + dec->mem_size_);
+ 
+   // note: left/top-info is initialized once for all.
+--- a/src/dec/webpi_dec.h
++++ b/src/dec/webpi_dec.h
+@@ -82,6 +82,10 @@
+ int WebPCheckCropDimensions(int image_width, int image_height,
+                             int x, int y, int w, int h);
+ 
++// First alpha row still needed by the default output callback or its unfilter.
++// Returns -1 for callbacks that require a persistent full plane.
++int WebPFirstUnreadAlphaRow(const VP8Io* io, int row);
++
+ // Initializes VP8Io with custom setup, io and teardown functions. The default
+ // hooks will use the supplied 'params' as io->opaque handle.
+ void WebPInitCustomIo(WebPDecParams* const params, VP8Io* const io);
+--- a/src/dec/io_dec.c
++++ b/src/dec/io_dec.c
+@@ -677,6 +677,26 @@
+ //------------------------------------------------------------------------------
+ // Main entry point
+ 
++int WebPFirstUnreadAlphaRow(const VP8Io* io, int row) {
++  const WebPDecParams* params;
++  // Fancy upsampling and the ALPH unfilters may read one row back.
++  const int previous = row > 0 ? row - 1 : 0;
++  if (io->put != CustomPut || io->use_cropping || io->opaque == NULL) return -1;
++  params = (const WebPDecParams*)io->opaque;
++  if (!io->use_scaling && (params->emit_alpha == EmitAlphaRGB ||
++                           params->emit_alpha == EmitAlphaRGBA4444 ||
++                           params->emit_alpha == EmitAlphaYUV)) {
++    return previous;
++  }
++#if !defined(WEBP_REDUCE_SIZE)
++  if (params->emit_alpha == EmitRescaledAlphaRGB && params->scaler_a != NULL) {
++    const int unread = params->scaler_a->src_y;
++    return unread < previous ? unread : previous;
++  }
++#endif
++  return -1;
++}
++
+ void WebPInitCustomIo(WebPDecParams* const params, VP8Io* const io) {
+   io->put      = CustomPut;
+   io->setup    = CustomSetup;
+--- a/src/dec/alphai_dec.h
++++ b/src/dec/alphai_dec.h
+@@ -36,6 +36,7 @@
+                        // pixel, sometimes VP8LDecoder may need to allocate
+                        // 4 bytes per pixel internally during decode.
+   uint8_t* output_;
++  int output_row_;  // Absolute source row at the start of output_.
+   const uint8_t* prev_line_;   // last output row (or NULL)
+ };
+ 
+--- a/src/dec/vp8i_dec.h
++++ b/src/dec/vp8i_dec.h
+@@ -260,8 +260,12 @@
+   const uint8_t* alpha_data_;     // compressed alpha data (if present)
+   size_t alpha_data_size_;
+   int is_alpha_decoded_;      // true if alpha_data_ is decoded in alpha_plane_
++  int alpha_window_;          // output callbacks allow consumed rows to expire
++  int alpha_capacity_;        // allocated rows
++  int alpha_start_;           // absolute row at the start of alpha_plane_
++  int alpha_next_row_;        // next row to decode in windowed mode
+   uint8_t* alpha_plane_mem_;  // memory allocated for alpha_plane_
+-  uint8_t* alpha_plane_;      // output. Persistent, contains the whole data.
++  uint8_t* alpha_plane_;      // decoded output, starting at alpha_start_.
+   const uint8_t* alpha_prev_line_;  // last decoded alpha row (or NULL)
+   int alpha_dithering_;       // derived from decoding options (0=off, 100=full)
+ };
+--- a/src/dec/alpha_dec.c
++++ b/src/dec/alpha_dec.c
+@@ -12,7 +12,9 @@
+ // Author: Skal (pascal.massimino@gmail.com)
+ 
+ #include <stdlib.h>
++#include <string.h>
+ #include "src/dec/alphai_dec.h"
++#include "src/dec/webpi_dec.h"
+ #include "src/dec/vp8_dec.h"
+ #include "src/dec/vp8i_dec.h"
+ #include "src/dec/vp8li_dec.h"
+@@ -120,7 +122,7 @@
+     int y;
+     const uint8_t* prev_line = dec->alpha_prev_line_;
+     const uint8_t* deltas = dec->alpha_data_ + ALPHA_HEADER_LEN + row * width;
+-    uint8_t* dst = dec->alpha_plane_ + row * width;
++    uint8_t* dst = dec->alpha_plane_ + (row - alph_dec->output_row_) * width;
+     assert(deltas <= &dec->alpha_data_[dec->alpha_data_size_]);
+     assert(WebPUnfilters[alph_dec->filter_] != NULL);
+     for (y = 0; y < num_rows; ++y) {
+@@ -147,7 +149,17 @@
+                                              const VP8Io* const io) {
+   const int stride = io->width;
+   const int height = io->crop_bottom;
+-  const uint64_t alpha_size = (uint64_t)stride * height;
++  // Dequantization needs the entire plane. For unprocessed alpha, keep a
++  // few macroblock rows and grow if the rescaler's alpha input lags behind.
++  const int initial_rows = 64;
++  uint64_t alpha_size;
++  dec->alpha_window_ = height > initial_rows &&
++      dec->alpha_data_size_ > ALPHA_HEADER_LEN &&
++      (dec->alpha_data_[0] & 0xf0) == 0 && (dec->alpha_data_[0] & 3) <= 1 &&
++      WebPFirstUnreadAlphaRow(io, 0) == 0;
++  dec->alpha_next_row_ = dec->alpha_start_ = 0;
++  dec->alpha_capacity_ = dec->alpha_window_ ? initial_rows : height;
++  alpha_size = (uint64_t)stride * dec->alpha_capacity_;
+   assert(dec->alpha_plane_mem_ == NULL);
+   dec->alpha_plane_mem_ =
+       (uint8_t*)WebPSafeMalloc(alpha_size, sizeof(*dec->alpha_plane_));
+@@ -170,6 +182,57 @@
+ }
+ 
+ //------------------------------------------------------------------------------
++// Reclaim only rows already consumed by both the output callback and the
++// unfilter. VP8L keeps its compressed-stream history in a separate buffer.
++static int PrepareAlphaRows(VP8Decoder* const dec, const VP8Io* const io,
++                            int row, int num_rows) {
++  const int first = WebPFirstUnreadAlphaRow(io, row);
++  const int end = row + num_rows;
++  const int width = io->width;
++  ALPHDecoder* const alph = dec->alph_dec_;
++  if (row != dec->alpha_next_row_ || first < dec->alpha_start_ ||
++      first > (row > 0 ? row - 1 : 0)) return 0;
++  if (end - dec->alpha_start_ > dec->alpha_capacity_) {
++    const int needed = end - first;
++    const size_t kept = (size_t)(row - first) * width;
++    const uint8_t* const src =
++        dec->alpha_plane_ + (size_t)(first - dec->alpha_start_) * width;
++    if (needed > dec->alpha_capacity_) {
++      uint8_t* next;
++      int capacity = 2 * dec->alpha_capacity_;
++      if (capacity < needed) capacity = needed;
++      if (capacity > io->crop_bottom) capacity = io->crop_bottom;
++      next = (uint8_t*)WebPSafeMalloc((uint64_t)capacity, width);
++      if (next == NULL) {
++        return VP8SetError(dec, VP8_STATUS_OUT_OF_MEMORY,
++                           "Alpha plane growth failed.");
++      }
++      memcpy(next, src, kept);
++      WebPSafeFree(dec->alpha_plane_mem_);
++      dec->alpha_plane_ = dec->alpha_plane_mem_ = next;
++      dec->alpha_capacity_ = capacity;
++    } else {
++      memmove(dec->alpha_plane_, src, kept);
++    }
++    dec->alpha_start_ = first;
++    if (row > 0) {
++      const uint8_t* const previous =
++          dec->alpha_plane_ + (size_t)(row - 1 - first) * width;
++      if (alph->method_ == ALPHA_NO_COMPRESSION) {
++        dec->alpha_prev_line_ = previous;
++      } else if (alph->filter_ != WEBP_FILTER_NONE) {
++        alph->prev_line_ = previous;
++      }
++    }
++  }
++  alph->output_ = dec->alpha_plane_;
++  alph->output_row_ = dec->alpha_start_;
++  dec->alpha_next_row_ = end;
++  return 1;
++}
++
++//------------------------------------------------------------------------------
++
+ // Main entry point.
+ 
+ WEBP_NODISCARD const uint8_t* VP8DecompressAlphaRows(VP8Decoder* const dec,
+@@ -212,6 +275,9 @@
+ 
+     assert(dec->alph_dec_ != NULL);
+     assert(row + num_rows <= height);
++    if (dec->alpha_window_ && !PrepareAlphaRows(dec, io, row, num_rows)) {
++      goto Error;
++    }
+     if (!ALPHDecode(dec, row, num_rows)) goto Error;
+ 
+     if (dec->is_alpha_decoded_) {   // finished?
+@@ -231,7 +297,8 @@
+   }
+ 
+   // Return a pointer to the current decoded row.
+-  return dec->alpha_plane_ + row * width;
++  if (row < dec->alpha_start_) return NULL;
++  return dec->alpha_plane_ + (size_t)(row - dec->alpha_start_) * width;
+ 
+  Error:
+   WebPDeallocateAlphaMemory(dec);
+--- a/src/dec/vp8l_dec.c
++++ b/src/dec/vp8l_dec.c
+@@ -884,27 +884,35 @@
+   }
+ }
+ 
+-static void ExtractPalettedAlphaRows(VP8LDecoder* const dec, int last_row) {
++static void ExtractByteAlphaRows(VP8LDecoder* const dec, int last_row) {
+   // For vertical and gradient filtering, we need to decode the part above the
+   // crop_top row, in order to have the correct spatial predictors.
+   ALPHDecoder* const alph_dec = (ALPHDecoder*)dec->io_->opaque;
++  const int indexed = dec->next_transform_ != 0;
+   const int top_row =
+-      (alph_dec->filter_ == WEBP_FILTER_NONE ||
+-       alph_dec->filter_ == WEBP_FILTER_HORIZONTAL) ? dec->io_->crop_top
+-                                                    : dec->last_row_;
++      indexed && (alph_dec->filter_ == WEBP_FILTER_NONE ||
++                  alph_dec->filter_ == WEBP_FILTER_HORIZONTAL)
++          ? dec->io_->crop_top : dec->last_row_;
+   const int first_row = (dec->last_row_ < top_row) ? top_row : dec->last_row_;
+   assert(last_row <= dec->io_->crop_bottom);
+   if (last_row > first_row) {
+     // Special method for paletted alpha data. We only process the cropped area.
+     const int width = dec->io_->width;
+-    uint8_t* out = alph_dec->output_ + width * first_row;
++    uint8_t* out = alph_dec->output_ +
++                   width * (first_row - alph_dec->output_row_);
+     const uint8_t* const in =
+       (uint8_t*)dec->pixels_ + dec->width_ * first_row;
+-    VP8LTransform* const transform = &dec->transforms_[0];
+-    assert(dec->next_transform_ == 1);
+-    assert(transform->type_ == COLOR_INDEXING_TRANSFORM);
+-    VP8LColorIndexInverseTransformAlpha(transform, first_row, last_row,
+-                                        in, out);
++    if (indexed) {
++      VP8LTransform* const transform = &dec->transforms_[0];
++      assert(dec->next_transform_ == 1);
++      assert(transform->type_ == COLOR_INDEXING_TRANSFORM);
++      VP8LColorIndexInverseTransformAlpha(transform, first_row, last_row,
++                                          in, out);
++    } else {
++      // Untransformed green symbols are the ALPH residual bytes themselves.
++      // Keep the original history intact for later backward references.
++      memcpy(out, in, (size_t)(last_row - first_row) * width);
++    }
+     AlphaApplyFilter(alph_dec, first_row, last_row, out, width);
+   }
+   dec->last_row_ = dec->last_out_row_ = last_row;
+@@ -1067,7 +1075,7 @@
+         col = 0;
+         ++row;
+         if (row <= last_row && (row % NUM_ARGB_CACHE_ROWS == 0)) {
+-          ExtractPalettedAlphaRows(dec, row);
++          ExtractByteAlphaRows(dec, row);
+         }
+       }
+     } else if (code < len_code_limit) {  // Backward reference
+@@ -1090,7 +1098,7 @@
+         col -= width;
+         ++row;
+         if (row <= last_row && (row % NUM_ARGB_CACHE_ROWS == 0)) {
+-          ExtractPalettedAlphaRows(dec, row);
++          ExtractByteAlphaRows(dec, row);
+         }
+       }
+       if (pos < last && (col & mask)) {
+@@ -1103,11 +1111,11 @@
+     br->eos_ = VP8LIsEndOfStream(br);
+   }
+   // Process the remaining rows corresponding to last row-block.
+-  ExtractPalettedAlphaRows(dec, row > last_row ? last_row : row);
++  ExtractByteAlphaRows(dec, row > last_row ? last_row : row);
+ 
+  End:
+   br->eos_ = VP8LIsEndOfStream(br);
+-  if (!ok || (br->eos_ && pos < end)) {
++  if (!ok || (br->eos_ && (pos < end || dec->next_transform_ == 0))) {
+     return VP8LSetError(
+         dec, br->eos_ ? VP8_STATUS_SUSPENDED : VP8_STATUS_BITSTREAM_ERROR);
+   }
+@@ -1591,7 +1599,7 @@
+     uint8_t* const output = alph_dec->output_;
+     const int width = dec->io_->width;      // the final width (!= dec->width_)
+     const int cache_pixs = width * num_rows_to_process;
+-    uint8_t* const dst = output + width * cur_row;
++    uint8_t* const dst = output + width * (cur_row - alph_dec->output_row_);
+     const uint32_t* const src = dec->argb_cache_;
+     ApplyInverseTransforms(dec, cur_row, num_rows_to_process, in);
+     WebPExtractGreen(src, dst, cache_pixs);
+@@ -1629,11 +1637,11 @@
+     goto Err;
+   }
+ 
+-  // Special case: if alpha data uses only the color indexing transform and
+-  // doesn't use color cache (a frequent case), we will use DecodeAlphaData()
+-  // method that only needs allocation of 1 byte per pixel (alpha channel).
+-  if (dec->next_transform_ == 1 &&
+-      dec->transforms_[0].type_ == COLOR_INDEXING_TRANSFORM &&
++  // A constant red, blue and alpha alphabet with no cache needs only a
++  // byte of history per pixel for plain or color-indexed green symbols.
++  if ((dec->next_transform_ == 0 ||
++       (dec->next_transform_ == 1 &&
++        dec->transforms_[0].type_ == COLOR_INDEXING_TRANSFORM)) &&
+       Is8bOptimizable(&dec->hdr_)) {
+     alph_dec->use_8b_decode_ = 1;
+     ok = AllocateInternalBuffers8b(dec);
+--- a/src/dec/idec_dec.c
++++ b/src/dec/idec_dec.c
+@@ -134,7 +134,8 @@
+           VP8RemapBitReader(&dec->br_, offset);
+         }
+       }
+-      {
++      // Input can move while the token partition header is still incomplete.
++      if (dec->parts_[last_part].buf_ != NULL) {
+         const uint8_t* const last_start = dec->parts_[last_part].buf_;
+         VP8BitReaderSetBuffer(&dec->parts_[last_part], last_start,
+                               mem->buf_ + mem->end_ - last_start);

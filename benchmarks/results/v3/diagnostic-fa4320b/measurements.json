@@ -1,0 +1,169 @@
+{
+  "candidate_revision": "fa4320b28f66ac355f84966f83d99b5ce44880d1",
+  "baseline_revision": "d18cbd6af138d46a019c2b439d19af6020e0a986",
+  "candidate_arm64": "sha256:8ba57393708cb90c872b6e82cc019bd452a0334f7b15e52d220fb7348ff97c4d",
+  "baseline_arm64": "sha256:8a4d108774ad7ced421a6e8bbe13583c545fbaa12453369ad211634c9429473a",
+  "imgproxy": "darthsim/imgproxy:v4.0.25@sha256:cad8bfc8031d75efaeab622454f62a3e10dd1fe3a21056d40ab67aed812388cb",
+  "catalog_sha256": "8af20ebd9bf58d50ade8876ee214e81b19405dbab6a4d6fbeebe7df47d0490ca",
+  "protocol": "3.2",
+  "catalog_responses": 10000,
+  "prior_catalog": "../diagnostic-d18cbd6/measurements.json",
+  "pixel_qualified_cases": 9961,
+  "route_hash_order": [
+    "r31_default",
+    "r31_native"
+  ],
+  "route_workloads": 10000,
+  "both_routes": {
+    "file": "both-routes.json.gz",
+    "uncompressed_sha256": "6cf58d8aead939ae1c9bb6c8a9edb93851ad010808e84d72d22c76c6c4622df0"
+  },
+  "quality_method": "Both R31 routes were requested afresh. For identical encoded bytes the prior pixel comparison against the pinned reference is retained.",
+  "paired": {
+    "file": "paired-timing.json.gz",
+    "uncompressed_sha256": "25b4cbf065e1d8e7309d1515e16a0ee8f232edd62598490ec45d11f104061306"
+  },
+  "paired_groups": {
+    "r30-alpha-sample": {
+      "cases": 88,
+      "cpu_reduction_percent": 2.5477439770706156,
+      "latency_reduction_percent": 2.4105695193992527,
+      "peak_reduction_mib": 0.0625
+    },
+    "r31-dav-timing": {
+      "cases": 72,
+      "cpu_reduction_percent": 2.622121344189976,
+      "latency_reduction_percent": 2.7858648069599976,
+      "peak_reduction_mib": -0.10546875
+    },
+    "r31-index-crop-timing": {
+      "cases": 48,
+      "cpu_reduction_percent": 6.818086015273394,
+      "latency_reduction_percent": 6.281644909616779,
+      "peak_reduction_mib": 0.705078125
+    },
+    "r31-alpha-jpeg-timing": {
+      "cases": 68,
+      "cpu_reduction_percent": 2.335373887371733,
+      "latency_reduction_percent": 2.9775586100006803,
+      "peak_reduction_mib": 0.19921875
+    },
+    "r31-svg-timing": {
+      "cases": 72,
+      "cpu_reduction_percent": 0.6450644087345858,
+      "latency_reduction_percent": 1.3967132033536223,
+      "peak_reduction_mib": 0.4453125
+    },
+    "r31-paeth-timing": {
+      "cases": 80,
+      "cpu_reduction_percent": 8.836134896854801,
+      "latency_reduction_percent": 8.293204307458979,
+      "peak_reduction_mib": 0.263671875
+    },
+    "r31-production-sample": {
+      "cases": 417,
+      "cpu_reduction_percent": 2.967182470530172,
+      "latency_reduction_percent": 3.2709703211746377,
+      "peak_reduction_mib": 0.12109375
+    }
+  },
+  "paired_method": "Two fresh ARM64 services. Per case and implementation two warmups then six alternating batches of four requests. CPU and memory are cgroup counters. Relative to the R30 production package.",
+  "imgproxy_diagnostic": {
+    "file": {
+      "file": "direct-imgproxy.json.gz",
+      "uncompressed_sha256": "308f0ee8e8183ff39798d3843d52aaaf83b540172732e5cbc0cc932bbdb8afec"
+    },
+    "total": 60,
+    "all_metrics": 47,
+    "timed_responses": 4320,
+    "failure_metrics": {
+      "peak_memory": 7,
+      "cpu_per_request": 6
+    },
+    "groups": {
+      "progressive": {
+        "ids": [
+          "v3-s2-earth-progressive-avif-quality-1",
+          "v3-s5-earth-progressive-force-1",
+          "v3-s2-earth-progressive-smart-fill-3",
+          "v3-s2-earth-progressive-dpr-1",
+          "v3-s2-earth-progressive-smart-fill-4",
+          "v3-s6-earth-progressive-avif-quality-4",
+          "v3-s4-earth-progressive-gravity-fill-3",
+          "v3-s6-earth-progressive-asymmetric-padding-2",
+          "v3-s4-earth-progressive-avif-quality-2",
+          "v3-s5-earth-progressive-offset-fill-2",
+          "v3-s5-earth-progressive-blur-sharpen-3",
+          "v3-s2-earth-progressive-fractional-crop-3",
+          "v3-s5-earth-progressive-webp-quality-1",
+          "v3-s5-earth-progressive-offset-fill-3",
+          "v3-s4-earth-progressive-sharpen-2",
+          "v3-s3-earth-progressive-avif-quality-1"
+        ],
+        "joint_wins": 15
+      },
+      "sequential": {
+        "ids": [
+          "v3-s5-photo-jpeg-offset-canvas-4",
+          "v3-s4-oriented-jpeg-gravity-fill-2",
+          "v3-s5-photo-jpeg-jpeg-quality-3",
+          "v3-s5-oriented-jpeg-gravity-fill-1",
+          "v3-s2-oriented-jpeg-fractional-crop-4",
+          "v3-s4-oriented-jpeg-dpr-1",
+          "v3-s6-photo-jpeg-asymmetric-padding-3",
+          "v3-s5-photo-jpeg-jpeg-quality-2",
+          "v3-s4-oriented-jpeg-rotated-resize-1",
+          "v3-s1-photo-jpeg-smart-fill-1",
+          "v3-s6-photo-jpeg-rotated-resize-2",
+          "v3-s4-oriented-jpeg-gravity-fill-4",
+          "v3-s3-oriented-jpeg-force-4",
+          "v3-s2-photo-jpeg-long-chain-4",
+          "v3-s3-photo-jpeg-offset-fill-2",
+          "v3-s2-oriented-jpeg-pixelate-4"
+        ],
+        "joint_wins": 7
+      },
+      "avif": {
+        "ids": [
+          "v3-s4-indexed-palette-avif-quality-4",
+          "v3-s6-panorama-lossy-canvas-4",
+          "v3-s1-texture-lossless-offset-fill-3",
+          "v3-s4-texture-lossless-fractional-crop-3",
+          "v3-s5-texture-lossless-long-chain-4",
+          "v3-s4-diagram-rgb-force-3",
+          "v3-s4-texture-lossless-filtered-canvas-4",
+          "v3-s3-diagram-rgb-avif-quality-3",
+          "v3-s4-animated-gif-fractional-crop-3",
+          "v3-s4-diagram-rgb-framed-crop-3",
+          "v3-s3-alpha-webp-offset-canvas-4",
+          "v3-s6-texture-lossless-smart-fill-4",
+          "v3-s2-panorama-lossy-sharpen-3",
+          "v3-s3-vector-curves-mirror-resize-4",
+          "v3-s2-alpha-webp-sharpen-1",
+          "v3-s5-oriented-jpeg-anisotropic-zoom-3"
+        ],
+        "joint_wins": 14
+      },
+      "webp": {
+        "ids": [
+          "v3-s5-animated-gif-webp-quality-2",
+          "v3-s3-diagram-rgb-blur-sharpen-4",
+          "v3-s4-photo-tiff-sharpen-3",
+          "v3-s1-poster-bmp-smart-fill-3",
+          "v3-s2-vector-curves-asymmetric-padding-2",
+          "v3-s5-gradient-alpha-webp-quality-3",
+          "v3-s5-animated-gif-pixelate-2",
+          "v3-s5-indexed-palette-pixelate-4",
+          "v3-s1-vector-curves-blur-1",
+          "v3-s6-oriented-jpeg-offset-fill-2",
+          "v3-s3-vector-curves-focus-fill-3",
+          "v3-s4-animated-gif-pixelate-3"
+        ],
+        "joint_wins": 11
+      }
+    },
+    "scope": "One ARM64 repetition on both signed routes for the same 60 formerly CPU-blocked workloads."
+  },
+  "native_campaign": "https://github.com/lansbe/pixstride/actions/runs/47315387578",
+  "native_pilot": "https://github.com/lansbe/pixstride/actions/runs/47312912431"
+}

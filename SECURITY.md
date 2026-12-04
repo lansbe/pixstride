@@ -5,7 +5,7 @@
 Report vulnerabilities privately through [GitHub Security Advisories](https://github.com/lansbe/pixstride/security/advisories/new). Do not put secrets, private images, internal URLs, or exploit details in public issues.
 
 <!-- generated:support:start -->
-Only the latest stable release receives fixes (currently `0.8.0`). Alpha, beta and release-candidate builds are for testing; no response-time SLA is offered.
+Only the latest stable release receives fixes (currently `0.9.0`). Alpha, beta and release-candidate builds are for testing; no response-time SLA is offered.
 <!-- generated:support:end -->
 
 ## Deployment boundary
@@ -74,6 +74,8 @@ Version 0.4.0 native PNG decoding uses png 0.18.1 for plain eight-bit input unde
 Sequential JPEG/TIFF admission checks the computed final geometry: implicit vertical crops and fill-down retain random access so discarded rows cannot hide truncated JPEG tails. Accelerated SVG PNG output retains the explicit encoded-byte ceiling.
 
 The RGBA8 PNG-to-JPEG SIMD resizer runs only after full strict decoding and original source admission, inside the isolated worker. It admits bounded scratch/coefficient estimates, uses no shared resizer/cache or Rayon pool, and keeps metadata/HDR/linear-light and complex geometry on the existing native path.
+
+The parent serializes the worker’s transform settings with an empty source URL. It writes the settings, source bytes and optional watermark as three length-limited frames under one exchange deadline. After uploading all three frames, the HTTP server releases its source buffer while the isolated worker processes its private copy.
 
 The native-worker RGB8 PNG identity route completes full structural/CRC/DEFLATE/Adler/filter validation before returning the private owned source frame. Metadata, alpha/animation, trailing data and transform/encoding requests retain the existing paths; source and output limits remain active. Service builds retain the system allocator. GNU Linux workers use one glibc arena and disable allocator huge-page promotion before exec; native processes also request base pages through a process-local Linux control. A denied performance request does not weaken any admission or resource limit. There is no custom C allocation override or per-request heap sweep. The existing 1 GiB address-space ceiling, deadlines and recycling remain. Image roots and thread-private regions are released after each operation; allocator/library state can persist until recycling. Other platforms retain their previous allocator settings.
 

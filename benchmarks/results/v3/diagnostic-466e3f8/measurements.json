@@ -1,0 +1,35 @@
+{
+  "catalog_sha256": "8af20ebd9bf58d50ade8876ee214e81b19405dbab6a4d6fbeebe7df47d0490ca",
+  "baseline_revision": "ed219a30592f2995c2d2d8b11b88995573f0c497",
+  "candidate_revision": "466e3f8e5e9621f48c381e6f9ae492f339fc99ac",
+  "arm64_image_ids": [
+    "sha256:4cf594863659be94ea8b1815e212a3abf8ff78dc4e6fac52895705efdebf33c0",
+    "sha256:daeff39475a97368bf2a930d7173370765464902fc7bc819600262391d1e7861"
+  ],
+  "measurement": "32 signed lossless WebP workloads on Linux ARM64. Two fresh native-route services share the same two VM cores while a disjoint client warms each twice and times six alternating four-request batches. Reductions compare the per-case medians against the preceding candidate. CPU comes from the container cgroup, memory is the lifetime peak.",
+  "timed_cases": 32,
+  "median_cpu_reduction_percent": 7.816835581393544,
+  "median_latency_reduction_percent": 7.440931047773308,
+  "median_peak_ram_reduction_mib": 0.09765625,
+  "timing": {
+    "file": "lossless-webp-timing.json.gz",
+    "uncompressed_sha256": "707a7ba7d3cadddd6997cfed66de711d287b8de87655d4dc4a60d9bb40463698"
+  },
+  "changed_catalog_responses": 0,
+  "pixel_qualified_cases": 9960,
+  "full_catalog_hashes": {
+    "file": "r24-response-hashes.json.gz",
+    "uncompressed_sha256": "fbd3bc0ff81a316f062d22565c444af12703bcf1d04c53b403be2f8dfac4f2a8"
+  },
+  "pixel_reference": "../diagnostic-ed219a3/r23-pixels.json.gz",
+  "both_routes": {
+    "file": "webp-both-routes.json.gz",
+    "uncompressed_sha256": "f14bd49d1d3211333698941f44c80648ba8f39f300a9dbf6584bd755edfda265"
+  },
+  "both_route_hash_order": [
+    "r23_default",
+    "r24_default",
+    "r23_native",
+    "r24_native"
+  ]
+}

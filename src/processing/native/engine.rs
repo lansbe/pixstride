@@ -16,6 +16,12 @@ pub(super) struct NativeResult {
     pub format: OutputFormat,
 }
 
+pub(super) struct Prepared {
+    pub image: VipsImage,
+    pub origin: [i32; 2],
+    pub adjusted: Option<(super::scale::Plan, Request)>,
+}
+
 pub(super) fn checked(width: i32, height: i32) -> Result<(), Error> {
     if width <= 0
         || height <= 0
@@ -50,6 +56,11 @@ fn load_with_owner(
         }
         if data.len() > crate::MAX_FILE {
             return Err("input exceeds file limit");
+        }
+        // Small BMPs fit comfortably in one packed raster. For larger sources,
+        // retain the validated file and convert only the rows a region requests.
+        if let Some(bytes) = owner.filter(|b| b.len() >= 1024 * 1024) {
+            return super::bmp_source::load(bytes);
         }
         let (width, height, bands, pixels) = crate::image::BmpView::parse(data)?.decode_native()?;
         return VipsImage::new_from_owned_u8(pixels, width as i32, height as i32, bands)
@@ -102,74 +113,7 @@ fn load_with_owner(
     }
 }
 
-fn prepare(mut image: VipsImage, r: &Request) -> Result<VipsImage, Error> {
-    if r.auto_rotate
-        && (image.get_typeof("orientation").unwrap_or(0) != 0
-            || image.get_typeof("exif-ifd0-Orientation").unwrap_or(0) != 0)
-    {
-        image = image.autorot().map_err(|_| "native EXIF rotation failed")?;
-    }
-    if r.strip_color_profile && image.get_typeof("icc-profile-data").unwrap_or(0) != 0 {
-        image = image
-            .icc_transform_with_opts(
-                "srgb",
-                VOption::new()
-                    .set("embedded", true)
-                    .set("depth", if r.extra.preserve_hdr { 16 } else { 8 }),
-            )
-            .map_err(|_| "native ICC conversion failed")?;
-    } else if !r.extra.preserve_hdr {
-        let gray = matches!(
-            image.get_interpretation(),
-            Ok(Interpretation::BW | Interpretation::Grey16)
-        );
-        let space = if gray {
-            Interpretation::BW
-        } else {
-            Interpretation::Srgb
-        };
-        if image.get_interpretation().ok() != Some(space) {
-            image = image
-                .colourspace(space)
-                .map_err(|_| "native colour conversion failed")?;
-        }
-    }
-    if !r.extra.preserve_hdr
-        && image.get_format().map_err(|_| "invalid pixel type")? != BandFormat::Uchar
-    {
-        image = image
-            .cast(BandFormat::Uchar)
-            .map_err(|_| "native eight-bit conversion failed")?;
-    }
-    if let Some(trim) = r.effects.trim {
-        let options = VOption::new().set("threshold", f64::from(trim.threshold));
-        let background = if let Some(c) = trim.color {
-            c.map(f64::from).to_vec()
-        } else {
-            image
-                .getpoint(0, 0)
-                .map_err(|_| "native trim sample failed")?
-        };
-        let options = options.set("background", background.as_slice());
-        let (mut x, mut y, mut w, mut h) = image
-            .find_trim_with_opts(options)
-            .map_err(|_| "native trim failed")?;
-        if w > 0 && h > 0 {
-            if r.extra.trim_equal[0] {
-                x = x.min(image.get_width() - x - w);
-                w = image.get_width() - 2 * x;
-            }
-            if r.extra.trim_equal[1] {
-                y = y.min(image.get_height() - y - h);
-                h = image.get_height() - 2 * y;
-            }
-            image = image
-                .extract_area(x, y, w, h)
-                .map_err(|_| "native trim crop failed")?;
-        }
-    }
-    Ok(image)
-}
+include!("frame_prepare.rs");
 
 pub(super) fn initialize() -> Result<(), Error> {
     static INITIALIZED: std::sync::OnceLock<Result<(), Error>> = std::sync::OnceLock::new();
@@ -227,6 +171,12 @@ pub(super) fn process(mut data: Vec<u8>, r: &Request, mark: &[u8]) -> Result<Nat
     // Declared before every image: their last references drop first, then
     // libvips releases this reused thread's private regions and error state.
     let _cleanup = ThreadCleanup;
+    let source_format = sniff(&data).unwrap_or(OutputFormat::Png);
+    let owned_source = match source_format {
+        OutputFormat::Tiff => super::tiff_strips::prepare(&mut data, r)?,
+        OutputFormat::Png => super::png_index::take_source(&mut data, r)?,
+        _ => None,
+    };
     let encoded = std::sync::Arc::new(
         if r.extra.encoding.sanitize_svg && sniff(&data) == Some(OutputFormat::Svg) {
             super::svg::sanitize(&data)?
@@ -235,28 +185,58 @@ pub(super) fn process(mut data: Vec<u8>, r: &Request, mark: &[u8]) -> Result<Nat
         },
     );
     let data = encoded.as_slice();
-    let head = load_with_owner(
-        data,
-        1,
-        r.extra.enforce_thumbnail,
-        Some(&encoded),
-        Access::Random,
-    )?;
-    let frame_height = head.get_page_height().max(1);
-    let origin = [head.get_width() as usize, frame_height as usize];
-    checked(head.get_width(), frame_height)?;
+    let prepared = match source_format {
+        _ if owned_source.is_some() => owned_source,
+        OutputFormat::Png => super::png_decode::crop_source(data, r)?,
+        #[cfg(pixstride_plain_webp)]
+        OutputFormat::Webp => super::webp_decode::prepare(&encoded, r)?,
+        _ => None,
+    };
+    let mut decoded_plan = None;
+    let mut decoded_request = None;
+    let decoded_origin = prepared.as_ref().map(|p| p.origin);
+    let decoded_static = if let Some(prepared) = prepared {
+        if let Some((plan, request)) = prepared.adjusted {
+            decoded_plan = Some(plan);
+            decoded_request = Some(request);
+        }
+        Some(prepared.image)
+    } else if source_format == OutputFormat::Png {
+        super::png_decode::static_source(data, r)?
+    } else {
+        None
+    };
+    let ready_static = decoded_static.is_some();
+    let (head, svg_source) = if let Some(image) = decoded_static {
+        (image, None)
+    } else if source_format == OutputFormat::Svg {
+        let (head, source) = super::svg::header(&encoded, r)?;
+        (head, Some(source))
+    } else {
+        let head = load_with_owner(
+            data,
+            1,
+            r.extra.enforce_thumbnail,
+            Some(&encoded),
+            super::jpeg_decode::first_page_access(source_format, r),
+        )?;
+        (head, None)
+    };
+    let [source_width, frame_height] =
+        decoded_origin.unwrap_or_else(|| [head.get_width(), head.get_page_height().max(1)]);
+    let origin = [source_width as usize, frame_height as usize];
+    checked(source_width, frame_height)?;
     let total = head.get_n_pages().max(1) as usize;
     let count = total.min(r.extra.max_frames).min(256);
-    let pixels = (head.get_width() as usize)
+    let pixels = (source_width as usize)
         .checked_mul(frame_height as usize)
         .and_then(|n| n.checked_mul(count))
         .ok_or("animation dimensions overflow")?;
     if pixels > r.extra.max_source_pixels.min(crate::MAX_PIXELS)
-        || (head.get_width() as usize) * (frame_height as usize) > r.extra.max_frame_pixels
+        || (source_width as usize) * (frame_height as usize) > r.extra.max_frame_pixels
     {
         return Err("native source pixel budget exceeded");
     }
-    let source_format = sniff(data).unwrap_or(OutputFormat::Png);
     let preferred = if r.extra.preferred.is_empty() {
         &[OutputFormat::Jpeg, OutputFormat::Png, OutputFormat::Gif][..]
     } else {
@@ -317,13 +297,13 @@ pub(super) fn process(mut data: Vec<u8>, r: &Request, mark: &[u8]) -> Result<Nat
             format,
             OutputFormat::Gif | OutputFormat::Webp | OutputFormat::Tiff
         );
-    let mut decoded_plan = None;
-    let mut decoded_request = None;
     let input = {
         // Scope the header owner here: a reduced loader must not leave a second
         // source graph alive through encoding.
         let head = head;
-        if animated {
+        if ready_static {
+            head
+        } else if animated {
             load_with_owner(
                 data,
                 count,
@@ -332,7 +312,7 @@ pub(super) fn process(mut data: Vec<u8>, r: &Request, mark: &[u8]) -> Result<Nat
                 Access::Random,
             )?
         } else if let Some(loaded) =
-            super::scaled_decode::try_load(&encoded, &head, r, source_format)?
+            super::scaled_decode::try_load(&encoded, &head, r, source_format, svg_source.as_ref())?
         {
             decoded_plan = Some(loaded.plan);
             decoded_request = Some(loaded.request);
@@ -370,7 +350,27 @@ pub(super) fn process(mut data: Vec<u8>, r: &Request, mark: &[u8]) -> Result<Nat
             head
         }
     };
-    let input = super::svg_alpha::prepare(input, r, source_format)?;
+    drop(svg_source);
+    let input = if source_format == OutputFormat::Svg {
+        #[cfg(all(target_os = "linux", target_endian = "little"))]
+        let rendered =
+            super::svg_geometry::image(data, &input, decoded_request.as_ref().unwrap_or(r))?;
+        #[cfg(not(all(target_os = "linux", target_endian = "little")))]
+        let rendered: Option<(VipsImage, bool)> = None;
+        match rendered {
+            Some((rendered, cropped)) => {
+                if cropped {
+                    let options = decoded_request
+                        .get_or_insert_with(|| super::copy_worker_options(r, r.source.clone()));
+                    options.options.crop = None;
+                }
+                rendered
+            }
+            None => super::svg_alpha::prepare(input, r, source_format)?,
+        }
+    } else {
+        input
+    };
     // Lazy source graphs retain their own Arc; independent rasters can now
     // release the outer encoded allocation before filtering and encoding.
     drop(encoded);
@@ -391,20 +391,20 @@ pub(super) fn process(mut data: Vec<u8>, r: &Request, mark: &[u8]) -> Result<Nat
             input.clone()
         };
         let frame = prepare(frame, r)?;
-        let (frame, dpr) = geometry::apply(
+        let (frame, plan) = geometry::apply(
             frame,
             decoded_request.as_ref().unwrap_or(r),
             source_format == OutputFormat::Svg,
             decoded_plan.take(),
         )?;
         let frame = super::filters::effects(frame, r)?;
-        let frame = geometry::decorate(frame, r, dpr)?;
-        let frame = if format == OutputFormat::Jpeg {
-            geometry::background(frame, r.options.background.unwrap_or([255; 4]))?
-        } else {
-            frame
-        };
-        let mut frame = super::composite::watermark(frame, mark, r, dpr)?;
+        let fill = r
+            .options
+            .background
+            .or((format == OutputFormat::Jpeg).then_some([255; 4]));
+        let frame = geometry::extend(frame, r, &plan, fill)?;
+        let frame = geometry::decorate(frame, r, plan.dpr, fill)?;
+        let mut frame = super::composite::watermark(frame, mark, r, plan.dpr)?;
         let limit = match format {
             OutputFormat::Ico => 256,
             OutputFormat::Webp => 16383,
@@ -480,18 +480,5 @@ mod scaled_pipeline_tests;
 mod bmp_load_tests;
 
 #[cfg(test)]
-mod cleanup_tests {
-    use super::*;
-    #[test]
-    fn failed_native_request_clears_the_codec_thread_error_state() {
-        initialize().unwrap();
-        Vips::error_clear();
-        let r = crate::request::parse(
-            "/unsafe/plain/local:///broken.jpg@jpg",
-            &crate::request::Config::unsafe_local(),
-        )
-        .unwrap();
-        assert!(process(vec![0xff, 0xd8, 0, 0], &r, &[]).is_err());
-        assert!(Vips::error_buffer().unwrap().is_empty());
-    }
-}
+#[path = "engine_cleanup_tests.rs"]
+mod cleanup_tests;

@@ -8,7 +8,7 @@ pub type Error = &'static str;
 
 pub struct Buffer(Vec<u8>);
 impl Buffer {
-    fn new(len: usize) -> Result<Self> { Ok(Self(vec![0; len])) }
+    fn new(len: usize) -> std::result::Result<Self, Error> { Ok(Self(vec![0; len])) }
     fn as_mut_slice(&mut self) -> &mut [u8] { &mut self.0 }
 }
 pub struct Url { full: String, host: String, scheme: String, port: u16 }

@@ -1,6 +1,6 @@
 # Benchmark v2: 1,000 distinct workloads
 
-V2 is the current reusable performance suite for Pixstride versus imgproxy on native Linux x86_64 and ARM64. New collections use protocol **2.3** on the 1,000-case catalog. Historical 25-case results are available in [V1 results and methodology](BENCHMARKS.md).
+V2 compares Pixstride and imgproxy on 1,000 workloads on native Linux x86_64 and ARM64. V2 collections use protocol **2.3**. The 10,000-case suite adds a per-case peak-memory threshold. [V3 protocol and measurements](BENCHMARKS_V3.md) · [V1 results and methodology](BENCHMARKS.md).
 
 <!-- benchmark-v2:summary:start -->
 Current benchmark **v2.3: 1,000 distinct workloads** — **target not met**. Every workload and every service/quality failure is retained.

@@ -55,6 +55,29 @@ fn png_depth(image: &VipsImage, r: &Request) -> Option<i32> {
     }
 }
 
+pub(super) fn webp_preset(value: &str) -> i32 {
+    match value {
+        "picture" => 1,
+        "photo" => 2,
+        "drawing" => 3,
+        "icon" => 4,
+        "text" => 5,
+        _ => 0,
+    }
+}
+
+fn omit_still_metadata(r: &Request, format: OutputFormat, height: i32, page_height: i32) -> bool {
+    r.strip_metadata
+        && r.strip_color_profile
+        && !r.extra.keep_copyright
+        && !r.extra.preserve_hdr
+        && height == page_height
+        && matches!(
+            format,
+            OutputFormat::Jpeg | OutputFormat::Webp | OutputFormat::Avif
+        )
+}
+
 fn attempt(
     image: &VipsImage,
     r: &Request,
@@ -74,7 +97,11 @@ fn attempt(
         return Ok(b.as_slice().to_vec());
     }
     let encoding = &r.extra.encoding;
-    let keep = 31;
+    let keep = if omit_still_metadata(r, format, image.get_height(), page_height) {
+        0
+    } else {
+        31
+    };
     let mut options = VOption::new()
         .set("keep", keep)
         .set("page_height", page_height);
@@ -111,18 +138,10 @@ fn attempt(
             .set("lossless", quality == 100);
     }
     if format == OutputFormat::Webp {
-        let preset = match encoding.webp_preset.as_str() {
-            "picture" => 1,
-            "photo" => 2,
-            "drawing" => 3,
-            "icon" => 4,
-            "text" => 5,
-            _ => 0,
-        };
         options = options
             .set("lossless", quality == 100)
             .set("effort", i32::from(encoding.webp_effort))
-            .set("preset", preset);
+            .set("preset", webp_preset(&encoding.webp_preset));
     }
     if format == OutputFormat::Avif {
         options = options
@@ -193,13 +212,7 @@ fn attempt(
 }
 
 pub(super) fn optimized_png(image: &Image) -> Result<Vec<u8>, Error> {
-    let encoded = crate::png_encode::encode(image)?;
-    let mut bytes = Vec::new();
-    bytes
-        .try_reserve_exact(encoded.as_slice().len())
-        .map_err(|_| "PNG: allocation failed")?;
-    bytes.extend_from_slice(encoded.as_slice());
-    Ok(bytes)
+    crate::png_encode::encode_pixels(image.width, image.height, image.pixels.as_slice(), 4)
 }
 
 fn filter_strip_rows(width: i32, bands: i32) -> i32 {
@@ -232,7 +245,66 @@ pub(super) fn save(
     {
         return Err("selected format cannot preserve high precision");
     }
-    let stripped = super::metadata::strip(&image, r)?;
+    if format == OutputFormat::Png
+        && r.strip_metadata
+        && r.strip_color_profile
+        && !r.extra.keep_copyright
+        && !r.extra.preserve_hdr
+        && !r.extra.encoding.png_quantize
+        && png_depth(&image, r).is_none()
+        && !r.extra.encoding.png_interlaced
+        && image.get_format().ok() == Some(BandFormat::Uchar)
+        && ((image.get_interpretation().ok() == Some(Interpretation::Srgb)
+            && matches!(image.get_bands(), 3 | 4))
+            || (image.get_interpretation().ok() == Some(Interpretation::BW)
+                && matches!(image.get_bands(), 1 | 2)))
+        && i64::from(image.get_width()) * i64::from(image.get_height()) * 4
+            <= crate::MAX_FILE as i64
+    {
+        let pixels = super::raster::detach(image)?;
+        let bytes = crate::png_encode::encode_pixels(
+            pixels.width,
+            pixels.height,
+            pixels.memory,
+            pixels.bands,
+        )?;
+        if r.extra.max_bytes > 0 && bytes.len() > r.extra.max_bytes {
+            return Err("size target unavailable for this format");
+        }
+        return Ok(bytes);
+    }
+    // The BMP writer serializes only dimensions and pixels. Its header has
+    // no source metadata fields to strip. Size-target errors stay identical.
+    if format == OutputFormat::Bmp && r.extra.max_bytes == 0 {
+        return super::bmp_encode::save(&image);
+    }
+    let quality = r
+        .quality
+        .filter(|&q| q > 0)
+        .or_else(|| {
+            r.extra
+                .format_quality
+                .iter()
+                .find(|(f, _)| *f == format)
+                .map(|(_, q)| *q)
+                .filter(|q| *q > 0)
+        })
+        .unwrap_or(match format {
+            OutputFormat::Webp => 79,
+            OutputFormat::Avif => 63,
+            OutputFormat::Jxl => 77,
+            _ => 80,
+        });
+    let stripped = if omit_still_metadata(r, format, image.get_height(), page_height)
+        && matches!(format, OutputFormat::Webp | OutputFormat::Avif)
+        && ["orientation", "gif-loop", "loop"]
+            .iter()
+            .all(|field| image.get_typeof(field).unwrap_or(0) == 0)
+    {
+        image.clone()
+    } else {
+        super::metadata::strip(&image, r)?
+    };
     drop(image);
     let image = if format == OutputFormat::Jpeg
         && (r.effects.blur_sigma > 0.0 || r.effects.sharpen_sigma > 0.0)
@@ -256,54 +328,7 @@ pub(super) fn save(
     } else {
         stripped
     };
-    if format == OutputFormat::Png
-        && r.strip_metadata
-        && r.strip_color_profile
-        && !r.extra.keep_copyright
-        && !r.extra.preserve_hdr
-        && !r.extra.encoding.png_quantize
-        && png_depth(&image, r).is_none()
-        && !r.extra.encoding.png_interlaced
-        && image.get_format().ok() == Some(BandFormat::Uchar)
-        && ((image.get_interpretation().ok() == Some(Interpretation::Srgb)
-            && matches!(image.get_bands(), 3 | 4))
-            || (image.get_interpretation().ok() == Some(Interpretation::BW)
-                && matches!(image.get_bands(), 1 | 2)))
-        && i64::from(image.get_width()) * i64::from(image.get_height()) * 4
-            <= crate::MAX_FILE as i64
-    {
-        let pixels = super::raster::detach(image)?;
-        let bytes = crate::png_encode::encode_pixels(
-            pixels.width,
-            pixels.height,
-            pixels.memory,
-            pixels.bands,
-        )?
-        .as_slice()
-        .to_vec();
-        if r.extra.max_bytes > 0 && bytes.len() > r.extra.max_bytes {
-            return Err("size target unavailable for this format");
-        }
-        return Ok(bytes);
-    }
     let image = &image;
-    let quality = r
-        .quality
-        .filter(|&q| q > 0)
-        .or_else(|| {
-            r.extra
-                .format_quality
-                .iter()
-                .find(|(f, _)| *f == format)
-                .map(|(_, q)| *q)
-                .filter(|q| *q > 0)
-        })
-        .unwrap_or(match format {
-            OutputFormat::Webp => 79,
-            OutputFormat::Avif => 63,
-            OutputFormat::Jxl => 77,
-            _ => 80,
-        });
     let mut bytes = attempt(image, r, format, quality, page_height)?;
     let limit = r.extra.max_bytes;
     if limit > 0 && bytes.len() > limit {

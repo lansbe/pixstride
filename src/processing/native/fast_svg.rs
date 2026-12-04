@@ -84,11 +84,17 @@ pub(super) fn try_process(data: &[u8], r: &Request) -> Result<Option<NativeResul
     // Admission is shared with the native renderer, including CSS/active/DTD,
     // structural and reference restrictions. No raster-data resolver is reached
     // because images/non-fragment resource references fell back above.
-    super::svg::validate(data)?;
+    super::svg::validate_document(&doc)?;
     let source_pixels = width as usize * height as usize;
     crate::image::dimensions(width as usize, height as usize)?;
     if source_pixels > r.extra.max_source_pixels || source_pixels > r.extra.max_frame_pixels {
         return Err("SVG source pixel budget exceeded");
+    }
+    let plan = Plan::new(width as i32, height as i32, r, true)?;
+    // The native pipeline rasterizes uniformly, then resamples the remaining
+    // axis. Stretching the vector directly changes antialiased edge coverage.
+    if plan.scale[0] != plan.scale[1] {
+        return Ok(None);
     }
     let options = usvg::Options {
         dpi: 72.0,
@@ -98,12 +104,11 @@ pub(super) fn try_process(data: &[u8], r: &Request) -> Result<Option<NativeResul
         },
         ..Default::default()
     };
-    let tree = usvg::Tree::from_data(data, &options).map_err(|_| "SVG render parse failed")?;
+    let tree = usvg::Tree::from_xmltree(&doc, &options).map_err(|_| "SVG render parse failed")?;
     let size = tree.size().to_int_size();
     if size.width() != width || size.height() != height {
         return Ok(None);
     }
-    let plan = Plan::new(width as i32, height as i32, r, true)?;
     let mut dimensions = [
         (width as f64 * plan.scale[0]).round_ties_even().max(1.0) as usize,
         (height as f64 * plan.scale[1]).round_ties_even().max(1.0) as usize,
@@ -121,16 +126,18 @@ pub(super) fn try_process(data: &[u8], r: &Request) -> Result<Option<NativeResul
     if len > crate::MAX_FILE {
         return Ok(None);
     }
-    let mut pixmap = tiny_skia::Pixmap::new(dimensions[0] as u32, dimensions[1] as u32)
-        .ok_or("SVG raster allocation failed")?;
+    let mut pixels = Buffer::new(len)?;
+    let mut pixmap = tiny_skia::PixmapMut::from_bytes(
+        pixels.as_mut_slice(),
+        dimensions[0] as u32,
+        dimensions[1] as u32,
+    )
+    .ok_or("SVG raster allocation failed")?;
     resvg::render(
         &tree,
         tiny_skia::Transform::from_scale(plan.scale[0] as f32, plan.scale[1] as f32),
-        &mut pixmap.as_mut(),
+        &mut pixmap,
     );
-    let mut pixels = Buffer::new(len)?;
-    pixels.as_mut_slice().copy_from_slice(pixmap.data());
-    drop(pixmap);
     for pixel in pixels.as_mut_slice().chunks_exact_mut(4) {
         let alpha = u16::from(pixel[3]);
         if alpha == 0 {
@@ -191,6 +198,17 @@ mod tests {
         }
         let huge = br#"<svg width="100000" height="100000"><rect width="1" height="1"/></svg>"#;
         assert!(try_process(huge, &r).is_err());
+    }
+
+    #[test]
+    fn anisotropic_svg_uses_native_edge_resampling() {
+        let source = br#"<svg xmlns="http://www.w3.org/2000/svg" width="32" height="24"><circle cx="16" cy="12" r="8" opacity=".5"/></svg>"#;
+        let r = request::parse(
+            "/unsafe/rs:force:13:5:1/plain/local:///fixture.svg@png",
+            &Config::unsafe_local(),
+        )
+        .unwrap();
+        assert!(try_process(source, &r).unwrap().is_none());
     }
 
     #[test]

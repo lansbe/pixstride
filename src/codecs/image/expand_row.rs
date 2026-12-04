@@ -248,6 +248,17 @@ impl<'a> BmpView<'a> {
         [self.width, self.height]
     }
 
+    #[cfg(feature = "native-codecs")]
+    pub(crate) fn native_rows(&self) -> (&[u8], usize, usize, bool, bool) {
+        (
+            self.source,
+            self.stride,
+            self.channels,
+            self.top_down,
+            self.alpha,
+        )
+    }
+
     fn expand(&self, pixels: &mut [u8]) {
         for y in 0..self.height {
             let sy = if self.top_down {

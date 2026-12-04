@@ -1,0 +1,154 @@
+{
+  "candidate_revision": "19e3ff81c9e700604fef5847e33822de0aa48eaa",
+  "baseline_revision": "a8d533b99090dbb59e2e9b18097aa9d4c508fc26",
+  "candidate_arm64": "sha256:82d5fe03d34092069544fe7290b3ded31bedd472abe9b320df04491ef6a2b55f",
+  "baseline_arm64": "sha256:99ad603e066fe367905615f085565c8d8bcaab52c405fb0414e6025f5304a8da",
+  "imgproxy": "darthsim/imgproxy:v4.0.25@sha256:cad8bfc8031d75efaeab622454f62a3e10dd1fe3a21056d40ab67aed812388cb",
+  "catalog_sha256": "8af20ebd9bf58d50ade8876ee214e81b19405dbab6a4d6fbeebe7df47d0490ca",
+  "protocol": "3.2",
+  "catalog_responses": 10000,
+  "prior_catalog": "../diagnostic-a8d533b/measurements.json",
+  "changed_outputs": {
+    "file": "changed-outputs.json.gz",
+    "uncompressed_sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a"
+  },
+  "catalog_hashes": {
+    "file": "catalog-hashes.json.gz",
+    "uncompressed_sha256": "664ad4b928a50fb218cb81a68accfda6ceb6d67670702a72a92213fda902c4be"
+  },
+  "pixel_qualified_cases": 9961,
+  "route_hash_order": [
+    "r28_default",
+    "r29_default",
+    "r28_native",
+    "r29_native"
+  ],
+  "route_workloads": 10000,
+  "both_routes": {
+    "file": "both-routes.json.gz",
+    "uncompressed_sha256": "07e1194d2d78b56d59771fe73c545c31dbdc8d68af49466096ac3c9edaefde21"
+  },
+  "paired": {
+    "file": "paired-timing.json.gz",
+    "uncompressed_sha256": "d444c409277e5fffff6d6d39bb321868132cbfe8b0f2746cee9303f8277e8c33"
+  },
+  "paired_groups": {
+    "r28-memory-sample": {
+      "cases": 53,
+      "cpu_reduction_percent": 0.7181000809374671,
+      "latency_reduction_percent": 0.23301743514257955,
+      "peak_reduction_mib": 2.76171875
+    },
+    "quant-mapping-timing": {
+      "cases": 60,
+      "cpu_reduction_percent": 0.6238861707160093,
+      "latency_reduction_percent": 1.2989832871579232,
+      "peak_reduction_mib": 1.48828125
+    },
+    "r29-production-sample": {
+      "cases": 113,
+      "cpu_reduction_percent": 0.6555825099106571,
+      "latency_reduction_percent": 0.313979985853452,
+      "peak_reduction_mib": 1.84765625
+    }
+  },
+  "paired_method": "Two fresh ARM64 services, two warm-ups each, six alternating four-request batches per service and case. CPU/request from cgroup, wall latency from HTTP, memory from lifetime cgroup peak. Relative to R28.",
+  "imgproxy_diagnostic": {
+    "file": {
+      "file": "direct-imgproxy.json.gz",
+      "uncompressed_sha256": "ede7257d408b495d52495e71e0e8da85b73675df7fee3203b75bde276a17e471"
+    },
+    "total": 60,
+    "all_metrics": 47,
+    "timed_responses": 4320,
+    "groups": {
+      "progressive": {
+        "ids": [
+          "v3-s2-earth-progressive-avif-quality-1",
+          "v3-s5-earth-progressive-force-1",
+          "v3-s2-earth-progressive-smart-fill-3",
+          "v3-s2-earth-progressive-dpr-1",
+          "v3-s2-earth-progressive-smart-fill-4",
+          "v3-s6-earth-progressive-avif-quality-4",
+          "v3-s4-earth-progressive-gravity-fill-3",
+          "v3-s6-earth-progressive-asymmetric-padding-2",
+          "v3-s4-earth-progressive-avif-quality-2",
+          "v3-s5-earth-progressive-offset-fill-2",
+          "v3-s5-earth-progressive-blur-sharpen-3",
+          "v3-s2-earth-progressive-fractional-crop-3",
+          "v3-s5-earth-progressive-webp-quality-1",
+          "v3-s5-earth-progressive-offset-fill-3",
+          "v3-s4-earth-progressive-sharpen-2",
+          "v3-s3-earth-progressive-avif-quality-1"
+        ],
+        "joint_wins": 11
+      },
+      "sequential": {
+        "ids": [
+          "v3-s5-photo-jpeg-offset-canvas-4",
+          "v3-s4-oriented-jpeg-gravity-fill-2",
+          "v3-s5-photo-jpeg-jpeg-quality-3",
+          "v3-s5-oriented-jpeg-gravity-fill-1",
+          "v3-s2-oriented-jpeg-fractional-crop-4",
+          "v3-s4-oriented-jpeg-dpr-1",
+          "v3-s6-photo-jpeg-asymmetric-padding-3",
+          "v3-s5-photo-jpeg-jpeg-quality-2",
+          "v3-s4-oriented-jpeg-rotated-resize-1",
+          "v3-s1-photo-jpeg-smart-fill-1",
+          "v3-s6-photo-jpeg-rotated-resize-2",
+          "v3-s4-oriented-jpeg-gravity-fill-4",
+          "v3-s3-oriented-jpeg-force-4",
+          "v3-s2-photo-jpeg-long-chain-4",
+          "v3-s3-photo-jpeg-offset-fill-2",
+          "v3-s2-oriented-jpeg-pixelate-4"
+        ],
+        "joint_wins": 10
+      },
+      "avif": {
+        "ids": [
+          "v3-s4-indexed-palette-avif-quality-4",
+          "v3-s6-panorama-lossy-canvas-4",
+          "v3-s1-texture-lossless-offset-fill-3",
+          "v3-s4-texture-lossless-fractional-crop-3",
+          "v3-s5-texture-lossless-long-chain-4",
+          "v3-s4-diagram-rgb-force-3",
+          "v3-s4-texture-lossless-filtered-canvas-4",
+          "v3-s3-diagram-rgb-avif-quality-3",
+          "v3-s4-animated-gif-fractional-crop-3",
+          "v3-s4-diagram-rgb-framed-crop-3",
+          "v3-s3-alpha-webp-offset-canvas-4",
+          "v3-s6-texture-lossless-smart-fill-4",
+          "v3-s2-panorama-lossy-sharpen-3",
+          "v3-s3-vector-curves-mirror-resize-4",
+          "v3-s2-alpha-webp-sharpen-1",
+          "v3-s5-oriented-jpeg-anisotropic-zoom-3"
+        ],
+        "joint_wins": 15
+      },
+      "webp": {
+        "ids": [
+          "v3-s5-animated-gif-webp-quality-2",
+          "v3-s3-diagram-rgb-blur-sharpen-4",
+          "v3-s4-photo-tiff-sharpen-3",
+          "v3-s1-poster-bmp-smart-fill-3",
+          "v3-s2-vector-curves-asymmetric-padding-2",
+          "v3-s5-gradient-alpha-webp-quality-3",
+          "v3-s5-animated-gif-pixelate-2",
+          "v3-s5-indexed-palette-pixelate-4",
+          "v3-s1-vector-curves-blur-1",
+          "v3-s6-oriented-jpeg-offset-fill-2",
+          "v3-s3-vector-curves-focus-fill-3",
+          "v3-s4-animated-gif-pixelate-3"
+        ],
+        "joint_wins": 11
+      }
+    },
+    "scope": "One ARM64 repetition of both routing modes on the same 60 previously CPU-blocked cases used for R21 and R23."
+  },
+  "native_campaign": "https://github.com/lansbe/pixstride/actions/runs/47302029959",
+  "native_pilot": "https://github.com/lansbe/pixstride/actions/runs/47297474813",
+  "quantizer_holdout": {
+    "file": "quantizer-holdout.json.gz",
+    "uncompressed_sha256": "31a9e87147c00e55958a419defb10c0c79f391d8a567cbc1a367f0ea2baafbcf"
+  }
+}

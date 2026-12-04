@@ -1,6 +1,7 @@
 # Public source allowlist. Unlisted local artifacts stay private.
 *
 !/.gitignore
+!/.gitattributes
 !/.dockerignore
 !/.editorconfig
 !/Cargo.toml
@@ -16,9 +17,12 @@
 !/COMPATIBILITY.md
 !/BENCHMARKS.md
 !/BENCHMARKS_V2.md
+!/BENCHMARKS_V3.md
 !/benchmarks/
 !/benchmarks/cases.json
 !/benchmarks/cases-v2.json
+!/benchmarks/cases-v3.json
+!/benchmarks/versions-v3.json
 !/benchmarks/versions-v2.json
 !/benchmarks/allocator_profile.c
 !/benchmarks/allocator_diagnostics.h
@@ -30,10 +34,32 @@
 !/benchmarks/results/v2/
 !/benchmarks/results/v2/*.json
 !/benchmarks/results/v2/*.json.gz
+!/benchmarks/results/v3/
+!/benchmarks/results/v3/*/
+!/benchmarks/results/v3/*/*.json
+!/benchmarks/results/v3/*/*.json.gz
 !/scripts/
 !/scripts/*.py
 !/scripts/build_native_codecs.sh
+!/scripts/libaom-matrix-quantization.patch
+!/scripts/libheif-dav1d-threads.patch
+!/scripts/libwebp-encoder-work.patch
+!/scripts/libwebp-histogram-ranges.patch
+!/scripts/libwebp-lossless-clustering.patch
+!/scripts/libwebp-planar-rescaler.patch
+!/scripts/libwebp-alpha-rows.patch
+!/scripts/build_native_dav1d.sh
+!/scripts/dav1d-coefficient-sign.patch
+!/scripts/build_native_webp.sh
+!/scripts/build_native_jpeg.sh
+!/scripts/jpeg_refinement_mask.h
+!/scripts/libjpeg-progressive-refinement.patch
+!/scripts/libjpeg-discarded-blocks.patch
+!/scripts/libvips-operation-work.patch
+!/scripts/quantizr-palette-search.patch
 !/scripts/build_native_vips.sh
+!/scripts/build_native_svg.sh
+!/scripts/thorvg-fractional-rectangle.patch
 !/vendor/
 !/vendor/rs-vips/
 !/vendor/rs-vips/Cargo.toml
@@ -50,6 +76,14 @@
 !/src/
 !/src/**/
 !/src/**/*.rs
+!/src/processing/native/rgba8.c
+!/src/processing/native/bmp_rows.c
+!/src/processing/native/png_index.c
+!/src/processing/native/png_spans.c
+!/src/processing/native/png_rgb_runs.c
+!/src/processing/native/svg_geometry.c
+!/src/processing/native/jpeg_region.c
+!/src/processing/native/webp_decode.c
 !/.github/
 !/.github/workflows/
 !/.github/workflows/container.yml
@@ -57,12 +91,18 @@
 !/.github/workflows/benchmark-v1.yml
 !/.github/workflows/benchmark-candidate.yml
 !/.github/workflows/benchmark-v2-candidate.yml
+!/.github/workflows/benchmark-v3.yml
+!/.github/workflows/benchmark-v3-native.yml
+!/.github/workflows/benchmark-v3-build.yml
 !/.github/workflows/allocator-diagnostics.yml
 !/.github/dependabot.yml
 !/.github/checks/
 !/.github/checks/abi/
 !/.github/checks/abi/*.rs
 !/.github/checks/abi/*.c
+!/.github/checks/abi/reduceh_dot_check.cpp
+!/.github/checks/abi/xyz_d65_check.c
+!/.github/checks/abi/heif_rgb_check.c
 !/.github/checks/abi/*.sh
 
 # Never version build output, credentials, media, or editor files.

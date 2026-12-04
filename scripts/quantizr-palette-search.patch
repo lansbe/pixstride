@@ -1,0 +1,471 @@
+--- a/src/colormap.rs
++++ b/src/colormap.rs
+@@ -9,6 +9,7 @@
+ pub(crate) struct Colormap {
+     palette: Palette,
+     tree: vpsearch::SearchTree,
++    entries: Vec<[f32; 4]>,
+     pub(crate) error: f32,
+ }
+ 
+@@ -30,14 +31,34 @@
+         });
+ 
+         let entries_sl = &mut entries[..size];
++        let histogram_len: usize = clusters.iter().map(|c| c.entries.len()).sum();
++        let mut assignments = if histogram_len >= size * NEIGHBOR_COUNT {
++            vec![0u8; histogram_len]
++        } else {
++            Vec::new()
++        };
+         let mut error;
+ 
+         let mut tree = vpsearch::SearchTree::new(entries_sl, &weights);
+-        (error, weights) = kmeans(clusters, entries_sl, &tree, total_weight);
++        (error, weights) = kmeans(
++            clusters,
++            entries_sl,
++            &tree,
++            total_weight,
++            &mut assignments,
++            false,
++        );
+ 
+         if error > 0.001 {
+             tree = vpsearch::SearchTree::new(entries_sl, &weights);
+-            (error, weights) = kmeans(clusters, entries_sl, &tree, total_weight);
++            (error, weights) = kmeans(
++                clusters,
++                entries_sl,
++                &tree,
++                total_weight,
++                &mut assignments,
++                true,
++            );
+         }
+ 
+         round_and_clamp_colors(entries_sl);
+@@ -48,6 +69,7 @@
+         Self {
+             palette: entries[..size].into(),
+             tree,
++            entries: entries[..size].to_vec(),
+             error,
+         }
+     }
+@@ -78,8 +100,27 @@
+         Self {
+             palette: entries[..size].into(),
+             tree,
++            entries: entries[..size].to_vec(),
+             error: 0f32,
+         }
++    }
++
++    // Use the same separation bounds for palette remapping and clustering.
++    pub(crate) fn remap_neighbors(&self) -> Vec<NeighborRow> {
++        nearest_neighbors(&self.entries)
++    }
++
++    #[inline]
++    pub(crate) fn nearest_guess(
++        &self,
++        query: &[f32; 4],
++        index: u8,
++        neighbors: &[NeighborRow],
++    ) -> Option<(u8, [f32; 4], f32)> {
++        let center = usize::from(index);
++        let (winner, distance) =
++            nearest_from_center(&self.entries, neighbors.get(center)?.as_slice(), center, query)?;
++        Some((winner, self.entries[winner as usize], distance))
+     }
+ 
+     pub(crate) fn get_palette(&self) -> &Palette {
+@@ -90,6 +131,79 @@
+     pub(crate) fn nearest_ind(&self, color: &[f32; 4]) -> (u8, [f32; 4], f32) {
+         self.tree.find_nearest(color)
+     }
++}
++
++// If a query is closer to its center than half the separation to another
++// center, that other center cannot win (triangle inequality). The small margin
++// accounts for rounding in the squared four-channel distance.
++const NEIGHBOR_COUNT: usize = 12;
++type Neighbor = (f32, u8);
++pub(crate) struct NeighborRow {
++    rivals: [Neighbor; NEIGHBOR_COUNT],
++    len: u8,
++}
++impl NeighborRow {
++    fn as_slice(&self) -> &[Neighbor] {
++        &self.rivals[..usize::from(self.len)]
++    }
++}
++
++fn nearest_neighbors(entries: &[[f32; 4]]) -> Vec<NeighborRow> {
++    debug_assert!(entries.len() <= 256);
++    entries
++        .iter()
++        .enumerate()
++        .map(|(i, center)| {
++            let mut nearby: Vec<_> = entries
++                .iter()
++                .enumerate()
++                .filter(|(j, _)| i != *j)
++                .map(|(j, other)| (vpsearch::dist(center, other) * 0.24999, j as u8))
++                .collect();
++            if nearby.len() > NEIGHBOR_COUNT {
++                nearby.select_nth_unstable_by(NEIGHBOR_COUNT - 1, |a, b| a.0.total_cmp(&b.0));
++                nearby.truncate(NEIGHBOR_COUNT);
++            }
++            nearby.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
++            let mut row = NeighborRow {
++                rivals: [(0.0, 0); NEIGHBOR_COUNT],
++                len: nearby.len() as u8,
++            };
++            row.rivals[..nearby.len()].copy_from_slice(&nearby);
++            row
++        })
++        .collect()
++}
++
++fn nearest_from_center(
++    entries: &[[f32; 4]],
++    neighbors: &[Neighbor],
++    center: usize,
++    query: &[f32; 4],
++) -> Option<(u8, f32)> {
++    let distance = vpsearch::dist(query, &entries[center]);
++    if neighbors.len() == NEIGHBOR_COUNT && distance >= neighbors.last()?.0 {
++        return None;
++    }
++    let mut best = center;
++    let mut minimum = distance;
++    let mut tie = false;
++    for &(bound, rival) in neighbors {
++        if distance < bound {
++            break;
++        }
++        let rival = usize::from(rival);
++        let d = vpsearch::dist(query, &entries[rival]);
++        if d < minimum {
++            best = rival;
++            minimum = d;
++            tie = false;
++        } else if d == minimum {
++            tie = true;
++        }
++    }
++    // The original tree determines the first match on equidistant colors.
++    (!tie).then(|| (best as u8, minimum.sqrt()))
+ }
+ 
+ fn kmeans(
+@@ -97,13 +211,21 @@
+     entries: &mut [[f32; 4]],
+     tree: &vpsearch::SearchTree,
+     total_weight: f32,
++    saved: &mut [u8],
++    reuse: bool,
+ ) -> (f32, [f32; 256]) {
+     let mut colors = [[0f32; 4]; 256];
+     let mut weights = [0f32; 256];
+ 
+     let mut total_err = 0f32;
+ 
+-    for cluster in clusters.iter() {
++    let mut position = 0;
++    let neighbors = if saved.is_empty() {
++        Vec::new()
++    } else {
++        nearest_neighbors(entries)
++    };
++    for (cluster_id, cluster) in clusters.iter().enumerate() {
+         for entry in cluster.entries.iter() {
+             let hist_color = [
+                 entry.color[0] as f32,
+@@ -113,8 +235,22 @@
+             ];
+             let weight = entry.weight as f32;
+ 
+-            let (ind, _, err) = tree.find_nearest(&hist_color);
+-
++            let predicted = saved.get(position).and_then(|previous| {
++                let center = if reuse {
++                    usize::from(*previous)
++                } else {
++                    cluster_id
++                };
++                nearest_from_center(entries, neighbors[center].as_slice(), center, &hist_color)
++            });
++            let (ind, err) = predicted.unwrap_or_else(|| {
++                let (index, _, distance) = tree.find_nearest(&hist_color);
++                (index, distance)
++            });
++            if let Some(slot) = saved.get_mut(position) {
++                *slot = ind;
++                position += 1;
++            }
+             let color = &mut colors[usize::from(ind)];
+             add_color(color, &hist_color, weight);
+ 
+@@ -221,3 +357,42 @@
+     dst[2] += src[2] * weight;
+     dst[3] += src[3] * weight;
+ }
++
++#[cfg(test)]
++mod centroid_tests {
++    use super::*;
++
++    #[test]
++    fn accepted_centers_match_tree_indices_and_distances() {
++        let mut seed = 0x6193_ab85u32;
++        let mut sample = || {
++            seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
++            ((seed >> 16) % 16385) as f32 / 64.0
++        };
++        for n in [1usize, 2, 12, 13, 19, 128, 256] {
++            let mut entries: Vec<_> = (0..n).map(|_| std::array::from_fn(|_| sample())).collect();
++            if n > 1 {
++                entries[1] = entries[0];
++            }
++            let tree = vpsearch::SearchTree::new(&entries, &[1.; 256]);
++            let nearby = nearest_neighbors(&entries);
++            let mut accepted = 0;
++            for i in 0..n * 24 {
++                let c = i % n;
++                let query = match i % 3 {
++                    0 => entries[c],
++                    1 => std::array::from_fn(|k| (entries[c][k] + entries[(c + 1) % n][k]) * 0.5),
++                    _ => std::array::from_fn(|k| {
++                        (entries[c][k] + sample() * 0.025 - 3.).clamp(0., 255.)
++                    }),
++                };
++                if let Some((id, d)) = nearest_from_center(&entries, nearby[c].as_slice(), c, &query) {
++                    let (expected, _, distance) = tree.find_nearest(&query);
++                    assert_eq!((id, d.to_bits()), (expected, distance.to_bits()));
++                    accepted += 1;
++                }
++            }
++            assert!(n == 2 || accepted > 0);
++        }
++    }
++}
+--- a/src/quantize.rs
++++ b/src/quantize.rs
+@@ -113,6 +113,11 @@
+         let err_threshold = self.error;
+         // println!("Err threshold {}", self.error);
+ 
++        // Locality predicts the next palette entry. The strict half-distance
++        // bound proves its identity independently of the prediction.
++        let neighbors = (image.width * image.height >= 8192).then(|| self.colormap.remap_neighbors());
++        let mut guesses = [0u8; 2048];
++
+         let mut x_reverse = true;
+ 
+         for y in 0..image.height {
+@@ -153,7 +158,16 @@
+                     pix[3] as f32 + err_pix[3],
+                 ];
+ 
+-                let (ind, pal_pix, _) = self.colormap.nearest_ind(&dith_pix);
++                let slot = (((pix[0] as usize >> 3) * 131)
++                    ^ ((pix[1] as usize >> 3) * 43)
++                    ^ ((pix[2] as usize >> 3) * 7)
++                    ^ (pix[3] as usize >> 4))
++                    & 2047;
++                let (ind, pal_pix, _) = neighbors
++                    .as_ref()
++                    .and_then(|nearby| self.colormap.nearest_guess(&dith_pix, guesses[slot], nearby))
++                    .unwrap_or_else(|| self.colormap.nearest_ind(&dith_pix));
++                guesses[slot] = ind;
+ 
+                 buf[point] = ind;
+ 
+--- a/src/vpsearch.rs
++++ b/src/vpsearch.rs
+@@ -100,16 +100,22 @@
+     fn visit<'a>(&'a self, pin: &[f32; 4], nearest: &mut SearchVisitor<'a>) {
+         let distance_sq = dist(&self.ind.data, pin);
+ 
++        if !self.rest.is_empty() {
++            // Visiting a leaf has no pruning decisions between its entries.
++            // The first strict minimum resolves ties in the original order.
++            let mut best = &self.ind;
++            let mut lowest = distance_sq;
++            for r in &self.rest {
++                let value = dist(&r.data, pin);
++                if value < lowest {
++                    best = r;
++                    lowest = value;
++                }
++            }
++            nearest.visit(best, lowest);
++            return;
++        }
+         nearest.visit(&self.ind, distance_sq);
+-
+-        if !self.rest.is_empty() {
+-            for r in self.rest.iter() {
+-                let distance_sq = dist(&r.data, pin);
+-                nearest.visit(r, distance_sq);
+-            }
+-
+-            return;
+-        }
+ 
+         if distance_sq < self.radius_sq {
+             if let Some(near) = &self.near {
+@@ -175,7 +181,7 @@
+ 
+ #[cfg(target_arch = "x86_64")]
+ #[inline(always)]
+-fn dist(c1: &[f32; 4], c2: &[f32; 4]) -> f32 {
++pub(crate) fn dist(c1: &[f32; 4], c2: &[f32; 4]) -> f32 {
+     unsafe {
+         use std::arch::x86_64::*;
+ 
+@@ -194,7 +200,7 @@
+ 
+ #[cfg(all(target_arch = "aarch64", target_feature = "neon"))]
+ #[inline(always)]
+-fn dist(c1: &[f32; 4], c2: &[f32; 4]) -> f32 {
++pub(crate) fn dist(c1: &[f32; 4], c2: &[f32; 4]) -> f32 {
+     unsafe {
+         use std::arch::aarch64::*;
+ 
+@@ -213,7 +219,7 @@
+     all(target_arch = "aarch64", target_feature = "neon")
+ )))]
+ #[inline(always)]
+-fn dist(c1: &[f32; 4], c2: &[f32; 4]) -> f32 {
++pub(crate) fn dist(c1: &[f32; 4], c2: &[f32; 4]) -> f32 {
+     (c1[0] - c2[0]).powi(2)
+         + (c1[1] - c2[1]).powi(2)
+         + (c1[2] - c2[2]).powi(2)
+--- a/src/cluster.rs
++++ b/src/cluster.rs
+@@ -8,6 +8,7 @@
+     pub weight: f32,
+     pub chan_diff: f32,
+     widest_chan: u8,
++    priority_bound: f32,
+ }
+ 
+ impl<'clust> Cluster<'clust> {
+@@ -18,6 +19,7 @@
+             weight: 0.0,
+             chan_diff: 0.0,
+             widest_chan: 0,
++            priority_bound: f32::INFINITY,
+         };
+ 
+         cluster.calc_stats();
+@@ -101,23 +103,33 @@
+             // and clusters with bigger chan_diff in the end
+             let weight_ratio = 0.75 - (clusters.len() as f32 + 1.0) / max_colors_f32 / 2.0;
+ 
+-            // Get the best cluster to split
+-            let to_split_opt = clusters
+-                .iter()
+-                .enumerate()
+-                .filter(|(_, c)| c.chan_diff > 0.0)
+-                .map(|(i, c)| {
+-                    let priority = c.chan_diff * c.weight.powf(weight_ratio);
+-                    (i, priority)
+-                })
+-                .max_by_key(|&(_, p)| OrdFloat32::from(p))
+-                .map(|(i, _)| clusters.swap_remove(i));
+-
+-            // If nothing there, this means everything is ready
+-            let mut to_split = match to_split_opt {
+-                Some(c) => c,
+-                None => break,
+-            };
++            // A cluster keeps its weight until it is split. Pixel counts are
++            // at least one, so lowering the exponent can only lower its score.
++            // Leave a margin for floating-point powf and keep the original
++            // last-candidate tie rule for every contender.
++            let mut best = None;
++            let mut best_score = 0.0;
++            for (i, cluster) in clusters.iter_mut().enumerate() {
++                if cluster.chan_diff <= 0.0 || cluster.priority_bound < best_score {
++                    continue;
++                }
++                let score = cluster.chan_diff * cluster.weight.powf(weight_ratio);
++                cluster.priority_bound = score * (1.0 + 8.0 * f32::EPSILON);
++                if score >= best_score {
++                    best_score = score;
++                    best = Some(i);
++                }
++            }
++            #[cfg(test)]
++            {
++                let exhaustive = clusters.iter().enumerate()
++                    .filter(|(_, c)| c.chan_diff > 0.0)
++                    .max_by_key(|(_, c)| OrdFloat32::from(c.chan_diff * c.weight.powf(weight_ratio)))
++                    .map(|(i, _)| i);
++                assert_eq!(best, exhaustive);
++            }
++            let Some(i) = best else { break };
++            let mut to_split = clusters.swap_remove(i);
+ 
+             let (mut c1, mut c2) = to_split.split();
+ 
+@@ -146,12 +158,12 @@
+ 
+         let mut i: usize = 0;
+         let mut lt: usize = 0;
+-        let mut gt: usize = self.entries.len() - 1;
++        let mut gt = self.entries.len();
+ 
+         let mut lt_weight: usize = 0;
+         let mut gt_weight: usize = 0;
+ 
+-        while i <= gt {
++        while i < gt {
+             let entry = self.entries[i];
+             let val = entry.color[widest_chan] as f32;
+ 
+@@ -164,8 +176,10 @@
+                 i += 1;
+             } else if val > widest_chan_mean {
+                 gt_weight += entry.weight as usize;
++                // Use an exclusive upper bound. A rounded channel mean can
++                // place even the first remaining entry on this side.
++                gt -= 1;
+                 self.entries.swap(gt, i);
+-                gt -= 1;
+             } else {
+                 i += 1;
+             }
+@@ -284,3 +298,27 @@
+     dst[2] += (a[2] - b[2]).abs() * weight;
+     dst[3] += (a[3] - b[3]).abs() * weight;
+ }
++
++#[cfg(test)]
++mod priority_tests {
++    use super::*;
++
++    #[test]
++    fn every_split_matches_exhaustive_priority_including_ties() {
++        for weights in [0, 1, 2] {
++            let entries: Vec<_> = (0..1024u32).map(|i| HistogramEntry {
++                color: [(i % 64 * 4) as u8, (i / 32 * 8) as u8, (i / 64 * 16) as u8, 255],
++                weight: match weights {
++                    0 => 1,
++                    1 => 1 + i % 3,
++                    _ => if i % 7 == 0 { u32::MAX } else { i + 1 },
++                },
++            }).collect();
++            for limit in [2, 9, 32, 127, 256] {
++                let parts = Cluster::new(entries.iter().collect()).split_into(limit);
++                assert!(!parts.is_empty() && parts.len() <= limit);
++                assert_eq!(parts.iter().map(|part| part.entries.len()).sum::<usize>(), entries.len());
++            }
++        }
++    }
++}

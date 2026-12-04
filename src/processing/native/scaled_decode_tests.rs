@@ -5,6 +5,17 @@ use libvips::{
     voption::{Setter, VOption},
 };
 
+fn try_load(
+    data: &Arc<Vec<u8>>,
+    head: &VipsImage,
+    request: &Request,
+    format: OutputFormat,
+) -> Result<Option<Loaded>, Error> {
+    let source = (format == OutputFormat::Svg)
+        .then(|| VipsSource::new_from_shared_memory(data.clone()).unwrap());
+    super::try_load(data, head, request, format, source.as_ref())
+}
+
 fn request(options: &str, extension: &str) -> Request {
     request::parse(
         &format!("/unsafe/{options}/plain/local:///fixture.{extension}@png"),
@@ -172,10 +183,10 @@ fn svg_renders_at_102_by_77_then_resamples_only_the_final_row_axis() {
     assert_eq!(loaded.plan.scale[0], 1.0);
     assert!((loaded.plan.scale[1] - 76.0 / 77.0).abs() < 1e-14);
     assert_eq!(loaded.plan.target, [102, 76]);
-    let (actual, dpr) =
+    let (actual, plan) =
         super::super::geometry::apply(loaded.image, &loaded.request, true, Some(loaded.plan))
             .unwrap();
-    assert_eq!(dpr, 2.0);
+    assert_eq!(plan.dpr, 2.0);
     let expected = VipsImage::new_from_buffer_with_opts(
         SVG,
         "",
@@ -231,8 +242,8 @@ fn unsupported_sources_and_geometry_keep_the_original_route() {
     for options in [
         "rs:force:512:256", // raster enlargement is disabled
         "rs:force:256:128", // identity
-        "rs:fit:64:64/rot:90",
-        "rs:fit:64:64/fl:1",
+        "c:120:60:ce/rs:fit:64:64/rot:90",
+        "c:120:60:ce/rs:fit:64:64/fl:1",
         "rs:fit:64:64/trim:10",
     ] {
         let r = request(options, "webp");
@@ -346,4 +357,71 @@ fn absolute_fractional_crop_dimensions_truncate_before_decoder_planning() {
         [168, 84]
     );
     assert_eq!(loaded.request.extra.crop_size, Some([84.0, 42.0]));
+}
+
+#[path = "scaled_webp_orientation_tests.rs"]
+mod webp_orientation;
+
+#[test]
+fn cropped_jpeg_preserves_full_resolution_convolution_admission() {
+    super::super::engine::initialize().unwrap();
+    let head = VipsImage::black(4000, 10_000)
+        .unwrap()
+        .copy_with_opts(VOption::new().set("interpretation", Interpretation::BW as i32))
+        .unwrap();
+    let r = request("c:4000:9999/rs:force:1800:3000", "jpg");
+    // 1800 output columns × 9999 original rows exceeds the 16 MP work limit.
+    // A half-scale JPEG would fit; the original admission must win.
+    let unused_source = Arc::new(Vec::new());
+    assert!(try_load(&unused_source, &head, &r, OutputFormat::Jpeg)
+        .unwrap()
+        .is_none());
+}
+
+#[test]
+fn cropped_jpeg_defers_autorotation_when_only_the_exif_orientation_field_exists() {
+    super::super::engine::initialize().unwrap();
+    let mut head = VipsImage::black(156, 117)
+        .unwrap()
+        .copy_with_opts(VOption::new().set("interpretation", Interpretation::BW as i32))
+        .unwrap();
+    head.set_string("exif-ifd0-Orientation", "6 (Right-top)")
+        .unwrap();
+    assert!(head.get_int("orientation").is_err());
+    let r = request("c:0.625:0.5:noea/rs:force:34:21:1", "jpg");
+    assert!(
+        try_load(&Arc::new(Vec::new()), &head, &r, OutputFormat::Jpeg)
+            .unwrap()
+            .is_none()
+    );
+}
+
+#[test]
+fn svg_headers_render_independently_across_dpi_and_outlive_the_source_wrapper() {
+    super::super::engine::initialize().unwrap();
+    let bytes = Arc::new(br##"<svg xmlns="http://www.w3.org/2000/svg" width="1in" height="37pt" viewBox="-4 0 91 42"><rect width="47" height="29" fill="#284"/><ellipse cx="12.75" cy="17" rx="10" ry="6" opacity="0.4"/></svg>"##.to_vec());
+    let weak = Arc::downgrade(&bytes);
+    let source = VipsSource::new_from_shared_memory(bytes.clone()).unwrap();
+    let scales = [None, Some(0.5), Some(2.0)];
+    let mut pairs = Vec::new();
+    for scale in scales {
+        let actual = svg_image(&source, scale).unwrap();
+        let mut options = decode_options();
+        if let Some(scale) = scale {
+            options = options.set("dpi", 96.0).set("scale", scale * 72.0 / 96.0);
+        }
+        // The buffer loader owns a separate parsed document per call.
+        let reference = VipsImage::new_from_buffer_with_opts(&bytes, "", options).unwrap();
+        pairs.push((actual, reference));
+    }
+    drop(source);
+    drop(bytes);
+    assert!(weak.upgrade().is_some());
+    for (actual, reference) in pairs.into_iter().rev() {
+        equal_pixels(&actual, &reference);
+        assert_eq!(actual.get_xres(), reference.get_xres());
+        assert_eq!(actual.get_yres(), reference.get_yres());
+    }
+    libvips::Vips::thread_shutdown();
+    assert!(weak.upgrade().is_none());
 }

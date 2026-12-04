@@ -1,0 +1,72 @@
+{
+  "scope": "Local diagnostics on selected previous failures, Pixstride versus the immediately preceding implementation.",
+  "architecture": "Linux ARM64 in a dedicated Lima VM",
+  "routing": "forced native",
+  "measurement": "Two fresh containers per case, same two service cores, separate client core. Two warmups per side. Six alternating blocks of four requests per side, rotating first order by case. CPU from service cgroup cpu.stat usage_usec, response latency from HTTP client, RAM from fresh memory.peak. Median of paired per-case reductions. No absolute share of catalog wins inferred.",
+  "comparisons": [
+    {
+      "focus": "webp",
+      "base_revision": "e379409175a1ed30352619aa3dcd7cf4b483e479",
+      "candidate_revision": "2e501fddbfecfd30a9aaa3489d8ababa0b1c2259",
+      "image_ids": [
+        "sha256:2444909f4fda5badbc41971c15c66d33bc8f0aefa615cf5f7709d58acc3159b9",
+        "sha256:9c5c69167e41f2c3171e079c6832ddd9ab13768e37d506b9a495c586c21a41ce"
+      ],
+      "raw_file": "webp.json.gz",
+      "raw_sha256": "0548989f9aca0d33bfe8085c714e2533b58434e367294a642c21270d7d2f277a",
+      "cases": 77,
+      "matching_response_bodies": 77,
+      "median_paired_cpu_reduction_percent": 3.0951130994499088,
+      "median_paired_http_latency_reduction_percent": 2.91195894629952,
+      "median_paired_peak_ram_reduction_mib": 0.09765625
+    },
+    {
+      "focus": "diagram",
+      "base_revision": "2e501fddbfecfd30a9aaa3489d8ababa0b1c2259",
+      "candidate_revision": "8d59a38367dce8351e460a6ecf8890d27d49f41a",
+      "image_ids": [
+        "sha256:9c5c69167e41f2c3171e079c6832ddd9ab13768e37d506b9a495c586c21a41ce",
+        "sha256:38ff860533059ec7651258e8adf6135a1e7f77ac876a7fe628cecf26be5d1580"
+      ],
+      "raw_file": "diagram.json.gz",
+      "raw_sha256": "add5ea17b8c34c6798352a30961ce864a4797fcde46d5cae84ed870a2fa27ca8",
+      "cases": 50,
+      "matching_response_bodies": 50,
+      "median_paired_cpu_reduction_percent": 5.903917077868792,
+      "median_paired_http_latency_reduction_percent": 6.142617498200325,
+      "median_paired_peak_ram_reduction_mib": 12.70703125
+    },
+    {
+      "focus": "svg",
+      "base_revision": "8d59a38367dce8351e460a6ecf8890d27d49f41a",
+      "candidate_revision": "3139dc5163464dbdd3229d8ba6e5e934bf1d4dd6",
+      "image_ids": [
+        "sha256:38ff860533059ec7651258e8adf6135a1e7f77ac876a7fe628cecf26be5d1580",
+        "sha256:807add895a5fdf16bc57a8f1e25df761eeb92e7b4840a21e337da4ea3a9e9203"
+      ],
+      "raw_file": "svg.json.gz",
+      "raw_sha256": "f45f67dc2cf2c5f004d2a2f868f6ae342c20e2a5ce7a12ba70ba23fd564b340e",
+      "cases": 45,
+      "matching_response_bodies": 45,
+      "median_paired_cpu_reduction_percent": 4.805283928499349,
+      "median_paired_http_latency_reduction_percent": 5.502658313655018,
+      "median_paired_peak_ram_reduction_mib": 1.15625
+    },
+    {
+      "focus": "gray16",
+      "base_revision": "3139dc5163464dbdd3229d8ba6e5e934bf1d4dd6",
+      "candidate_revision": "a93b6f008d567a066b268854c6fc6896f0b4225f",
+      "image_ids": [
+        "sha256:807add895a5fdf16bc57a8f1e25df761eeb92e7b4840a21e337da4ea3a9e9203",
+        "sha256:a389386973a98471482d4833c21ae5b729ad45831bb7d624489d661d72e10f70"
+      ],
+      "raw_file": "gray16.json.gz",
+      "raw_sha256": "f782e9f3c75960b95c5a3c2857fb6772b9bf50cde60931c2d89d54e71ef2e1d7",
+      "cases": 24,
+      "matching_response_bodies": 24,
+      "median_paired_cpu_reduction_percent": 33.47580756235423,
+      "median_paired_http_latency_reduction_percent": 33.376620565061216,
+      "median_paired_peak_ram_reduction_mib": 3.525390625
+    }
+  ]
+}

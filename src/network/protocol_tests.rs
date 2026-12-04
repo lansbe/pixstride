@@ -190,3 +190,52 @@ fn blocked_response_respects_the_shorter_total_deadline() {
     assert!(text(&mut server, 503, &body).is_err());
     assert!(started.elapsed() < Duration::from_secs(5));
 }
+
+#[test]
+fn image_headers_and_body_survive_interrupted_and_partial_vectored_writes() {
+    struct Writer {
+        bytes: Vec<u8>,
+        attempts: usize,
+    }
+    impl Write for Writer {
+        fn write(&mut self, data: &[u8]) -> io::Result<usize> {
+            self.bytes.extend_from_slice(data);
+            Ok(data.len())
+        }
+        fn write_vectored(&mut self, parts: &[io::IoSlice<'_>]) -> io::Result<usize> {
+            self.attempts += 1;
+            if self.attempts == 1 {
+                return Err(io::ErrorKind::Interrupted.into());
+            }
+            let mut count = 0;
+            for part in parts {
+                let len = part.len().min(19 - count);
+                self.bytes.extend_from_slice(&part[..len]);
+                count += len;
+            }
+            Ok(count)
+        }
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+    let mut writer = Writer {
+        bytes: Vec::new(),
+        attempts: 0,
+    };
+    super::allow_keep_alive(false);
+    super::response_to(
+        &mut writer,
+        200,
+        "image/png",
+        format_args!("X-Test: yes\r\n"),
+        b"pixels",
+        Some(6),
+        "private",
+    )
+    .unwrap();
+    assert!(writer.attempts > 2);
+    let wire = std::str::from_utf8(&writer.bytes).unwrap();
+    assert!(wire.starts_with("HTTP/1.1 200 OK\r\nContent-Type: image/png\r\nContent-Length: 6\r\nConnection: close\r\nCache-Control: private\r\n"));
+    assert!(wire.ends_with("\r\nX-Test: yes\r\n\r\npixels"));
+}

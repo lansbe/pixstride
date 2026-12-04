@@ -259,7 +259,7 @@ fn zeros(size: usize) -> Result<Vec<u8>, Error> {
 
 /// Inspect alpha in bounded groups without changing the first non-opaque
 /// decision. Input length was checked against complete gray-alpha or RGBA pixels.
-fn all_opaque(input: &[u8], channels: usize) -> bool {
+pub(crate) fn all_opaque(input: &[u8], channels: usize) -> bool {
     if channels == 2 {
         return input.as_chunks::<2>().0.iter().all(|pixel| pixel[1] == 255);
     }
@@ -318,6 +318,17 @@ fn opaque_rgb_row(row: &[u8], rgb: &mut [u8]) {
 #[inline]
 fn append_best_row(raw: &mut Vec<u8>, current: &[u8], previous: &[u8], channels: usize) {
     // Keep the original strict comparison and therefore the same tie order.
+    // Repeated scanlines have zero Up residuals. None wins the existing tie
+    // on all-zero rows; every other repeated row selects Up.
+    if current == previous {
+        raw.push(if current.iter().all(|&v| v == 0) {
+            0
+        } else {
+            2
+        });
+        raw.resize(raw.len() + current.len(), 0);
+        return;
+    }
     let scores = score_filters(current, previous, channels);
     let mut best = 0;
     for kind in 1..5 {
@@ -331,7 +342,10 @@ fn append_best_row(raw: &mut Vec<u8>, current: &[u8], previous: &[u8], channels:
 
 /// Produce a valid, lossless PNG with bounded libdeflate compression.
 pub fn encode(image: &Image) -> Result<Buffer, Error> {
-    encode_pixels(image.width, image.height, image.pixels.as_slice(), 4)
+    let bytes = encode_pixels(image.width, image.height, image.pixels.as_slice(), 4)?;
+    let mut aligned = Buffer::new(bytes.len())?;
+    aligned.as_mut_slice().copy_from_slice(&bytes);
+    Ok(aligned)
 }
 
 pub(crate) fn encode_pixels(
@@ -339,7 +353,7 @@ pub(crate) fn encode_pixels(
     height: usize,
     source: impl AsRef<[u8]>,
     source_channels: usize,
-) -> Result<Buffer, Error> {
+) -> Result<Vec<u8>, Error> {
     let input = source.as_ref();
     if !matches!(source_channels, 1..=4) {
         return Err("PNG: unsupported input channels");
@@ -414,17 +428,9 @@ pub(crate) fn encode_pixels(
     // An owned raster is no longer needed after filtering; release it before
     // the compressor allocates its output/workspace. Borrowed callers retain it.
     drop(source);
-    let compressed = deflate_encode::compress(&raw)?;
-    drop(raw);
-    let total = compressed
-        .len()
-        .checked_add(57)
-        .ok_or("PNG: size too large")?;
-    if total > MAX_FILE || compressed.len() > u32::MAX as usize {
-        return Err("PNG: output too large");
-    }
-    let mut result = Buffer::new(total)?;
-    let out = result.as_mut_slice();
+    // Write IDAT directly into the final allocation. The header is 41 bytes
+    // through the chunk type, followed by the stream, its CRC and IEND.
+    let mut out = zeros(41)?;
     out[..8].copy_from_slice(SIGNATURE);
     let mut header = [0u8; 13];
     header[..4].copy_from_slice(&(width as u32).to_be_bytes());
@@ -436,13 +442,19 @@ pub(crate) fn encode_pixels(
         3 => 2,
         _ => 6,
     };
-    let pos = write_chunk(out, 8, b"IHDR", &header);
-    let pos = write_chunk(out, pos, b"IDAT", &compressed);
-    let pos = write_chunk(out, pos, b"IEND", &[]);
-    if pos != total {
-        return Err("PNG: inconsistent encoded size");
-    }
-    Ok(result)
+    write_chunk(&mut out, 8, b"IHDR", &header);
+    out[37..41].copy_from_slice(b"IDAT");
+    deflate_encode::append_zlib(&raw, &mut out, MAX_FILE - 57, 16)?;
+    drop(raw);
+    let compressed_len = (out.len() - 41) as u32;
+    out[33..37].copy_from_slice(&compressed_len.to_be_bytes());
+    let crc = crate::png::crc32(&out[37..]);
+    out.extend_from_slice(&crc.to_be_bytes());
+    let end = out.len();
+    out.resize(end + 12, 0);
+    write_chunk(&mut out, end, b"IEND", &[]);
+    out.shrink_to_fit();
+    Ok(out)
 }
 
 #[cfg(test)]

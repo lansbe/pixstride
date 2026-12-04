@@ -1,5 +1,5 @@
 //! Bounded, recyclable native processes; pixels and operations are never cached.
-use super::{parse_output, pipe, timeout, worker};
+use super::{parse_output, pipe, timeout};
 use crate::{pipeline::Processed, Error};
 use std::{
     process::{Child, ChildStdin, ChildStdout, Command, Stdio},
@@ -20,8 +20,7 @@ struct Worker {
 
 impl Worker {
     fn spawn(timeout: u64) -> Result<Self, Error> {
-        let mut command =
-            Command::new(std::env::current_exe().map_err(|_| "cannot locate native worker")?);
+        let mut command = Command::new(crate::config::native_executable()?);
         command
             .arg("native-worker-pool")
             .stdin(Stdio::piped())
@@ -53,6 +52,8 @@ impl Worker {
         command
             .env("MALLOC_ARENA_MAX", crate::allocator::WORKER_ARENAS)
             .env("GLIBC_TUNABLES", crate::allocator::WORKER_TUNABLES);
+        #[cfg(target_os = "linux")]
+        command.env("PIXSTRIDE_WORKER_RESPONSE_PAGES", "1");
         let mut child = command.spawn().map_err(|_| "cannot start native worker")?;
         let (Some(input), Some(output)) = (child.stdin.take(), child.stdout.take()) else {
             let _ = child.kill();
@@ -71,20 +72,22 @@ impl Worker {
         Ok(worker)
     }
 
-    fn exchange(&mut self, options: &[u8], source: &[u8], mark: &[u8]) -> Result<Processed, Error> {
+    fn exchange(
+        &mut self,
+        options: &[u8],
+        source: pipe::Upload<impl AsRef<[u8]>>,
+        mark: &[u8],
+    ) -> Result<Processed, Error> {
         let deadline = Instant::now() + Duration::from_secs(self.timeout);
-        let result = (|| {
-            for bytes in [options, source, mark] {
-                pipe::write_all(
-                    &mut self.input,
-                    &(bytes.len() as u64).to_le_bytes(),
-                    deadline,
-                )?;
-                pipe::write_all(&mut self.input, bytes, deadline)?;
-            }
-            let bytes = pipe::frame(&mut self.output, worker::OUTPUT_LIMIT, deadline)?;
-            parse_output(bytes)
-        })();
+        let result = pipe::exchange(
+            &mut self.input,
+            &mut self.output,
+            options,
+            source,
+            mark,
+            deadline,
+        )
+        .and_then(parse_output);
         if result.is_err() {
             use std::os::unix::process::ExitStatusExt;
             let status = match self.child.try_wait() {
@@ -178,7 +181,11 @@ impl Drop for Lease<'_> {
     }
 }
 
-pub(super) fn process(options: &[u8], source: &[u8], mark: &[u8]) -> Result<Processed, Error> {
+pub(super) fn process(
+    options: &[u8],
+    source: pipe::Upload<impl AsRef<[u8]>>,
+    mark: &[u8],
+) -> Result<Processed, Error> {
     let timeout = timeout()?;
     let pool = POOL.get_or_init(|| Pool {
         state: Mutex::new(State {

@@ -40,3 +40,16 @@ fn owning_a_frame_keeps_header_dimension_format_and_truncation_guards() {
         assert!(parse_output(bytes).is_err(), "position {position}");
     }
 }
+
+#[test]
+fn worker_settings_preserve_transforms_and_remove_the_source_url() {
+    let request = crate::request::parse(
+        "/unsafe/rs:fit:37:21/plain/local:///private-name.jpg@png",
+        &crate::request::Config::unsafe_local(),
+    )
+    .unwrap();
+    let mut expected = serde_json::to_value(&request).unwrap();
+    expected["source"] = serde_json::json!("");
+    let settings = super::copy_worker_options(&request, String::new());
+    assert_eq!(serde_json::to_value(&settings).unwrap(), expected);
+}

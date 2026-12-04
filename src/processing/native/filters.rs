@@ -19,10 +19,14 @@ pub(super) fn effects(mut image: VipsImage, r: &Request) -> Result<VipsImage, Er
         let space = image
             .get_interpretation()
             .map_err(|_| "invalid native filter colour space")?;
-        image = image
-            .premultiply()
-            .and_then(|i| i.cast(format))
-            .map_err(|_| "native filter premultiplication failed")?;
+        image = if super::rgba8::applies(&image) {
+            super::rgba8::convert(&image, false)?
+        } else {
+            image
+                .premultiply()
+                .and_then(|i| i.cast(format))
+                .map_err(|_| "native filter premultiplication failed")?
+        };
         restore = Some((space, format));
     }
     if filtered && super::shared::fits_memory(&image) {
@@ -70,11 +74,18 @@ pub(super) fn effects(mut image: VipsImage, r: &Request) -> Result<VipsImage, Er
         }
     }
     if let Some((space, format)) = restore {
-        image = image
-            .unpremultiply()
-            .and_then(|i| i.colourspace(space))
-            .and_then(|i| i.cast(format))
-            .map_err(|_| "native filter alpha restoration failed")?;
+        image = if space == libvips::enums::Interpretation::Srgb
+            && format == libvips::enums::BandFormat::Uchar
+            && super::rgba8::applies(&image)
+        {
+            super::rgba8::convert(&image, true)?
+        } else {
+            image
+                .unpremultiply()
+                .and_then(|i| i.colourspace(space))
+                .and_then(|i| i.cast(format))
+                .map_err(|_| "native filter alpha restoration failed")?
+        };
     }
     Ok(image)
 }

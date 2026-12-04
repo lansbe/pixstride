@@ -1,0 +1,144 @@
+{
+  "revision": "c1fcea6b4a8f3fb0b990c0503473ea77f963b290",
+  "campaign": "47386313876",
+  "image": "sha256:91a447e042fa7ab02dc069969dd58b266aa6c2ea2dab5158071423181290ca7a",
+  "pixel_qualified": 9961,
+  "arm64_baseline": "6f5a02324efee7b793983eabfde195637ac6f828",
+  "catalog_sha256": "8af20ebd9bf58d50ade8876ee214e81b19405dbab6a4d6fbeebe7df47d0490ca",
+  "protocol": "3.2",
+  "isolated_arm64": {
+    "r42-prefix": {
+      "cases": 120,
+      "lower_cpu": 69,
+      "median_cpu_reduction_percent": 0.23405278105007588
+    },
+    "r42-jpeg-tail": {
+      "cases": 81,
+      "lower_cpu": 40,
+      "median_cpu_reduction_percent": -0.2297164136884966
+    },
+    "r42-bicubic": {
+      "cases": 95,
+      "lower_cpu": 54,
+      "median_cpu_reduction_percent": 0.050869495193917036
+    },
+    "r42-conv": {
+      "cases": 88,
+      "lower_cpu": 75,
+      "median_cpu_reduction_percent": 2.1334212930378182
+    }
+  },
+  "isolated_amd64": {
+    "jpeg": {
+      "run": "47379285602",
+      "revision": "1d90d4d09c664f5cf30bcfdf4bce895fcad43dfd",
+      "artifact_sha256": "d3f314244ae2258ad5369130366c630b881f6e2c97bd498441006845cd2ec329",
+      "all": {
+        "count": 81,
+        "lower_cpu": 47,
+        "cpu_reduction_percent": 0.3094033532633711,
+        "latency_reduction_percent": 0.14212685797503344,
+        "peak_reduction_mib": -0.00390625
+      },
+      "r35_cpu_losses": {
+        "count": 24,
+        "lower_cpu": 15,
+        "cpu_reduction_percent": 0.4349717966195987,
+        "latency_reduction_percent": 0.11648670441676834,
+        "peak_reduction_mib": -0.015625
+      }
+    },
+    "bicubic": {
+      "run": "47380516439",
+      "revision": "250eba25af52090e2f17e04b620b657e24cb59eb",
+      "artifact_sha256": "3c5f682f2b883326ee0e08f9cb8df2626f36ac022be4393dacc5f8e144b84545",
+      "all": {
+        "count": 95,
+        "lower_cpu": 48,
+        "cpu_reduction_percent": 0.00538846584705599,
+        "latency_reduction_percent": -0.0019212952923286508,
+        "peak_reduction_mib": 0.00390625
+      },
+      "r35_cpu_losses": {
+        "count": 26,
+        "lower_cpu": 9,
+        "cpu_reduction_percent": -0.08214672610972196,
+        "latency_reduction_percent": -0.008896419453485738,
+        "peak_reduction_mib": -0.08984375
+      }
+    },
+    "conv": {
+      "run": "47381494884",
+      "revision": "507db9c68fb7e3d6c320e8d7125506ac1e307c64",
+      "artifact_sha256": "40caf468c819234138a71ef252848cb651c68b29c97a46f4b0098c3e327f68bd",
+      "all": {
+        "count": 88,
+        "lower_cpu": 78,
+        "cpu_reduction_percent": 2.302746069144596,
+        "latency_reduction_percent": 2.1358618137470864,
+        "peak_reduction_mib": 0.03515625
+      },
+      "r35_cpu_losses": {
+        "count": 47,
+        "lower_cpu": 42,
+        "cpu_reduction_percent": 2.5902199000288784,
+        "latency_reduction_percent": 2.5171460577346982,
+        "peak_reduction_mib": -0.02734375
+      }
+    }
+  },
+  "direct_arm64": {
+    "40": {
+      "witnessed_failures": [
+        22,
+        52
+      ],
+      "passing_controls": [
+        16,
+        18
+      ]
+    },
+    "42": {
+      "witnessed_failures": [
+        28,
+        52
+      ],
+      "passing_controls": [
+        15,
+        18
+      ]
+    }
+  },
+  "uncompressed_sha256": {
+    "both-routes.jsonl.gz": "9691fd9289b401ec921be726f26f88edb1e045cafaeb7571b1090c76655e2704",
+    "arm64/r42-prefix-timing.jsonl.gz": "e041d04ded990f24e6d63f3cc5e23dc0f00bc50f384e67adeb4f06e1b6975e56",
+    "arm64/r42-jpeg-tail-timing.jsonl.gz": "404bc01b5cac7933d1811f4536a468def932f96272fab5c9f6849b87dac55c7c",
+    "arm64/r42-bicubic-timing.jsonl.gz": "0dc6b132a656b8dcec02fbc0d22abaf9f1197c98165d35999c31ef4dd107d352",
+    "arm64/r42-conv-timing.jsonl.gz": "f0df77c473bbe24836e8b73271d35e9b5cfe1bb809b3c7192e79eeee52b148c9",
+    "arm64/r42-prefix-both.jsonl.gz": "1a3fcbc804fca7e0b90e98dd44f981c723fe3f40d39e15efcfcb90e1b1d75d4d",
+    "arm64/r42-jpeg-tail-both.jsonl.gz": "4808d273310d1ea4d8fb51a5cccc3d1dafba05d759b50bd753b01a4fb52cd934",
+    "arm64/r42-bicubic-qa.jsonl.gz": "bbcafd54856a93d8d05c3373b4ca1cfd5830870ad57bdd4bdb84c0d9b3ef3cd6",
+    "arm64/r42-conv-qa.jsonl.gz": "bdbe67fdbae26780d2bfcfd3107c269807c8284a3da06eeecd6c4738424c995d",
+    "amd64/jpeg/identities.json": "456b7c8b35402993c6a3c1df2db1d8051f93895e82242069c2539bcec192197b",
+    "amd64/jpeg/signed.jsonl.gz": "3157fb0d3dbf77cbe65af3e6054f7f2906e5e5642bda4a6b3d6de2221cb7c01d",
+    "amd64/jpeg/statistics.json": "c0409a5f6f1b13c09a8e7154c784c5cbab80d55f6ef9e0cce7de9ba84b88be4f",
+    "amd64/jpeg/environment.txt": "3cc35ca3807f9d41155b1e5a1afbd76ae08fbd9f63e34607b3a3a1121e743b0b",
+    "amd64/bicubic/affine-control.txt": "81afeaadee355b944cd52752c170a548cae2288116bc5edd5caba6df9c1b6ae1",
+    "amd64/bicubic/identities.json": "0579f4ef600c576b8a97082ec54f7ee2d7fb2de9b02fba7662001788ebfc718f",
+    "amd64/bicubic/signed.jsonl.gz": "6698f0bb9f421dc57cb7451497428569977e546c4824120235ff88bd0e98bf18",
+    "amd64/bicubic/statistics.json": "b0862180b163470edefe3c78c81552f21daf4e5f01643d3b4db7622c9620343f",
+    "amd64/bicubic/affine-trial.txt": "04437ca2bfedd30e6bd62569c75799fc936747a2d814c33368378e836ce93ae8",
+    "amd64/bicubic/environment.txt": "3d9601a374bc3faf0c92865c7dfdd07f45e654ae6742304cea818ce3e5a7bdb4",
+    "amd64/conv/checked.txt": "ef37e5d8eaec1137879c77093beefd86f452956af5da10e649155529280296d5",
+    "amd64/conv/short-control.txt": "55092991a5b16704bc265419b7d3d45b8a366f9800bdf1903e7a6985bfe102c9",
+    "amd64/conv/identities.json": "c0a603f5b3d77b88ba804e565538d502f5963f4541c35f2cb0c89824d5ebd4a4",
+    "amd64/conv/signed.jsonl.gz": "28e9453a2bbd2ae8554e8aa8a10b1f8b1ee0872e2a0f0b7f01a9611a307d7024",
+    "amd64/conv/statistics.json": "443630c476ae20361508b8bf68aa7bc292d16d2c70d172960505d03264cb2e12",
+    "amd64/conv/environment.txt": "3d9601a374bc3faf0c92865c7dfdd07f45e654ae6742304cea818ce3e5a7bdb4",
+    "amd64/conv/row-times.txt": "d69542c43fdda7b8008c1b5201b93f8a86c43ae866be72d819792dde45cf695b",
+    "amd64/conv/short-trial.txt": "55092991a5b16704bc265419b7d3d45b8a366f9800bdf1903e7a6985bfe102c9",
+    "r40-cohort/candidate-r40.jsonl.gz": "8ded3bf4a325681cd745e2c7488042b93b11480819c2227d3613689df55e067d",
+    "r40-cohort/candidate-r42.jsonl.gz": "0281490bb737bbd2edf597a867c60b1a96d345e9bba5a13d074c94c3413bdbac",
+    "r40-cohort/selection.json": "9715ddbf2a8956428cb39d8413013070d0ee57ff803da791c5ff843fa704e171"
+  }
+}

@@ -67,6 +67,9 @@ def remember_incomplete(result,latencies,protocol):
 
 
 def collect(case,docker,images,fixtures,cpus,owner,index,protocol,mode,progress,flush):
+    resource_run = bool(protocol.get('swap_bytes')) and mode == 'measure'
+    if resource_run:
+        from benchmark_v3_resources import io_snapshot, swap_peak
     result=progress
     result.update({**case,'status':'running','engines':{
         e:dict(status='not-attempted',attempted=False,batches=[]) for e in ENGINES}})
@@ -82,7 +85,8 @@ def collect(case,docker,images,fixtures,cpus,owner,index,protocol,mode,progress,
                 entry=result['engines'][engine];entry['attempted']=True;active(engine,'preflight')
                 try:
                     image=images['imgproxy' if engine=='imgproxy' else 'pixstride']['reference']
-                    server=stack.enter_context(Server(docker,engine,image,fixtures,cpus,owner,index));servers[engine]=server
+                    server_args = (protocol['swap_bytes'],) if resource_run else ()
+                    server=stack.enter_context(Server(docker,engine,image,fixtures,cpus,owner,index,*server_args));servers[engine]=server
                     status,headers,body,_=request(server.port,path)
                     entry['output']=validate_response(case,status,headers,body);bodies[engine]=body
                     entry['status']='ready'
@@ -101,12 +105,16 @@ def collect(case,docker,images,fixtures,cpus,owner,index,protocol,mode,progress,
                         if entry['status']!='ready':continue
                         latencies=[];active(engine,'measure',batch);server=servers[engine]
                         try:
+                            if resource_run and batch == 0:
+                                entry['resources'] = dict(io_before=io_snapshot(server.group))
                             before=read_counters(server.group);started=time.perf_counter_ns()
                             for _ in range(protocol['requests_per_batch']):
                                 status,headers,body,elapsed=request(server.port,path)
                                 validate_response(case,status,headers,body,entry['output']['sha256'])
                                 latencies.append(elapsed)
                             time.sleep(protocol['cpu_tail_seconds']);after=read_counters(server.group)
+                            if resource_run and batch == protocol['batches'] - 1:
+                                entry['resources']['io_after'] = io_snapshot(server.group)
                             counters=counter_delta(before,after)
                             counters.update(index=batch,position=position,latencies_ns=latencies,
                                             wall_elapsed_ns=time.perf_counter_ns()-started)
@@ -122,6 +130,8 @@ def collect(case,docker,images,fixtures,cpus,owner,index,protocol,mode,progress,
                     if entry['final_counters']['oom_kill']:raise ValueError('OOM invalidates the engine trial')
                     if entry['status']=='ready':
                         if mode=='measure':
+                            if resource_run:
+                                entry['resources']['swap_peak_bytes'] = swap_peak(server.group)
                             entry['summary']=summarize_batches(entry['batches'])
                             entry['summary']['cgroup_peak_memory_bytes']=entry['final_counters']['memory_peak_bytes']
                         memory=dict(line.split() for line in (server.group/'memory.stat').read_text().splitlines())

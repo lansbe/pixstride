@@ -1,0 +1,284 @@
+--- a/src/enc/predictor_enc.c
++++ b/src/enc/predictor_enc.c
+@@ -57,9 +57,88 @@
+   return -DivRound((int64_t)bits, 10);
+ }
+ 
++// All candidate predictors for this tile are scored against the same
++// accumulated population. Precompute its integer SLog2 terms once.
++typedef struct {
++  uint32_t sum;
++  uint64_t terms;
++  uint64_t by_symbol[256];
++} PopulationCost;
++
++static void InitPopulationCost(const uint32_t* y, PopulationCost* cost) {
++  cost->sum = 0;
++  cost->terms = 0;
++  for (int i = 0; i < 256; ++i) {
++    const uint32_t value = y[i];
++    const uint64_t term = VP8LFastSLog2(value);
++    cost->sum += value;
++    cost->terms += term;
++    cost->by_symbol[i] = term;
++  }
++}
++
++#if defined(__aarch64__) || defined(__SSE2__)
++#if defined(__aarch64__)
++#include <arm_neon.h>
++#else
++#include <emmintrin.h>
++#endif
++// Bit k selects the nonempty histogram bin at offset k.
++static WEBP_INLINE unsigned NonzeroTileBins(const uint32_t x[8]) {
++#if defined(__aarch64__)
++  static const uint16_t weights[8] = {1, 2, 4, 8, 16, 32, 64, 128};
++  const uint16x8_t zero = vcombine_u16(vmovn_u32(vceqzq_u32(vld1q_u32(x))),
++                                       vmovn_u32(vceqzq_u32(vld1q_u32(x + 4))));
++  return vaddvq_u16(vbicq_u16(vld1q_u16(weights), zero));
++#else
++  const __m128i z = _mm_setzero_si128();
++  const __m128i lo = _mm_cmpeq_epi32(_mm_loadu_si128((const __m128i*)x), z);
++  const __m128i hi =
++      _mm_cmpeq_epi32(_mm_loadu_si128((const __m128i*)(x + 4)), z);
++  return (~(_mm_movemask_ps(_mm_castsi128_ps(lo)) |
++            (_mm_movemask_ps(_mm_castsi128_ps(hi)) << 4))) &
++         255u;
++#endif
++}
++#endif
++static uint64_t CombinedTileCost(const uint32_t* x, const uint32_t* y,
++                                 const PopulationCost* base) {
++  uint32_t total = 0;
++  uint64_t terms = base->terms;
++#if defined(__aarch64__) || defined(__SSE2__)
++  for (int i = 0; i < 256; i += 8) {
++    unsigned mask = NonzeroTileBins(x + i);
++    while (mask) {
++      const int j = i + BitsCtz(mask);
++      mask &= mask - 1;
++      const uint32_t v = x[j];
++      const uint64_t add = VP8LFastSLog2(v);
++      total += v;
++      const uint64_t delta =
++          y[j] ? VP8LFastSLog2(v + y[j]) - base->by_symbol[j] : add;
++      terms += add + delta;
++    }
++  }
++#else
++  for (int i = 0; i < 256; i += 4) {
++    if (!(x[i] | x[i + 1] | x[i + 2] | x[i + 3])) continue;
++    for (int j = i; j < i + 4; ++j) {
++      const uint32_t v = x[j];
++      if (!v) continue;
++      const uint64_t add = VP8LFastSLog2(v);
++      total += v;
++      const uint64_t delta =
++          y[j] ? VP8LFastSLog2(v + y[j]) - base->by_symbol[j] : add;
++      terms += add + delta;
++    }
++  }
++#endif
++  return VP8LFastSLog2(total) + VP8LFastSLog2(total + base->sum) - terms;
++}
++
+ static int64_t PredictionCostSpatialHistogram(
+     const uint32_t accumulated[HISTO_SIZE], const uint32_t tile[HISTO_SIZE],
+-    int mode, int left_mode, int above_mode) {
++    const PopulationCost base[4], int mode, int left_mode, int above_mode) {
+   int i;
+   int64_t retval = 0;
+   for (i = 0; i < 4; ++i) {
+@@ -68,8 +147,8 @@
+     // Compute the new cost if 'tile' is added to 'accumulate' but also add the
+     // cost of the current histogram to guide the spatial predictor selection.
+     // Basically, favor low entropy, locally and globally.
+-    retval += (int64_t)VP8LCombinedShannonEntropy(&tile[i * 256],
+-                                                  &accumulated[i * 256]);
++    retval += (int64_t)CombinedTileCost(tile + i * 256, accumulated + i * 256,
++                                       &base[i]);
+   }
+   // Favor keeping the areas locally similar.
+   if (mode == left_mode) retval -= kSpatialPredictorBias;
+@@ -354,11 +433,15 @@
+   uint32_t best_mode = 0;
+   const uint32_t* best_histo =
+       GetHistoArgbConst(all_argb, /*subsampling_index=*/0, best_mode);
++  PopulationCost base[4];
++  for (int ch = 0; ch < 4; ++ch) {
++    InitPopulationCost(accumulated_argb + 256 * ch, &base[ch]);
++  }
+   for (mode = 0; mode < kNumPredModes; ++mode) {
+     const uint32_t* const histo_argb =
+         GetHistoArgbConst(all_argb, subsampling_index, mode);
+     const int64_t cur_diff = PredictionCostSpatialHistogram(
+-        accumulated_argb, histo_argb, mode, left_mode, above_mode);
++        accumulated_argb, histo_argb, base, mode, left_mode, above_mode);
+ 
+     if (cur_diff < best_diff) {
+       best_histo = histo_argb;
+@@ -852,25 +935,26 @@
+ }
+ 
+ static int64_t PredictionCostCrossColor(const uint32_t accumulated[256],
+-                                        const uint32_t counts[256]) {
++                                        const uint32_t counts[256],
++                                        const PopulationCost* base) {
+   // Favor low entropy, locally and globally.
+   // Favor small absolute values for PredictionCostSpatial
+   static const uint64_t kExpValue = 240;
+-  return (int64_t)VP8LCombinedShannonEntropy(counts, accumulated) +
++  return (int64_t)CombinedTileCost(counts, accumulated, base) +
+          PredictionCostBias(counts, 3, kExpValue);
+ }
+ 
+ static int64_t GetPredictionCostCrossColorRed(
+     const uint32_t* argb, int stride, int tile_width, int tile_height,
+     VP8LMultipliers prev_x, VP8LMultipliers prev_y, int green_to_red,
+-    const uint32_t accumulated_red_histo[256]) {
++    const uint32_t accumulated_red_histo[256], const PopulationCost* base) {
+   uint32_t histo[256] = { 0 };
+   int64_t cur_diff;
+ 
+   VP8LCollectColorRedTransforms(argb, stride, tile_width, tile_height,
+                                 green_to_red, histo);
+ 
+-  cur_diff = PredictionCostCrossColor(accumulated_red_histo, histo);
++  cur_diff = PredictionCostCrossColor(accumulated_red_histo, histo, base);
+   if ((uint8_t)green_to_red == prev_x.green_to_red_) {
+     // favor keeping the areas locally similar
+     cur_diff -= 3ll << LOG_2_PRECISION_BITS;
+@@ -893,9 +977,11 @@
+   const int kMaxIters = 4 + ((7 * quality) >> 8);  // in range [4..6]
+   int green_to_red_best = 0;
+   int iter, offset;
++  PopulationCost base;
++  InitPopulationCost(accumulated_red_histo, &base);
+   int64_t best_diff = GetPredictionCostCrossColorRed(
+       argb, stride, tile_width, tile_height, prev_x, prev_y, green_to_red_best,
+-      accumulated_red_histo);
++      accumulated_red_histo, &base);
+   for (iter = 0; iter < kMaxIters; ++iter) {
+     // ColorTransformDelta is a 3.5 bit fixed point, so 32 is equal to
+     // one in color computation. Having initial delta here as 1 is sufficient
+@@ -906,7 +992,7 @@
+       const int green_to_red_cur = offset + green_to_red_best;
+       const int64_t cur_diff = GetPredictionCostCrossColorRed(
+           argb, stride, tile_width, tile_height, prev_x, prev_y,
+-          green_to_red_cur, accumulated_red_histo);
++          green_to_red_cur, accumulated_red_histo, &base);
+       if (cur_diff < best_diff) {
+         best_diff = cur_diff;
+         green_to_red_best = green_to_red_cur;
+@@ -919,14 +1005,14 @@
+ static int64_t GetPredictionCostCrossColorBlue(
+     const uint32_t* argb, int stride, int tile_width, int tile_height,
+     VP8LMultipliers prev_x, VP8LMultipliers prev_y, int green_to_blue,
+-    int red_to_blue, const uint32_t accumulated_blue_histo[256]) {
++    int red_to_blue, const uint32_t accumulated_blue_histo[256], const PopulationCost* base) {
+   uint32_t histo[256] = { 0 };
+   int64_t cur_diff;
+ 
+   VP8LCollectColorBlueTransforms(argb, stride, tile_width, tile_height,
+                                  green_to_blue, red_to_blue, histo);
+ 
+-  cur_diff = PredictionCostCrossColor(accumulated_blue_histo, histo);
++  cur_diff = PredictionCostCrossColor(accumulated_blue_histo, histo, base);
+   if ((uint8_t)green_to_blue == prev_x.green_to_blue_) {
+     // favor keeping the areas locally similar
+     cur_diff -= 3ll << LOG_2_PRECISION_BITS;
+@@ -969,9 +1055,11 @@
+   int red_to_blue_best = 0;
+   int iter;
+   // Initial value at origin:
++  PopulationCost base;
++  InitPopulationCost(accumulated_blue_histo, &base);
+   int64_t best_diff = GetPredictionCostCrossColorBlue(
+       argb, stride, tile_width, tile_height, prev_x, prev_y, green_to_blue_best,
+-      red_to_blue_best, accumulated_blue_histo);
++      red_to_blue_best, accumulated_blue_histo, &base);
+   for (iter = 0; iter < iters; ++iter) {
+     const int delta = delta_lut[iter];
+     int axis;
+@@ -981,7 +1069,7 @@
+       const int red_to_blue_cur = offset[axis][1] * delta + red_to_blue_best;
+       const int64_t cur_diff = GetPredictionCostCrossColorBlue(
+           argb, stride, tile_width, tile_height, prev_x, prev_y,
+-          green_to_blue_cur, red_to_blue_cur, accumulated_blue_histo);
++          green_to_blue_cur, red_to_blue_cur, accumulated_blue_histo, &base);
+       if (cur_diff < best_diff) {
+         best_diff = cur_diff;
+         green_to_blue_best = green_to_blue_cur;
+--- a/src/dsp/lossless_enc.c
++++ b/src/dsp/lossless_enc.c
+@@ -397,10 +397,13 @@
+     }
+   }
+ 
+   // Gather info for the Huffman cost.
+-  stats->counts[*val_prev != 0] += (streak > 3);
+-  stats->streaks[*val_prev != 0][(streak > 3)] += streak;
++  if (streak > 3) {
++    const int nonzero = *val_prev != 0;
++    ++stats->counts[nonzero];
++    stats->streaks[nonzero][1] += streak;
++  }
+ 
+   *val_prev = val;
+   *i_prev = i;
+ }
+@@ -468,8 +471,12 @@
+     }
+   }
+   GetEntropyUnrefinedHelper(0, i, &x_prev, &i_prev, bit_entropy, stats);
+ 
++  // Short and long streaks partition the population of each kind of bin.
++  // Only long streaks need to update the table inside the entropy loop.
++  stats->streaks[1][0] = bit_entropy->nonzeros - stats->streaks[1][1];
++  stats->streaks[0][0] = length - bit_entropy->nonzeros - stats->streaks[0][1];
+   bit_entropy->entropy = VP8LFastSLog2(bit_entropy->sum) - bit_entropy->entropy;
+ }
+ 
+ static void GetCombinedEntropyUnrefined_C(
+@@ -484,8 +491,27 @@
+   VP8LBitEntropyInit(bit_entropy);
+ 
+   i = 1;
+ #ifdef HIST_VECTOR
++  // Combine changes in 16 adjacent bins before walking their set bits.
++  // Each group uses the actual final sum of its predecessor, including
++  // when a constant run crosses one or more group boundaries.
++  for (; i + 16 <= length; i += 16) {
++    const Hist4 v0 = HistPlus(HistLoad(X + i), HistLoad(Y + i));
++    const Hist4 v1 = HistPlus(HistLoad(X + i + 4), HistLoad(Y + i + 4));
++    const Hist4 v2 = HistPlus(HistLoad(X + i + 8), HistLoad(Y + i + 8));
++    const Hist4 v3 = HistPlus(HistLoad(X + i + 12), HistLoad(Y + i + 12));
++    unsigned changed = HistChanges(v0, xy_prev)
++        | (HistChanges(v1, X[i + 3] + Y[i + 3]) << 4)
++        | (HistChanges(v2, X[i + 7] + Y[i + 7]) << 8)
++        | (HistChanges(v3, X[i + 11] + Y[i + 11]) << 12);
++    while (changed) {
++      const int at = i + BitsCtz(changed);
++      GetEntropyUnrefinedHelper(X[at] + Y[at], at, &xy_prev, &i_prev,
++                                bit_entropy, stats);
++      changed &= changed - 1;
++    }
++  }
+   for (; i + 4 <= length; i += 4) {
+     Hist4 values = HistPlus(HistLoad(X + i), HistLoad(Y + i));
+     unsigned changed = HistChanges(values, xy_prev);
+     while (changed) {
+@@ -503,8 +529,12 @@
+     }
+   }
+   GetEntropyUnrefinedHelper(0, i, &xy_prev, &i_prev, bit_entropy, stats);
+ 
++  // Short and long streaks partition the population of each kind of bin.
++  // Only long streaks need to update the table inside the entropy loop.
++  stats->streaks[1][0] = bit_entropy->nonzeros - stats->streaks[1][1];
++  stats->streaks[0][0] = length - bit_entropy->nonzeros - stats->streaks[0][1];
+   bit_entropy->entropy = VP8LFastSLog2(bit_entropy->sum) - bit_entropy->entropy;
+ }
+ 
+ //------------------------------------------------------------------------------

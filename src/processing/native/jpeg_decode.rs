@@ -7,12 +7,26 @@ use libvips::{
     VipsImage,
 };
 
+pub(super) fn first_page_access(format: crate::request::OutputFormat, r: &Request) -> Access {
+    // libnsgif scans the container in the header and decodes the complete
+    // selected frame before emitting its first row, even for a vertical crop.
+    if format == crate::request::OutputFormat::Gif
+        && sequential(r)
+        && !r.extra.encoding.png_interlaced
+    {
+        Access::Sequential
+    } else {
+        Access::Random
+    }
+}
+
 pub(super) fn source_access(
     format: Option<crate::request::OutputFormat>,
     head: &VipsImage,
     r: &Request,
 ) -> Access {
     if format == Some(crate::request::OutputFormat::Tiff)
+        && r.options.crop.is_none()
         && sequential(r)
         && Plan::new(head.get_width(), head.get_height(), r, false)
             .is_ok_and(|p| reads_all_rows(&p, head.get_height()))
@@ -24,24 +38,22 @@ pub(super) fn source_access(
     }
 }
 
-fn plan(width: i32, height: i32, r: &Request) -> Result<Option<(i32, Plan)>, Error> {
+fn plan(width: i32, height: i32, r: &Request) -> Result<Option<Plan>, Error> {
     if r.options.crop.is_some()
-        || r.options.rotation != Rotation::R0
-        || r.options.flip_horizontal
-        || r.options.flip_vertical
         || r.effects.trim.is_some()
         || r.extra.encoding.linear
         || r.extra.enforce_thumbnail
     {
         return Ok(None);
     }
-    let p = Plan::new(width, height, r, false)?;
-    let largest = p.scale[0].max(p.scale[1]);
-    let shrink = [8, 4, 2]
+    Plan::new(width, height, r, false).map(Some)
+}
+
+pub(super) fn jpeg_shrink(largest_scale: f64) -> i32 {
+    [8, 4, 2]
         .into_iter()
-        .find(|n| largest <= 1.0 / f64::from(*n))
-        .unwrap_or(1);
-    Ok(Some((shrink, p)))
+        .find(|n| largest_scale <= 1.0 / f64::from(*n))
+        .unwrap_or(1)
 }
 
 fn adjust(mut p: Plan, original: [i32; 2], decoded: [i32; 2]) -> Plan {
@@ -55,7 +67,7 @@ fn sequential(r: &Request) -> bool {
     r.extra.max_bytes == 0
         && !r.extra.encoding.png_quantize
         && !r.extra.smart
-        && r.options.crop.is_none()
+        && !r.extra.crop_smart
         && r.options.rotation == Rotation::R0
         && !r.options.flip_vertical
         && r.options.padding == Default::default()
@@ -77,19 +89,111 @@ fn reads_all_rows(plan: &Plan, height: i32) -> bool {
     plan.target[1] == 0 || f64::from(height) * plan.scale[1] <= f64::from(plan.target[1])
 }
 
+pub(super) fn plain_pixels(head: &VipsImage) -> bool {
+    head.get_format().ok() == Some(BandFormat::Uchar) && plain_color(head)
+}
+
+fn plain_color(head: &VipsImage) -> bool {
+    matches!(head.get_bands(), 1 | 3)
+        && matches!(
+            head.get_interpretation().ok(),
+            Some(Interpretation::Srgb | Interpretation::BW)
+        )
+}
+
+/// Read every JPEG scanline in order, keeping only pixels within a static crop.
+/// In particular, a crop at the top still reports errors in the decoder tail.
+pub(super) fn stream_crop(
+    data: &std::sync::Arc<Vec<u8>>,
+    head: &VipsImage,
+    r: &Request,
+    selected: [i32; 2],
+) -> Result<Option<VipsImage>, Error> {
+    let Some(crop) = r.options.crop else {
+        return Ok(None);
+    };
+    if r.extra.crop_smart
+        || !r.strip_metadata
+        || !r.strip_color_profile
+        || r.extra.keep_copyright
+        || !plain_pixels(head)
+        || head.get_typeof("icc-profile-data").unwrap_or(0) != 0
+    {
+        return Ok(None);
+    }
+    let source = [head.get_width(), head.get_height()];
+    let bands = head.get_bands();
+    let source_bytes = i64::from(source[0]) * i64::from(source[1]) * i64::from(bands);
+    let selected_bytes = i64::from(selected[0]) * i64::from(selected[1]) * i64::from(bands);
+    // For a small source or near-full crop the ordinary materialization already
+    // costs little, and avoids the extra scanline-region calls.
+    if source_bytes < 1024 * 1024
+        || selected_bytes > source_bytes / 2
+        || selected_bytes > crate::MAX_FILE as i64
+    {
+        return Ok(None);
+    }
+    let [left, top] =
+        super::geometry::crop_origin(source, selected, crop.gravity, r.extra.crop_offsets)?;
+    #[cfg(pixstride_jpeg_region)]
+    if let Some(image) = super::jpeg_region::decode(
+        data,
+        head,
+        r,
+        1,
+        Some([left, top, selected[0], selected[1]]),
+    )? {
+        return Ok(Some(image));
+    }
+    let bottom = top + selected[1];
+    let image = load(data, 1, Access::Sequential)?;
+    let region = libvips::VipsRegion::new(&image).map_err(|_| "native JPEG crop region failed")?;
+    let mut pixels = Vec::new();
+    pixels
+        .try_reserve_exact(selected_bytes as usize)
+        .map_err(|_| "native JPEG crop allocation failed")?;
+    // Bound the decoder strip independently of the selected crop. Request one
+    // column outside its vertical span. JPEG still decodes the full scanlines.
+    let strip = (1024 * 1024 / (source[0] * bands)).clamp(1, 64);
+    let mut y = 0;
+    while y < source[1] {
+        let keep = (top..bottom).contains(&y);
+        let end = if y < top {
+            top
+        } else if keep {
+            bottom
+        } else {
+            source[1]
+        };
+        let rows = strip.min(end - y);
+        let width = if keep { selected[0] } else { 1 };
+        let bytes = region
+            .fetch(left, y, width, rows)
+            .map_err(|_| "native JPEG crop decode failed")?;
+        if keep {
+            pixels.extend_from_slice(&bytes);
+        }
+        y += rows;
+    }
+    drop(region);
+    drop(image);
+    libvips::Vips::thread_shutdown();
+    VipsImage::new_from_owned_u8(pixels, selected[0], selected[1], bands)
+        .and_then(|image| {
+            image.copy_with_opts(
+                VOption::new().set("interpretation", head.get_interpretation()? as i32),
+            )
+        })
+        .map(Some)
+        .map_err(|_| "native JPEG crop import failed")
+}
+
 pub(super) fn crop_input(
     data: &std::sync::Arc<Vec<u8>>,
     head: &VipsImage,
     r: &Request,
 ) -> Result<Option<VipsImage>, Error> {
-    if r.options.crop.is_none()
-        || !super::shared::fits_memory(head)
-        || !matches!(head.get_bands(), 1 | 3)
-        || !matches!(
-            head.get_interpretation(),
-            Ok(Interpretation::Srgb | Interpretation::BW)
-        )
-    {
+    if r.options.crop.is_none() || !super::shared::fits_memory(head) || !plain_color(head) {
         return Ok(None);
     }
     let image = super::shared::load(
@@ -103,32 +207,11 @@ pub(super) fn crop_input(
     super::shared::materialize(image).map(Some)
 }
 
-pub(super) fn try_load(
+pub(super) fn load(
     data: &std::sync::Arc<Vec<u8>>,
-    head: &VipsImage,
-    r: &Request,
-) -> Result<Option<(VipsImage, Plan)>, Error> {
-    if head.get_format().ok() != Some(BandFormat::Uchar)
-        || !matches!(
-            head.get_interpretation().ok(),
-            Some(Interpretation::Srgb | Interpretation::BW)
-        )
-        || !matches!(head.get_bands(), 1 | 3)
-        || (r.auto_rotate && head.get_int("orientation").unwrap_or(1) != 1)
-    {
-        return Ok(None);
-    }
-    let Some((shrink, p)) = plan(head.get_width(), head.get_height(), r)? else {
-        return Ok(None);
-    };
-    let access = if sequential(r) && reads_all_rows(&p, head.get_height()) {
-        Access::Sequential
-    } else {
-        Access::Random
-    };
-    if shrink == 1 && access == Access::Random {
-        return Ok(None);
-    }
+    shrink: i32,
+    access: Access,
+) -> Result<VipsImage, Error> {
     let image = super::shared::load(
         data,
         VOption::new()
@@ -138,6 +221,212 @@ pub(super) fn try_load(
     )
     .map_err(|_| "native JPEG reduced decode failed")?;
     super::engine::checked(image.get_width(), image.get_height())?;
+    Ok(image)
+}
+
+pub(super) fn load_plain(
+    data: &std::sync::Arc<Vec<u8>>,
+    _head: &VipsImage,
+    _r: &Request,
+    shrink: i32,
+    access: Access,
+) -> Result<VipsImage, Error> {
+    #[cfg(pixstride_jpeg_region)]
+    if let Some(image) = super::jpeg_region::decode(data, _head, _r, shrink, None)? {
+        return Ok(image);
+    }
+    load(data, shrink, access)
+}
+
+fn axes<T>([x, y]: [T; 2], swap: bool) -> [T; 2] {
+    if swap {
+        [y, x]
+    } else {
+        [x, y]
+    }
+}
+
+fn oriented_load(
+    data: &std::sync::Arc<Vec<u8>>,
+    head: &VipsImage,
+    p: Plan,
+    source: [i32; 2],
+    swap: bool,
+    r: &Request,
+) -> Result<Option<(VipsImage, Plan)>, Error> {
+    // Prepare normally applies the embedded profile before resampling.
+    if head.get_typeof("icc-profile-data").unwrap_or(0) != 0 {
+        return Ok(None);
+    }
+    // Match the decoder factor to both rounded output edges. In particular,
+    // a fractional fit on the short edge must not select too few samples.
+    let largest = (0..2)
+        .map(|i| (f64::from(source[i]) * p.scale[i]).round().max(1.0) / f64::from(source[i]))
+        .fold(0.0, f64::max);
+    let shrink = jpeg_shrink(largest);
+    // Mixed enlargement and reduction still need the convolution on stored
+    // axes. A quarter-turn before Lanczos changes the edge sampling.
+    let [sx, sy] = p.scale;
+    let mixed = sx.min(sy) < 1.0 && sx.max(sy) > 1.0;
+    if shrink == 1 && !mixed {
+        return Ok(None);
+    }
+    let target = super::geometry::scaled_dimensions(source, p.scale)?;
+    if !super::geometry::resize_work_fits(source, target) {
+        return Ok(None);
+    }
+    // The region decoder already owns its validated scanlines. The lazy
+    // libvips fallback must consume its tail before an oriented crop.
+    #[cfg(pixstride_jpeg_region)]
+    let owned = super::jpeg_region::decode(data, head, r, shrink, None)?;
+    #[cfg(not(pixstride_jpeg_region))]
+    let owned = None;
+    let image = if let Some(image) = owned {
+        image
+    } else {
+        let image = load(data, shrink, Access::Sequential)?;
+        if !super::shared::fits_memory(&image) {
+            return Ok(None);
+        }
+        super::shared::materialize(image)?
+    };
+    let decoded = axes([image.get_width(), image.get_height()], swap);
+    let mut p = adjust(p, source, decoded);
+    // Shrink-on-load rounds each stored axis separately. Avoid a second
+    // convolution on any axis that already contains exactly the output span.
+    for i in 0..2 {
+        if target[i] == decoded[i] {
+            p.scale[i] = 1.0;
+        }
+    }
+    let [sx, sy] = axes(p.scale, swap);
+    let image = super::geometry::resize_scale(&image, sx, sy, false)?;
+    // Prepare still consumes the EXIF tag once. Geometry then applies the
+    // explicit turn/flips and crops in the original final-axis plan.
+    p.scale = [1.0; 2];
+    Ok(Some((image, p)))
+}
+
+/// Undo the displayed crop's transformations before rounding its stored origin.
+pub(super) fn crop_stored_axes(
+    image: &VipsImage,
+    crop: &crate::ops::Crop,
+    r: &Request,
+    exif: i32,
+) -> Result<VipsImage, Error> {
+    let rect = stored_rectangle([image.get_width(), image.get_height()], crop, r, exif)?;
+    image
+        .extract_area(rect[0], rect[1], rect[2], rect[3])
+        .map_err(|_| "native JPEG source crop failed")
+}
+
+pub(super) fn stored_rectangle(
+    dims: [i32; 2],
+    crop: &crate::ops::Crop,
+    r: &Request,
+    exif: i32,
+) -> Result<[i32; 4], Error> {
+    use crate::ops::Alignment;
+    let (ax, ay) = crate::ops::alignments(crop.gravity)?;
+    let [dx, dy] = r.extra.crop_offsets;
+    let mut axes = [(crop.width as i32, ax, dx), (crop.height as i32, ay, dy)];
+    let mut undo = |swap_axes: bool, mirrored: [bool; 2]| {
+        if swap_axes {
+            axes.swap(0, 1);
+        }
+        for ((_, align, offset), mirror) in axes.iter_mut().zip(mirrored) {
+            if mirror {
+                *align = match *align {
+                    Alignment::Start => Alignment::End,
+                    Alignment::End => Alignment::Start,
+                    Alignment::Center => {
+                        *offset = -*offset;
+                        Alignment::Center
+                    }
+                    Alignment::Focus(p) => Alignment::Focus(1.0 - p),
+                };
+            }
+        }
+    };
+    // Rendering applies EXIF, the requested turn, then the requested flips.
+    // Map gravity and offsets back through these stages in reverse order.
+    undo(false, [r.options.flip_horizontal, r.options.flip_vertical]);
+    let turn = r.options.rotation;
+    undo(
+        matches!(turn, Rotation::R90 | Rotation::R270),
+        [
+            matches!(turn, Rotation::R180 | Rotation::R270),
+            matches!(turn, Rotation::R90 | Rotation::R180),
+        ],
+    );
+    undo(
+        exif >= 5,
+        [matches!(exif, 2 | 3 | 7 | 8), matches!(exif, 3 | 4 | 6 | 7)],
+    );
+    let mut origin = [0; 2];
+    let mut size = [0; 2];
+    for i in 0..2 {
+        let (length, align, offset) = axes[i];
+        size[i] = length.clamp(1, dims[i]);
+        origin[i] = super::geometry::crop_axis_origin(dims[i], size[i], align, offset);
+    }
+    Ok([origin[0], origin[1], size[0], size[1]])
+}
+
+pub(super) fn source_orientation(head: &VipsImage) -> Option<i32> {
+    match head.get_int("orientation") {
+        Ok(value) => (1..=8).contains(&value).then_some(value),
+        Err(_) if head.get_typeof("exif-ifd0-Orientation").unwrap_or(0) != 0 => None,
+        Err(_) => Some(1),
+    }
+}
+
+pub(super) fn try_load(
+    data: &std::sync::Arc<Vec<u8>>,
+    head: &VipsImage,
+    r: &Request,
+) -> Result<Option<(VipsImage, Plan)>, Error> {
+    if !plain_pixels(head) {
+        return Ok(None);
+    }
+    let exif = if r.auto_rotate {
+        let Some(value) = source_orientation(head) else {
+            return Ok(None);
+        };
+        value
+    } else {
+        1
+    };
+    let explicit =
+        r.options.rotation != Rotation::R0 || r.options.flip_horizontal || r.options.flip_vertical;
+    let oriented = exif != 1 || explicit;
+    let quarter_turn = matches!(r.options.rotation, Rotation::R90 | Rotation::R270);
+    let swap = (exif >= 5) != quarter_turn;
+    let source = axes([head.get_width(), head.get_height()], swap);
+    let Some(p) = plan(source[0], source[1], r)? else {
+        return Ok(None);
+    };
+    if oriented {
+        return oriented_load(data, head, p, source, swap, r);
+    }
+    let shrink = jpeg_shrink(p.scale[0].max(p.scale[1]));
+    let access = if sequential(r) && reads_all_rows(&p, head.get_height()) {
+        Access::Sequential
+    } else {
+        Access::Random
+    };
+    let image = if shrink == 1 && access == Access::Random {
+        #[cfg(pixstride_jpeg_region)]
+        if let Some(image) = super::jpeg_region::decode(data, head, r, shrink, None)? {
+            image
+        } else {
+            return Ok(None);
+        }
+        #[cfg(not(pixstride_jpeg_region))]
+        return Ok(None);
+    } else {
+        load_plain(data, head, r, shrink, access)?
+    };
     let p = adjust(
         p,
         [head.get_width(), head.get_height()],
@@ -147,165 +436,9 @@ pub(super) fn try_load(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::request::{self, Config};
+#[path = "jpeg_orientation_tests.rs"]
+mod orientation_tests;
 
-    fn request(options: &str) -> request::Request {
-        request::parse(
-            &format!("/unsafe/{options}/plain/local:///fixture.jpg@jpg"),
-            &Config::unsafe_local(),
-        )
-        .unwrap()
-    }
-
-    #[test]
-    fn shrinks_only_when_both_axes_have_enough_source_samples() {
-        let fit = request("rs:fit:320:320");
-        assert_eq!(plan(2048, 920, &fit).unwrap().unwrap().0, 4);
-        let fill = request("rs:fill:256:256");
-        assert_eq!(plan(2048, 920, &fill).unwrap().unwrap().0, 2);
-        assert_eq!(plan(320, 144, &fit).unwrap().unwrap().0, 1);
-        assert!(plan(2048, 920, &request("c:800:600:ce")).unwrap().is_none());
-        assert!(plan(2048, 920, &request("rot:90")).unwrap().is_none());
-        assert!(plan(2048, 920, &request("rs:fit:320:320/trim:10"))
-            .unwrap()
-            .is_none());
-    }
-
-    #[test]
-    fn odd_jpeg_sizes_keep_the_unrounded_resize_plan() {
-        let r = request("rs:fit:25:25");
-        let (shrink, p) = plan(101, 71, &r).unwrap().unwrap();
-        assert_eq!(shrink, 4);
-        let p = adjust(p, [101, 71], [26, 18]);
-        assert_eq!((26.0 * p.scale[0]).round_ties_even(), 25.0);
-        assert_eq!((18.0 * p.scale[1]).round_ties_even(), 18.0);
-        assert_eq!(p.target, [25, 25]);
-    }
-
-    #[test]
-    fn repeated_encoding_and_row_rewinds_keep_random_access() {
-        assert!(sequential(&request("rs:fit:320:320")));
-        assert!(!sequential(&request("rs:fit:320:320/mb:500")));
-        assert!(sequential(&request("rs:fit:320:320/sh:1")));
-        assert!(sequential(&request("rs:fit:320:320/bl:2")));
-        assert!(!sequential(&request("rs:fit:320:320/trim:10")));
-        assert!(!sequential(&request("rot:90")));
-    }
-
-    #[test]
-    fn tiff_streaming_requires_one_monotonic_pass() {
-        use crate::request::OutputFormat::{Png, Tiff};
-        super::super::engine::initialize().unwrap();
-        let mut head = VipsImage::new_from_owned_u8(vec![0; 6], 2, 1, 3).unwrap();
-        assert_eq!(
-            source_access(Some(Tiff), &head, &request("rs:fit:640:640")),
-            Access::Sequential
-        );
-        for options in [
-            "rot:90",
-            "c:80:60:ce",
-            "rs:fit:640:640/mb:500",
-            "trim:10",
-            "rs:fit:640:640/g:sm",
-        ] {
-            assert_eq!(
-                source_access(Some(Tiff), &head, &request(options)),
-                Access::Random
-            );
-        }
-        assert_eq!(
-            source_access(Some(Png), &head, &request("rs:fit:640:640")),
-            Access::Random
-        );
-        head.set_int("orientation", 6).unwrap();
-        assert_eq!(
-            source_access(Some(Tiff), &head, &request("rs:fit:640:640")),
-            Access::Random
-        );
-        assert_eq!(
-            source_access(Some(Tiff), &head, &request("ar:0/rs:fit:640:640")),
-            Access::Sequential
-        );
-    }
-
-    #[test]
-    fn cropped_jpeg_materialization_keeps_pixels_and_releases_encoded_source() {
-        use std::sync::Arc;
-        super::super::engine::initialize().unwrap();
-        let pixels = (0..67 * 43 * 3).map(|n| (n * 73 + 9) as u8).collect();
-        let image = VipsImage::new_from_owned_u8(pixels, 67, 43, 3).unwrap();
-        let data = Arc::new(image.write_to_buffer(".jpg").unwrap());
-        drop(image);
-        let weak = Arc::downgrade(&data);
-        let head = super::super::shared::load(&data, VOption::new()).unwrap();
-        let expected = super::super::raster::export(&head).unwrap();
-        let r = request("c:19:13:ce/rs:fit:9:9");
-        let eager = crop_input(&data, &head, &r)
-            .unwrap()
-            .expect("bounded crop route");
-        drop(head);
-        drop(data);
-        libvips::Vips::thread_shutdown();
-        assert!(weak.upgrade().is_none(), "materialized JPEG retains source");
-        assert_eq!(&*super::super::raster::export(&eager).unwrap(), &*expected);
-        let (cropped, _) = super::super::geometry::apply(eager, &r, false, None).unwrap();
-        assert_eq!((cropped.get_width(), cropped.get_height()), (9, 6));
-        let pixels = super::super::raster::export(&cropped).unwrap();
-        assert_eq!(pixels.len(), 9 * 6 * 3);
-    }
-
-    #[test]
-    fn implicit_vertical_crops_reject_truncated_jpeg_tails() {
-        super::super::engine::initialize().unwrap();
-        let mut state = 1u32;
-        let pixels = (0..256 * 1024 * 3)
-            .map(|_| {
-                state = state.wrapping_mul(1664525).wrapping_add(1013904223);
-                (state >> 24) as u8
-            })
-            .collect();
-        let image = VipsImage::new_from_owned_u8(pixels, 256, 1024, 3).unwrap();
-        let data = image
-            .write_to_buffer_with_opts(".jpg", VOption::new().set("Q", 90))
-            .unwrap();
-        drop(image);
-        for options in [
-            "rs:fill:128:16/g:ce",
-            "rs:fill:128:16/g:no",
-            "rs:auto:64:128/g:ce",
-            "rs:fit:128:64/sh:1",
-        ] {
-            let mut r = request(options);
-            r.format = Some(if options.ends_with("sh:1") {
-                crate::request::OutputFormat::Jpeg
-            } else {
-                crate::request::OutputFormat::Png
-            });
-            assert!(super::super::engine::process(data.clone(), &r, &[]).is_ok());
-            let truncated = data[..data.len() * 9 / 10].to_vec();
-            assert!(
-                super::super::engine::process(truncated, &r, &[]).is_err(),
-                "accepted truncated JPEG with {options}"
-            );
-        }
-    }
-
-    #[test]
-    fn tiff_vertical_crop_requires_complete_source_access() {
-        super::super::engine::initialize().unwrap();
-        let head = VipsImage::new_from_owned_u8(vec![0; 4 * 16 * 3], 4, 16, 3).unwrap();
-        for options in ["rs:fill:4:1", "rs:auto:2:4", "rs:fill-down:4:1"] {
-            assert_eq!(
-                source_access(
-                    Some(crate::request::OutputFormat::Tiff),
-                    &head,
-                    &request(options)
-                ),
-                Access::Random,
-                "sequential TIFF can discard rows with {options}"
-            );
-        }
-    }
-}
+#[cfg(test)]
+#[path = "jpeg_decode_tests.rs"]
+mod tests;

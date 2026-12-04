@@ -1,0 +1,46 @@
+--- a/src/msac.h
++++ b/src/msac.h
+@@ -91,6 +91,23 @@
+ #define dav1d_msac_decode_hi_tok         dav1d_msac_decode_hi_tok_c
+ #endif
+ 
++// Coefficient signs use an equiprobable binary split. Keep the common
++// buffered path next to the dequantizer, with the full DSP reader on refill.
++static inline unsigned dav1d_msac_decode_coeff_sign(MsacContext *const s) {
++    const unsigned range = s->rng;
++    const unsigned split = ((range >> 8) << 7) + 4;
++    const ec_win boundary = (ec_win)split << (sizeof(ec_win) * 8 - 16);
++    const int upper = s->dif >= boundary;
++    const unsigned next = upper ? range - split : split;
++    const int shift = clz(next) - 16;
++    if ((unsigned)s->cnt < (unsigned)shift)
++        return dav1d_msac_decode_bool_equi(s);
++    s->dif = (s->dif - (upper ? boundary : 0)) << shift;
++    s->rng = next << shift;
++    s->cnt -= shift;
++    return !upper;
++}
++
+ static inline unsigned dav1d_msac_decode_bools(MsacContext *const s, unsigned n) {
+     unsigned v = 0;
+     while (n--)
+--- a/src/recon_tmpl.c
++++ b/src/recon_tmpl.c
+@@ -639,7 +639,7 @@
+         if (rc) ac_qm: {
+             const unsigned ac_dq = dq_tbl[1];
+             do {
+-                const int sign = dav1d_msac_decode_bool_equi(&ts->msac);
++                const int sign = dav1d_msac_decode_coeff_sign(&ts->msac);
+                 if (dbg)
+                     printf("Post-sign[%d=%d]: r=%d\n", rc, sign, ts->msac.rng);
+                 const unsigned rc_tok = cf[rc];
+@@ -688,7 +688,7 @@
+         if (rc) ac_noqm: {
+             const unsigned ac_dq = dq_tbl[1];
+             do {
+-                const int sign = dav1d_msac_decode_bool_equi(&ts->msac);
++                const int sign = dav1d_msac_decode_coeff_sign(&ts->msac);
+                 if (dbg)
+                     printf("Post-sign[%d=%d]: r=%d\n", rc, sign, ts->msac.rng);
+                 const unsigned rc_tok = cf[rc];

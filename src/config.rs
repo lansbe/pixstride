@@ -9,20 +9,20 @@ use std::{
 
 pub fn run() -> Result<(), Error> {
     let args: Vec<String> = std::env::args().collect();
-    if args.get(1).is_some_and(|s| s == "native-worker") {
-        return crate::processing::native::worker();
+    let command = args.get(1).map(String::as_str).unwrap_or("serve");
+    if matches!(command, "native-worker" | "native-worker-pool")
+        || (command == "capabilities" && args.len() == 2)
+    {
+        return native_command(command);
     }
-    if args.get(1).is_some_and(|s| s == "native-worker-pool") {
-        return crate::processing::native::pooled_worker();
+    if cfg!(pixstride_packaged_worker) {
+        return Err("invalid native worker command");
     }
     let _workers = crate::processing::native::Shutdown;
-    if matches!(
-        args.get(1).map(String::as_str).unwrap_or("serve"),
-        "serve" | "process" | "sign" | "healthcheck"
-    ) {
+    if matches!(command, "serve" | "process" | "sign" | "healthcheck") {
         crate::config_sources::load()?;
     }
-    match args.get(1).map(String::as_str).unwrap_or("serve") {
+    match command {
         "serve" if args.len() <= 2 => {
             let port = std::env::var("PIXSTRIDE_PORT")
                 .unwrap_or_else(|_| "8080".into())
@@ -144,15 +144,41 @@ pub fn run() -> Result<(), Error> {
             println!("pixstride {}", env!("CARGO_PKG_VERSION"));
             Ok(())
         }
-        "capabilities" if args.len() == 2 => {
-            println!("{}", crate::processing::native::capabilities::report()?);
-            Ok(())
-        }
         "--help" | "help" => {
             println!("pixstride [serve | healthcheck | sign PATH | process INPUT OUTPUT /unsafe/OPTIONS/plain/local:///image@FORMAT]\nConfiguration: PIXSTRIDE_BIND, PIXSTRIDE_PORT, PIXSTRIDE_KEY[_FILE], PIXSTRIDE_SALT[_FILE], PIXSTRIDE_ALLOWED_HOSTS, PIXSTRIDE_LOCAL_ROOT.\nUnsigned requests require PIXSTRIDE_ALLOW_UNSAFE=1.");
             Ok(())
         }
         _ => Err("invalid command; use --help"),
+    }
+}
+
+// The packaged server delegates codec entry points to its installed sibling.
+// Standalone Cargo builds retain both roles in the same executable.
+pub(crate) fn native_executable() -> Result<std::path::PathBuf, Error> {
+    let exe = std::env::current_exe().map_err(|_| "cannot locate native worker")?;
+    Ok(if cfg!(pixstride_packaged_service) {
+        exe.with_file_name("pixstride-codecs")
+    } else {
+        exe
+    })
+}
+
+fn native_command(command: &str) -> Result<(), Error> {
+    if cfg!(pixstride_packaged_service) {
+        use std::os::unix::process::CommandExt;
+        let _error = std::process::Command::new(native_executable()?)
+            .arg(command)
+            .exec();
+        return Err("cannot start native worker");
+    }
+    match command {
+        "native-worker" => crate::processing::native::worker(),
+        "native-worker-pool" => crate::processing::native::pooled_worker(),
+        "capabilities" => {
+            println!("{}", crate::processing::native::capabilities::report()?);
+            Ok(())
+        }
+        _ => Err("invalid native worker command"),
     }
 }
 

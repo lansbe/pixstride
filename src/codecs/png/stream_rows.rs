@@ -88,11 +88,12 @@ impl<'a, F: FnMut(usize, &[u8]), const VALIDATE_ONLY: bool> StreamRows<'a, F, VA
                 0 => {}
                 1..=4 => {
                     let mut x = 0;
-                    #[cfg(all(target_arch = "aarch64", target_endian = "little"))]
+                    #[cfg(any(
+                        target_arch = "x86_64",
+                        all(target_arch = "aarch64", target_endian = "little")
+                    ))]
                     if filter == 4 {
-                        // SAFETY: RGB rows are distinct and equally sized;
-                        // the helper bounds each vector load and store.
-                        x = unsafe { paeth_row_neon::<3>(current, previous) };
+                        x = packed_paeth_row::<3>(current, previous);
                     }
                     if filter == 2 {
                         #[cfg(target_arch = "aarch64")]
