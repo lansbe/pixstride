@@ -92,40 +92,15 @@ pub(super) fn try_load(data: &[u8], r: &Request) -> Result<Option<VipsImage>, Er
 // Validate the complete zlib stream, including unused trailing input, before
 // the image can be cropped or returned.
 fn stream_gray(input: &[u8], width: usize, height: usize, table: &[u8]) -> Result<Vec<u8>, Error> {
-    use flate2::{Decompress, FlushDecompress, Status};
     let row = 2 * width + 1;
-    let batch = (128 * 1024 / row).clamp(1, height);
-    let mut rows = vec![0; (1 + batch) * row];
     let mut pixels = Vec::new();
     pixels
         .try_reserve_exact(width * height)
         .map_err(|_| "PNG raster allocation failed")?;
-    let mut decoder = Decompress::new(true);
-    let mut status = Status::Ok;
-    for y in (0..height).step_by(batch) {
-        let count = batch.min(height - y);
-        let end = (count + 1) * row;
-        let mut offset = row;
-        while offset < end {
-            let start = decoder.total_out();
-            let consumed = decoder.total_in();
-            status = decoder
-                .decompress(
-                    &input[consumed as usize..],
-                    &mut rows[offset..end],
-                    FlushDecompress::None,
-                )
-                .map_err(|_| "invalid PNG zlib stream")?;
-            let wrote = (decoder.total_out() - start) as usize;
-            offset += wrote;
-            if (wrote == 0 && consumed == decoder.total_in())
-                || (status == Status::StreamEnd && offset != end)
-            {
-                return Err("short PNG zlib stream");
-            }
-        }
+    super::png_payload::inflate_strips(input, height, row, row, |_, count, rows| {
+        let end = rows.len();
         rows[0] = 0;
-        crate::png::reconstruct(&mut rows[..end], count + 1, row - 1, 2)?;
+        crate::png::reconstruct(rows, count + 1, row - 1, 2)?;
         for scan in rows[row..end].chunks_exact(row) {
             pixels.extend(
                 scan[1..]
@@ -134,22 +109,8 @@ fn stream_gray(input: &[u8], width: usize, height: usize, table: &[u8]) -> Resul
             );
         }
         rows.copy_within(end - row..end, 0);
-    }
-    if status != Status::StreamEnd {
-        status = decoder
-            .decompress(
-                &input[decoder.total_in() as usize..],
-                &mut [0u8; 1],
-                FlushDecompress::Finish,
-            )
-            .map_err(|_| "invalid PNG final checksum")?;
-    }
-    if status != Status::StreamEnd
-        || decoder.total_in() as usize != input.len()
-        || decoder.total_out() as usize != row * height
-    {
-        return Err("invalid PNG zlib length");
-    }
+        Ok(())
+    })?;
     Ok(pixels)
 }
 

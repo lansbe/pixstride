@@ -9,10 +9,62 @@
 +
    const heif_security_limits* limits = options->limits ? options->limits : heif_get_global_security_limits();
 diff --git a/libheif/color-conversion/yuv2rgb.cc b/libheif/color-conversion/yuv2rgb.cc
-index 0073527..5059c38 100644
 --- a/libheif/color-conversion/yuv2rgb.cc
 +++ b/libheif/color-conversion/yuv2rgb.cc
-@@ -391,34 +391,35 @@ Op_YCbCr420_to_RGB24::convert_colorspace(const std::shared_ptr<const HeifPixelIm
+@@ -20,6 +20,9 @@
+
+ #include <cmath>
+ #include <cstring>
++#if defined(__aarch64__)
++#include <arm_neon.h>
++#endif
+ #include "yuv2rgb.h"
+ #include "nclx.h"
+ #include "common_utils.h"
+@@ -343,6 +346,42 @@
+ }
+
+
++#if defined(__aarch64__)
++struct ChromaDeltas {
++  int16x8_t r, g, b;
++};
++
++static inline ChromaDeltas chroma8(const uint8_t* cb, const uint8_t* cr,
++                                    int16_t r_cr, int16_t g_cr, int16_t g_cb, int16_t b_cb)
++{
++  int16x8_t cbv = vsubq_s16(vreinterpretq_s16_u16(vmovl_u8(vld1_u8(cb))), vdupq_n_s16(128));
++  int16x8_t crv = vsubq_s16(vreinterpretq_s16_u16(vmovl_u8(vld1_u8(cr))), vdupq_n_s16(128));
++  int32x4_t gl = vmull_n_s16(vget_low_s16(cbv), g_cb);
++  int32x4_t gh = vmull_high_n_s16(cbv, g_cb);
++  gl = vmlal_n_s16(gl, vget_low_s16(crv), g_cr);
++  gh = vmlal_high_n_s16(gh, crv, g_cr);
++  auto round = [](int32x4_t lo, int32x4_t hi) {
++    return vrshrn_high_n_s32(vrshrn_n_s32(lo, 8), hi, 8);
++  };
++  return {round(vmull_n_s16(vget_low_s16(crv), r_cr), vmull_high_n_s16(crv, r_cr)),
++          round(gl, gh),
++          round(vmull_n_s16(vget_low_s16(cbv), b_cb), vmull_high_n_s16(cbv, b_cb))};
++}
++
++static inline void write_luma16(uint8_t* rgb, const uint8_t* luma, ChromaDeltas delta)
++{
++  const uint8x16_t y = vld1q_u8(luma);
++  const int16x8_t yl = vreinterpretq_s16_u16(vmovl_u8(vget_low_u8(y)));
++  const int16x8_t yh = vreinterpretq_s16_u16(vmovl_high_u8(y));
++  auto channel = [&](int16x8_t d) {
++    return vqmovun_high_s16(vqmovun_s16(vaddq_s16(yl, vzip1q_s16(d, d))),
++                            vaddq_s16(yh, vzip2q_s16(d, d)));
++  };
++  uint8x16x3_t out = {{channel(delta.r), channel(delta.g), channel(delta.b)}};
++  vst3q_u8(rgb, out);
++}
++#endif
++
+ Result<std::shared_ptr<HeifPixelImage>>
+ Op_YCbCr420_to_RGB24::convert_colorspace(const std::shared_ptr<const HeifPixelImage>& input,
+                                          const ColorState& input_state,
+@@ -391,36 +430,69 @@
    in_cr = input->get_channel_memory(heif_channel_Cr, &in_cr_stride);
    out_p = outimg->get_channel_memory(heif_channel_interleaved, &out_p_stride);
  
@@ -38,9 +90,16 @@ index 0073527..5059c38 100644
 -        r_offset = ((r_cr * cr + 128) >> 8);
 -        g_offset = ((g_cb * cb + g_cr * cr + 128) >> 8);
 -        b_offset = ((b_cb * cb + 128) >> 8);
-+  // A 4:2:0 sample supplies the same chroma offsets to two neighbouring
-+  // pixels. Split the odd tail so the row loop can process whole pairs.
-+  for (uint32_t y = 0; y < height; y++) {
+-      }
+-
+-      int yv = y_row[x];
+-      uint8_t* rgb = &out_row[3 * x];
+-      rgb[0] = clip_int_u8(yv + r_offset);
+-      rgb[1] = clip_int_u8(yv + g_offset);
+-      rgb[2] = clip_int_u8(yv + b_offset);
+-    }
++  // Preserve the scalar order for the tail and for other instruction sets.
++  auto scalar_row = [&](uint32_t y, uint32_t start) {
 +    const uint8_t* y_row = in_y + y * in_y_stride;
 +    const uint8_t* cb_row = in_cb + (y / 2) * in_cb_stride;
 +    const uint8_t* cr_row = in_cr + (y / 2) * in_cr_stride;
@@ -61,18 +120,47 @@ index 0073527..5059c38 100644
 +        rgb[6 * size_t(column) + 3] = clip_int_u8(next + dr);
 +        rgb[6 * size_t(column) + 4] = clip_int_u8(next + dg);
 +        rgb[6 * size_t(column) + 5] = clip_int_u8(next + db);
-       }
--
--      int yv = y_row[x];
--      uint8_t* rgb = &out_row[3 * x];
--      rgb[0] = clip_int_u8(yv + r_offset);
--      rgb[1] = clip_int_u8(yv + g_offset);
--      rgb[2] = clip_int_u8(yv + b_offset);
++      }
 +    };
-+    for (uint32_t column = 0; column < width / 2; ++column) {
++    for (uint32_t column = start / 2; column < width / 2; ++column) {
 +      pair(column, true);
 +    }
 +    if (width & 1) {
 +      pair(width / 2, false);
-     }
++    }
++  };
++#if defined(__aarch64__)
++  // The vector rounds each chroma delta to int16 before adding luma. Keep
++  // both intermediates inside the signed range even for unusual matrices.
++  auto bounded = [](int c) { return c >= -4096 && c <= 4096; };
++  if (width >= 16 && bounded(r_cr) && bounded(b_cb) && bounded(g_cb) && bounded(g_cr)) {
++    const uint32_t aligned = width & ~uint32_t(15);
++    for (uint32_t y = 0; y < height; y += 2) {
++      const uint8_t* cb = in_cb + (y / 2) * in_cb_stride;
++      const uint8_t* cr = in_cr + (y / 2) * in_cr_stride;
++      for (uint32_t x = 0; x < aligned; x += 16) {
++        const auto delta = chroma8(cb + x / 2, cr + x / 2, static_cast<int16_t>(r_cr),
++                                   static_cast<int16_t>(g_cr), static_cast<int16_t>(g_cb),
++                                   static_cast<int16_t>(b_cb));
++        write_luma16(out_p + y * out_p_stride + size_t(x) * 3,
++                     in_y + y * in_y_stride + x, delta);
++        if (y + 1 < height) {
++          write_luma16(out_p + (y + 1) * out_p_stride + size_t(x) * 3,
++                       in_y + (y + 1) * in_y_stride + x, delta);
++        }
++      }
++      if (aligned < width) {
++        scalar_row(y, aligned);
++        if (y + 1 < height) {
++          scalar_row(y + 1, aligned);
++        }
++      }
++    }
++    return outimg;
++  }
++#endif
++  for (uint32_t y = 0; y < height; ++y) {
++    scalar_row(y, 0);
    }
+
+   return outimg;

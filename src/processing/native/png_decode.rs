@@ -371,7 +371,16 @@ pub(super) fn crop_source(
         return Ok(None);
     }
     let window = rect.map(|i| i as usize);
-    let Some(decoded) = decode_raster(data, r, None, Some(window))? else {
+    let decoded = if let Some(pixels) = super::png_crop::direct_crop(data, r, source, window)? {
+        Decoded {
+            dimensions: [rect[2], rect[3]],
+            pixels,
+            bands: bands as i32,
+            indexed: false,
+        }
+    } else if let Some(decoded) = decode_raster(data, r, None, Some(window))? {
+        decoded
+    } else {
         return Ok(None);
     };
     let plan = super::scale::Plan::new(selected[0], selected[1], r, false)?;

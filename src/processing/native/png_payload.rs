@@ -106,3 +106,59 @@ pub(super) fn filtered(compressed: &[u8], size: usize) -> Result<Vec<u8>, Error>
     }
     Ok(raw)
 }
+
+/// Inflate complete scanlines in bounded strips. The consumer can retain a
+/// previous row (or part of one) in the leading scratch bytes across calls.
+pub(super) fn inflate_strips(
+    input: &[u8],
+    height: usize,
+    row: usize,
+    carry: usize,
+    mut consume: impl FnMut(usize, usize, &mut [u8]) -> Result<(), Error>,
+) -> Result<(), Error> {
+    use flate2::{Decompress, FlushDecompress, Status};
+    let batch = (128 * 1024 / row).clamp(1, height);
+    let mut rows = vec![0; carry + batch * row];
+    let mut decoder = Decompress::new(true);
+    let mut status = Status::Ok;
+    for y in (0..height).step_by(batch) {
+        let count = batch.min(height - y);
+        let end = carry + count * row;
+        let mut offset = carry;
+        while offset < end {
+            let start = decoder.total_out();
+            let consumed = decoder.total_in();
+            status = decoder
+                .decompress(
+                    &input[consumed as usize..],
+                    &mut rows[offset..end],
+                    FlushDecompress::None,
+                )
+                .map_err(|_| "invalid PNG zlib stream")?;
+            let wrote = (decoder.total_out() - start) as usize;
+            offset += wrote;
+            if (wrote == 0 && consumed == decoder.total_in())
+                || (status == Status::StreamEnd && offset != end)
+            {
+                return Err("short PNG zlib stream");
+            }
+        }
+        consume(y, count, &mut rows[..end])?;
+    }
+    if status != Status::StreamEnd {
+        status = decoder
+            .decompress(
+                &input[decoder.total_in() as usize..],
+                &mut [0u8; 1],
+                FlushDecompress::Finish,
+            )
+            .map_err(|_| "invalid PNG final checksum")?;
+    }
+    if status != Status::StreamEnd
+        || decoder.total_in() as usize != input.len()
+        || decoder.total_out() as usize != row * height
+    {
+        return Err("invalid PNG zlib length");
+    }
+    Ok(())
+}

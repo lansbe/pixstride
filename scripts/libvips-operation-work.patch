@@ -348,13 +348,14 @@ diff --git a/libvips/foreign/nsgifload.c b/libvips/foreign/nsgifload.c
  	}
  
  	return 0;
-@@ -562,6 +569,32 @@
+@@ -562,6 +569,47 @@
  	return 1;
  }
  
 +typedef struct {
 +    uint32_t palette[NSGIF_MAX_COLOURS];
 +    uint8_t *indices;
++    uint8_t repeated[NSGIF_MAX_COLOURS][24];
 +    size_t stride;
 +} IndexedFrame;
 +
@@ -372,7 +373,21 @@ diff --git a/libvips/foreign/nsgifload.c b/libvips/foreign/nsgifload.c
 +    for (int y = rect->top; y < VIPS_RECT_BOTTOM(rect); ++y) {
 +        const uint8_t *idx = frame->indices + (size_t)y * frame->stride + rect->left;
 +        uint8_t *out = VIPS_REGION_ADDR(region, rect->left, y);
-+        for (int x = 0; x < rect->width; ++x)
++        int x = 0;
++        /* The spare byte of each packed store overlaps the next pixel.
++         * Leave the last pixel for an exact three-byte store. */
++        for (; x + 8 < rect->width; x += 8) {
++            uint64_t block;
++            memcpy(&block, idx + x, sizeof(block));
++            uint8_t *dst = out + (size_t)x * 3;
++            if (block == UINT64_C(0x0101010101010101) * idx[x]) {
++                memcpy(dst, frame->repeated[idx[x]], 24);
++            } else {
++                for (int k = 0; k < 8; k++)
++                    memcpy(dst + k * 3, frame->palette + idx[x + k], 4);
++            }
++        }
++        for (; x < rect->width; x++)
 +            memcpy(out + (size_t)x * 3, frame->palette + idx[x], 3);
 +    }
 +    return 0;
@@ -381,7 +396,7 @@ diff --git a/libvips/foreign/nsgifload.c b/libvips/foreign/nsgifload.c
  static int
  vips_foreign_load_nsgif_load(VipsForeignLoad *load)
  {
-@@ -571,12 +604,65 @@
+@@ -571,11 +619,67 @@
  
  	VIPS_DEBUG_MSG("vips_foreign_load_nsgif_load:\n");
  
@@ -399,6 +414,9 @@ diff --git a/libvips/foreign/nsgifload.c b/libvips/foreign/nsgifload.c
 +			if (frame) {
 +				frame->stride = gif->info->width;
 +				frame->indices = plane;
++                for (unsigned i = 0; i < NSGIF_MAX_COLOURS; i++)
++                    for (int x = 0; x < 8; x++)
++                        memcpy(frame->repeated[i] + 3 * x, frame->palette + i, 3);
 +				t[0] = vips_image_new();
 +				g_object_set_data_full(G_OBJECT(t[0]), "nsgif-index-plane", frame, indexed_frame_free);
 +				if (vips_foreign_load_nsgif_set_header(gif, t[0]) ||
@@ -425,7 +443,7 @@ diff --git a/libvips/foreign/nsgifload.c b/libvips/foreign/nsgifload.c
  	t[0] = vips_image_new();
  	if (vips_foreign_load_nsgif_set_header(gif, t[0]))
  		return -1;
- 
++
 +	/* Decode the requested page once before any parallel region reads.
 +	 * Its immutable bitmap already has the entire canvas in memory.
 +	 */
@@ -443,10 +461,9 @@ diff --git a/libvips/foreign/nsgifload.c b/libvips/foreign/nsgifload.c
 +
 +		return 0;
 +	}
-+
+ 
  	/* Strips 8 pixels high to avoid too many tiny regions.
  	 */
- 	if (vips_image_generate(t[0],
 diff --git a/libvips/foreign/svgload.c b/libvips/foreign/svgload.c
 --- a/libvips/foreign/svgload.c
 +++ b/libvips/foreign/svgload.c
