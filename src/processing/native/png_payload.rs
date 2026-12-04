@@ -162,3 +162,95 @@ pub(super) fn inflate_strips(
     }
     Ok(())
 }
+
+/// Validate all block boundaries before overwriting any input. A stream can
+/// switch from stored to compressed blocks at any boundary.
+fn stored_checksum(stream: &[u8], size: usize) -> Option<u32> {
+    let header: [u8; 2] = stream.get(..2)?.try_into().ok()?;
+    if header[0] & 15 != 8
+        || header[0] >> 4 > 7
+        || header[1] & 32 != 0
+        || !u16::from_be_bytes(header).is_multiple_of(31)
+    {
+        return None;
+    }
+    let mut rest = &stream[2..];
+    let mut remaining = size;
+    loop {
+        let &[flags, lo, hi, nlo, nhi] = rest.first_chunk::<5>()?;
+        let len = u16::from_le_bytes([lo, hi]);
+        if flags & 6 != 0 || len != !u16::from_le_bytes([nlo, nhi]) {
+            return None;
+        }
+        remaining = remaining.checked_sub(usize::from(len))?;
+        rest = rest.get(5 + usize::from(len)..)?;
+        if flags & 1 != 0 {
+            return (remaining == 0).then_some(u32::from_be_bytes(rest.try_into().ok()?));
+        }
+    }
+}
+
+pub(super) fn into_filtered(mut stream: Vec<u8>, size: usize) -> Result<Vec<u8>, Error> {
+    let Some(expected) = stored_checksum(&stream, size) else {
+        return filtered(&stream, size);
+    };
+    let mut source = 2;
+    let mut dest = 0;
+    // stored_checksum has validated all blocks up to the four-byte Adler-32.
+    while source < stream.len() - 4 {
+        let len = usize::from(u16::from_le_bytes([stream[source + 1], stream[source + 2]]));
+        stream.copy_within(source + 5..source + 5 + len, dest);
+        source += 5 + len;
+        dest += len;
+    }
+    stream.truncate(dest);
+    // SAFETY: libdeflate reads exactly the initialized, immutable scanline bytes.
+    let checksum = unsafe { ffi::libdeflate_adler32(1, stream.as_ptr().cast(), stream.len()) };
+    if checksum != expected {
+        return Err("invalid PNG zlib checksum");
+    }
+    Ok(stream)
+}
+
+#[cfg(test)]
+mod stored_tests {
+    use super::*;
+
+    #[test]
+    fn reuses_stored_blocks_and_validates_extent_and_checksum() {
+        // The empty first block has nonzero alignment padding. The final
+        // block carries "abc", whose zlib Adler-32 is 0x024d0127.
+        let bytes = vec![
+            0x78, 0x01, 0xf8, 0, 0, 0xff, 0xff, 1, 3, 0, 0xfc, 0xff, b'a', b'b', b'c', 2, 0x4d, 1,
+            0x27,
+        ];
+        let source = bytes.clone();
+        let ptr = source.as_ptr();
+        let output = into_filtered(source, 3).unwrap();
+        assert_eq!(output, b"abc");
+        assert_eq!(ptr, output.as_ptr());
+        for size in [2, 4] {
+            assert!(into_filtered(bytes.clone(), size).is_err());
+        }
+        for index in [1, 5, 10, 18] {
+            let mut bad = bytes.clone();
+            bad[index] ^= 1;
+            assert!(into_filtered(bad, 3).is_err());
+        }
+        for len in 0..bytes.len() {
+            assert!(into_filtered(bytes[..len].to_vec(), 3).is_err());
+        }
+        let mut trailing = bytes;
+        trailing.push(0);
+        assert!(into_filtered(trailing, 3).is_err());
+    }
+
+    #[test]
+    fn mixed_stored_and_fixed_blocks_use_full_decoder() {
+        let bytes = vec![
+            0x78, 0x01, 0, 0, 0, 0xff, 0xff, 0x4b, 0x4c, 0x4a, 0x06, 0, 2, 0x4d, 1, 0x27,
+        ];
+        assert_eq!(stored_checksum(&bytes, 3), None);
+        assert_eq!(into_filtered(bytes, 3).unwrap(), b"abc");
+    }
+}

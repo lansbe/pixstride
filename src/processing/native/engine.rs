@@ -239,10 +239,10 @@ pub(super) fn process(mut data: Vec<u8>, r: &Request, mark: &[u8]) -> Result<Nat
     // libvips releases this reused thread's private regions and error state.
     let _cleanup = ThreadCleanup;
     let source_format = sniff(&data).unwrap_or(OutputFormat::Png);
-    let decoded_tiff = if source_format == OutputFormat::Tiff {
-        super::tiff_strips::prepare(&mut data, r)?
-    } else {
-        None
+    let owned_source = match source_format {
+        OutputFormat::Tiff => super::tiff_strips::prepare(&mut data, r)?,
+        OutputFormat::Png => super::png_index::take_source(&mut data, r)?,
+        _ => None,
     };
     let encoded = std::sync::Arc::new(
         if r.extra.encoding.sanitize_svg && sniff(&data) == Some(OutputFormat::Svg) {
@@ -253,7 +253,7 @@ pub(super) fn process(mut data: Vec<u8>, r: &Request, mark: &[u8]) -> Result<Nat
     );
     let data = encoded.as_slice();
     let prepared = match source_format {
-        OutputFormat::Tiff => decoded_tiff,
+        _ if owned_source.is_some() => owned_source,
         OutputFormat::Png => super::png_decode::crop_source(data, r)?,
         #[cfg(pixstride_plain_webp)]
         OutputFormat::Webp => super::webp_decode::prepare(&encoded, r)?,

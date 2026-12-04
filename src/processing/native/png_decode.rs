@@ -268,16 +268,18 @@ fn decode_raster(
 
 /// A completely decoded static raster can supply the native header as well
 /// as the pixels. Ancillary chunks keep the libvips header's metadata policy.
+pub(super) fn static_import_allowed(r: &Request) -> bool {
+    !r.extra.raw
+        && !r.extra.skip.contains(&crate::request::OutputFormat::Png)
+        && r.strip_metadata
+        && r.strip_color_profile
+        && !r.extra.preserve_hdr
+        && !r.extra.keep_copyright
+}
+
 pub(super) fn static_source(data: &[u8], r: &Request) -> Result<Option<VipsImage>, Error> {
     use crate::request::OutputFormat;
-    if !data.starts_with(b"\x89PNG\r\n\x1a\n")
-        || r.extra.raw
-        || r.extra.skip.contains(&OutputFormat::Png)
-        || !r.strip_metadata
-        || !r.strip_color_profile
-        || r.extra.preserve_hdr
-        || r.extra.keep_copyright
-    {
+    if !data.starts_with(b"\x89PNG\r\n\x1a\n") || !static_import_allowed(r) {
         return Ok(None);
     }
     if data.get(24) == Some(&16) {
