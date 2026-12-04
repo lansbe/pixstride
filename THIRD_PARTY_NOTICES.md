@@ -66,7 +66,7 @@ DEALINGS IN THE SOFTWARE.
 
 The Linux image rebuilds the Ubuntu source package corresponding to the installed
 `libwebp7`. Pixstride batches VP8 arithmetic output and skips repeated histogram
-populations during lossless encoding. When merging histograms, it tracks the
+populations during lossless encoding. Color-transform candidates for a tile share the accumulated red or blue histogram costs. When merging histograms, it tracks the
 occupied range of each channel and reuses the prefix-code costs. At maximum
 lossless quality, methods 1 through 4 group similar histograms before the final
 search when the image contains enough distinct histograms. The alpha decoder also stores plain green residuals as one byte per pixel when the other Huffman alphabets are constant and the color cache is disabled. The lossy encoder uses the quantizer’s

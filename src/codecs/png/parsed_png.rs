@@ -299,18 +299,18 @@ pub(crate) fn reconstruct(
             super::paeth_two::unfilter(&mut current[..stride], above);
             continue;
         }
-        #[cfg(all(target_arch = "aarch64", target_endian = "little"))]
+        #[cfg(any(
+            target_arch = "x86_64",
+            all(target_arch = "aarch64", target_endian = "little")
+        ))]
         if filter == 4 && y != 0 && (channels == 3 || channels == 4) {
             let (previous, current) = bytes.split_at_mut(start);
             let above = &previous[start - full_stride..start - full_stride + stride];
             let row = &mut current[..stride];
-            // SAFETY: the rows are disjoint, equally sized, and the helper
-            // checks every four-byte load and store. The scalar tail keeps
-            // all narrow RGB rows and the final RGB pixel in bounds.
             let x = if channels == 3 {
-                unsafe { paeth_row_neon::<3>(row, above) }
+                packed_paeth_row::<3>(row, above)
             } else {
-                unsafe { paeth_row_neon::<4>(row, above) }
+                packed_paeth_row::<4>(row, above)
             };
             for i in x..stride {
                 let left = if i >= channels { row[i - channels] } else { 0 };

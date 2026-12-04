@@ -6,6 +6,8 @@ Notable changes are recorded here for users, following [Keep a Changelog](https:
 
 ### Added
 
+- Accelerate Paeth reconstruction of RGB and RGBA PNG rows on AMD64.
+- Reduce CPU time during lossless WebP encoding by sharing histogram costs across color-transform candidates.
 - Reduce repeated color conversions when sharpening photographs and converting linear RGB rows to sRGB.
 - Store indexed PNG palette neighbors contiguously to reduce CPU and peak memory during quantization.
 - Reduce CPU work during horizontal RGB and RGBA resizing on Linux ARM64 processors with I8MM and AMD64 processors with AVX-512 VNNI.
