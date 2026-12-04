@@ -117,7 +117,15 @@ def record_comparison(flags, name, actual, reference, allow_zero=False):
     return flag
 
 
-def scorecard(scores, invalid_mask, version, mode):
+def minimum_cases(total, minimum_percent=None):
+    if minimum_percent is None:
+        return total * 90 // 100 + 1  # Historical target: strictly above 90%.
+    if type(minimum_percent) is not int or not 1 <= minimum_percent <= 100:
+        raise ValueError('Minimum passing percent must be an integer from 1 through 100')
+    return (total * minimum_percent + 99) // 100
+
+
+def scorecard(scores, invalid_mask, version, mode, minimum_percent=None):
     rows = {key: dict(strict_wins=0, quarter_wins=0, ties=0, regressions=0,
                          unavailable=0, invalid=0) for key in (*METRICS, SIZE)}
     if version == '3.2':
@@ -163,7 +171,7 @@ def scorecard(scores, invalid_mask, version, mode):
             else:
                 row['required_wins'] = required
             row.update(required_percent=100 * required / total,
-                       qualified=required * 100 > total * 90 if mode == 'measure' else None)
+                       qualified=required >= minimum_cases(total, minimum_percent) if mode == 'measure' else None)
     result = dict(metrics=rows, all_strict_wins=joint_strict if version != '3.0' else None)
     if version != '3.0':
         reference_floors = Counter(name for score in scores.values() for name in score.reference_zero)

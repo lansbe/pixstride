@@ -46,8 +46,8 @@ PAIR_POLICY = ('A usable trial pair requires both engines to succeed, the case t
                'use nearest rank with equal weight per case. Ratios below 1 favor Pixstride.')
 
 
-def qualified(passing_cases):
-    return passing_cases * 100 > CASE_COUNT * 90
+def qualified(passing_cases, minimum_percent=None):
+    return passing_cases >= resources.minimum_cases(CASE_COUNT, minimum_percent)
 
 
 @lru_cache(maxsize=256)
@@ -283,7 +283,7 @@ def new_counts():
     return dict(total_cases=0, passing_cases=0, failed_cases=0, loss_reasons=Counter())
 
 
-def summarize_cases(definitions, scores, mode):
+def summarize_cases(definitions, scores, mode, minimum_percent=None):
     result = new_counts()
     by_arch = {a: new_counts() for a in ARCHES}
     by_mode = {m: new_counts() for m in MODES}
@@ -328,7 +328,7 @@ def summarize_cases(definitions, scores, mode):
                   closest_performance_losses=sorted(closest, key=lambda x: (x['ratio_to_passing_boundary'], x['id']))[:25],
                   passing_percent=100 * result['passing_cases'] / len(definitions),
                   quarter_lower_all_metrics_cases=stronger if mode != 'preflight' else None,
-                  qualified=qualified(result['passing_cases']) if mode == 'measure' else None)
+                  qualified=qualified(result['passing_cases'], minimum_percent) if mode == 'measure' else None)
     return result
 
 
@@ -357,7 +357,7 @@ def paired_performance(scores, settings):
 
 
 def aggregate(reports, mode='measure', pins=None, actions=None, fixtures_manifest=None, *,
-              candidate_revision=None, rescore_as=None):
+              candidate_revision=None, rescore_as=None, minimum_percent=None):
     """Consume (raw report dict, SHA-256 of uncompressed JSON) pairs one shard at a time."""
     canonical = json.loads(PINS.read_text())
     if pins is None:
@@ -438,12 +438,12 @@ def aggregate(reports, mode='measure', pins=None, actions=None, fixtures_manifes
         except (KeyError, IndexError, TypeError, AttributeError, OverflowError) as error:
             raise ValueError('Malformed V3 raw evidence: ' + str(error)) from error
     require_cohort_keys(set(reports_index), mode)
-    outcome = summarize_cases(selected, scores, mode)
+    outcome = summarize_cases(selected, scores, mode, minimum_percent)
     if candidate_revision is not None:
         outcome.update(target_kind='unreleased-candidate', candidate_qualified=outcome['qualified'], qualified=None)
     attempts = sorted({r['workflow_run_attempt'] for r in reports_index.values() if r['workflow_run_attempt'] is not None})
     result = dict(schema_version=1, suite_id=SUITE, protocol_version=version, mode=mode,
-                  coverage_complete=True, required_passing_cases=CASE_COUNT * 90 // 100 + 1,
+                  coverage_complete=True, required_passing_cases=resources.minimum_cases(CASE_COUNT, minimum_percent),
                   report_count=len(reports_index), retained_timed_requests=retained,
                   campaign_id=campaign[0], workflow_run_id=campaign[1], workflow_run_attempts=attempts,
                   workflow_url=campaign[2], harness_revision=revision, versions=pins, images=images,
@@ -454,7 +454,7 @@ def aggregate(reports, mode='measure', pins=None, actions=None, fixtures_manifes
     if mode != 'preflight':
         result['paired_performance'] = paired_performance(scores, settings)
         result['resource_scorecard'] = resources.scorecard(scores, REFERENCE | ENGINE | DEADLINE | PIXELS,
-                                                          scoring_version, mode)
+                                                          scoring_version, mode, minimum_percent)
     if mode == 'pilot':
         result['pilot_case_seconds'] = pilot_seconds
     return result
@@ -616,6 +616,8 @@ def main():
     parser.add_argument('--fixtures-manifest', type=Path, help='Independent shared corpus artifact manifest')
     parser.add_argument('--rescore-as', choices=['3.2'],
                         help='Apply V3.2 scoring to the original timed V3.1 raw evidence')
+    parser.add_argument('--minimum-pass-percent', type=int, metavar='PERCENT',
+                        help='Inclusive share required jointly and per metric. Omit to replay the historical >90%% target.')
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--markdown', type=Path, required=True)
     kinds = parser.add_mutually_exclusive_group()
@@ -632,7 +634,8 @@ def main():
             actions = (run, int(env['GITHUB_RUN_ATTEMPT']), url, env['GITHUB_SHA'])
         fixture_manifest = json.loads(args.fixtures_manifest.read_text()) if args.fixtures_manifest else None
         result = aggregate(report_files(args.reports), mode, json.loads(args.versions.read_text()), actions,
-                           fixture_manifest, candidate_revision=args.candidate_revision, rescore_as=args.rescore_as)
+                           fixture_manifest, candidate_revision=args.candidate_revision, rescore_as=args.rescore_as,
+                           minimum_percent=args.minimum_pass_percent)
         for path in (args.output, args.markdown):
             path.parent.mkdir(parents=True, exist_ok=True)
         with args.output.open('w') as stream:

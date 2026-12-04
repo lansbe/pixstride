@@ -4,7 +4,7 @@ V3 compares Pixstride with imgproxy 4.0.25 on 10,000 signed HTTP image requests.
 
 ## Resource qualification in protocol 3.2
 
-A case passes when Pixstride satisfies every condition across all twelve paired comparisons (AMD64 and ARM64, default and forced-native routing, three repetitions). The target is at least **9,001 of the 10,000 distinct cases**. Every response must also meet the frozen output and decoded-pixel checks.
+A case passes when Pixstride satisfies every condition across all twelve paired comparisons (AMD64 and ARM64, default and forced-native routing, three repetitions). New campaigns require at least **9,500 of the 10,000 distinct cases (95%)** to pass jointly and on each of the seven metrics. For independent replay, use `--minimum-pass-percent 95`. Earlier campaigns used a target of 9,001 and can be reproduced by omitting this option. Every response must also meet the frozen output and decoded-pixel checks.
 
 | Metric | Qualification per comparison |
 | --- | --- |
@@ -16,7 +16,7 @@ An unavailable counter or a positive tie fails its resource check. The report co
 
 ### Complete candidate campaign `3a2f4cd`
 
-Unreleased Pixstride `3a2f4cd` met every requirement in **5,329 of 10,000 workloads (53.29%)** against imgproxy 4.0.25. The target is 9,001. All 600 native shards passed validation. They contain 4,320,000 timed HTTP responses. Independent replay of the raw shards reproduced the collection report. [Raw observations, native image pins, fixture manifest and summary](benchmarks/results/v3/resource-candidate-3a2f4cd) · [Collection run](https://github.com/lansbe/pixstride/actions/runs/47002385949)
+Unreleased Pixstride `3a2f4cd` met every requirement in **5,329 of 10,000 workloads (53.29%)** against imgproxy 4.0.25. The target for that campaign was 9,001. All 600 native shards passed validation. They contain 4,320,000 timed HTTP responses. Independent replay of the raw shards reproduced the collection report. [Raw observations, native image pins, fixture manifest and summary](benchmarks/results/v3/resource-candidate-3a2f4cd) · [Collection run](https://github.com/lansbe/pixstride/actions/runs/47002385949)
 
 | Required metric | Earlier candidate `666f80b` | Candidate `3a2f4cd` | Current share |
 | --- | ---: | ---: | ---: |
