@@ -6,6 +6,8 @@ Notable changes are recorded here for users, following [Keep a Changelog](https:
 
 ### Added
 
+- Reuse validated integer pixel dimensions for eligible static SVG raster requests, avoiding a second document parse for the image header.
+
 - Decode highly compressed RGB PNGs using color runs and combine those runs directly during vertical downscaling.
 - Reduce WebP work during horizontal downscaling and skip inverse transforms and coefficient scans for empty quantized blocks.
 - Decode highly compressed static RGBA PNGs in strips, retaining repeated scanlines and color runs until the requested region is rendered.

@@ -1,5 +1,5 @@
 //! Admit static SVG without allowing renderer access to external resources.
-use crate::Error;
+use crate::{request::Request, Error};
 
 // CSS escapes and comments can obscure tokens; reject these before checking
 // URLs. Fragment references may be quoted or unquoted in attributes/styles.
@@ -91,25 +91,59 @@ fn safe_element(node: roxmltree::Node<'_, '_>) -> bool {
 
 pub(super) fn header(
     data: &std::sync::Arc<Vec<u8>>,
-    sanitized: bool,
+    request: &Request,
 ) -> Result<(libvips::VipsImage, libvips::VipsSource), Error> {
-    // Sanitization already validated the exact bytes returned to the caller.
-    if !sanitized {
-        validate(data)?;
-    }
     let source = libvips::VipsSource::new_from_shared_memory(data.clone())
         .map_err(|_| "native shared source unavailable")?;
+    // Sanitization already validated the exact bytes returned to the caller.
+    if !request.extra.encoding.sanitize_svg {
+        let _doc = parse_static(data)?;
+        #[cfg(all(target_os = "linux", target_endian = "little"))]
+        if request
+            .format
+            .is_some_and(|f| f != crate::request::OutputFormat::Svg)
+            && request.extra.force_formats.is_empty()
+            && !request.extra.raw
+            && !request
+                .extra
+                .skip
+                .contains(&crate::request::OutputFormat::Svg)
+        {
+            if let Some([w, h]) = super::svg_geometry::intrinsic_pixels(_doc.root_element()) {
+                // SAFETY: set integer object data on our new source before any
+                // loader observes it. GLib's integer pointers are never dereferenced.
+                unsafe {
+                    let object = source.as_mut_ptr().cast();
+                    libvips::bindings::g_object_set_data(
+                        object,
+                        c"pixstride-svg-width".as_ptr(),
+                        w as usize as *mut _,
+                    );
+                    libvips::bindings::g_object_set_data(
+                        object,
+                        c"pixstride-svg-height".as_ptr(),
+                        h as usize as *mut _,
+                    );
+                }
+            }
+        }
+    }
     let image = super::scaled_decode::svg_image(&source, None)?;
     Ok((image, source))
 }
 
 pub(super) fn validate(data: &[u8]) -> Result<(), Error> {
+    parse_static(data).map(|_| ())
+}
+
+fn parse_static(data: &[u8]) -> Result<roxmltree::Document<'_>, Error> {
     if data.len() > 10 * 1024 * 1024 {
         return Err("SVG exceeds native limit");
     }
     let text = std::str::from_utf8(data).map_err(|_| "invalid SVG encoding")?;
     let doc = roxmltree::Document::parse(text).map_err(|_| "invalid static SVG")?;
-    validate_document(&doc)
+    validate_document(&doc)?;
+    Ok(doc)
 }
 
 pub(super) fn validate_document(doc: &roxmltree::Document<'_>) -> Result<(), Error> {

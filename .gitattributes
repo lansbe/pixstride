@@ -3,3 +3,5 @@ scripts/quantizr-palette-search.patch whitespace=-blank-at-eol
 scripts/libvips-operation-work.patch whitespace=-space-before-tab,-blank-at-eol
 scripts/libaom-matrix-quantization.patch whitespace=-blank-at-eol
 scripts/libwebp-encoder-work.patch whitespace=-blank-at-eol
+# Preserve the upstream line endings of the vendored Rust binding.
+vendor/rs-vips/src/source.rs whitespace=cr-at-eol

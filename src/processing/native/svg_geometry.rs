@@ -100,6 +100,22 @@ fn supported(root: roxmltree::Node<'_, '_>) -> bool {
     })
 }
 
+/// CSS pixels on a plain geometry document have the same natural dimensions
+/// at either SVG loader DPI. Percentages and physical units need librsvg.
+pub(super) fn intrinsic_pixels(root: roxmltree::Node<'_, '_>) -> Option<[i32; 2]> {
+    let pixels = |key| {
+        let value = root.attribute(key)?;
+        let value = value.strip_suffix("px").unwrap_or(value);
+        value
+            .parse::<i32>()
+            .ok()
+            .filter(|n| (1..=100_000).contains(n))
+    };
+    let dimensions = [pixels("width")?, pixels("height")?];
+    (root.tag_name().namespace() == Some("http://www.w3.org/2000/svg") && supported(root))
+        .then_some(dimensions)
+}
+
 pub(super) fn image(
     data: &[u8],
     original: &VipsImage,
@@ -242,6 +258,56 @@ mod tests {
         }
         assert!(!check("<rect/>", "viewBox='0 0 4 3'"));
         assert!(!check("<rect/>", "preserveAspectRatio='none'"));
+    }
+
+    #[test]
+    fn header_hint_requires_static_geometry_with_explicit_pixel_dimensions() {
+        for (width, body, expected) in [
+            ("13px", "<rect/>", Some([13, 7])),
+            ("13", "<g/>", Some([13, 7])),
+            ("13%", "", None),
+            ("13mm", "", None),
+            ("13.5", "", None),
+            ("13", "<text/>", None),
+            ("100001", "", None),
+        ] {
+            let xml = format!(
+                "<svg xmlns='http://www.w3.org/2000/svg' width='{width}' height='7'>{body}</svg>"
+            );
+            let doc = roxmltree::Document::parse(&xml).unwrap();
+            assert_eq!(intrinsic_pixels(doc.root_element()), expected);
+        }
+    }
+
+    #[test]
+    fn hinted_and_unhinted_svg_sources_agree_when_evaluated() {
+        use crate::request::{self, Config};
+        use std::sync::Arc;
+        super::super::engine::initialize().unwrap();
+        let xml = Arc::new(br#"<svg xmlns="http://www.w3.org/2000/svg" width="17px" height="13"><rect x="2" y="3" width="5" height="6" fill="red"/></svg>"#.to_vec());
+        let request = request::parse(
+            "/unsafe/plain/local:///fixture.svg@png",
+            &Config::unsafe_local(),
+        )
+        .unwrap();
+        let (_, hinted) = super::super::svg::header(&xml, &request).unwrap();
+        let plain = libvips::VipsSource::new_from_shared_memory(xml).unwrap();
+        for scale in [None, Some(0.39), Some(1.5)] {
+            let read = |source| super::super::scaled_decode::svg_image(source, scale).unwrap();
+            let a = read(&hinted);
+            let b = read(&plain);
+            let fields = |im: &VipsImage| {
+                (
+                    im.get_width(),
+                    im.get_height(),
+                    im.get_bands(),
+                    im.get_xres(),
+                    im.get_yres(),
+                )
+            };
+            assert_eq!(fields(&a), fields(&b));
+            assert_eq!(a.write_to_memory(), b.write_to_memory());
+        }
     }
 
     #[test]

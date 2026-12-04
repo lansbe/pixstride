@@ -277,7 +277,7 @@ pub(super) fn process(mut data: Vec<u8>, r: &Request, mark: &[u8]) -> Result<Nat
     let (head, svg_source) = if let Some(image) = decoded_static {
         (image, None)
     } else if source_format == OutputFormat::Svg {
-        let (head, source) = super::svg::header(&encoded, r.extra.encoding.sanitize_svg)?;
+        let (head, source) = super::svg::header(&encoded, r)?;
         (head, Some(source))
     } else {
         let head = load_with_owner(

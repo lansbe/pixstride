@@ -28,6 +28,14 @@ struct SourceContext {
 }
 
 impl VipsSource {
+    /// Borrow the underlying VipsSource for a synchronous native call.
+    ///
+    /// # Safety
+    /// The caller must keep this source alive and must not consume its reference.
+    pub unsafe fn as_mut_ptr(&self) -> *mut bindings::VipsSource {
+        self.ctx
+    }
+
     /// Create a target from a reader.
     pub fn new_from_reader<R: Reader>(input: R) -> Result<VipsSource> {
         unsafe {
