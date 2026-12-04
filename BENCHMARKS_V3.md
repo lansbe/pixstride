@@ -216,6 +216,12 @@ Against pinned imgproxy, both routes passed every threshold on 44/60 historical 
 
 The fixed R37 pilot passed jointly on 7 of 8 cases across AMD64 and ARM64. All eight met the CPU threshold, both latency percentiles, swap, disk reads and disk writes. Seven met the RAM threshold. Replaying the two native shards reproduced the hosted result from 1,152 timed requests. [Native pilot measurements](benchmarks/results/v3/diagnostic-46e9d0d/native-pilot)
 
+### Lossless WebP color transforms and AMD64 PNG reconstruction in candidate `e12f3ce`
+
+Across 96 paired ARM64 workloads, median CPU per request was 6.58% lower, latency was 6.60% lower and peak RAM was 0.04 MiB lower relative to R37. Across the 68 lossless WebP cases in that sample, median CPU was 12.08% lower. Both signed routes returned the same bytes as R37 on all 10,000 inputs. Of these, 9,961 met the frozen imgproxy pixel limits. Separately, the AMD64 Paeth reconstruction kernel took 84.74% less time at the median across twelve RGB and RGBA sources.
+
+Against pinned imgproxy, one ARM64 repetition passed all thresholds on both routes in 50/60 historical CPU failures. Of 17 cases that failed on the R35 hosted runners, R38 passed 10/17 on this machine, compared with 8/17 for R37. [Measurements and encoded hashes](benchmarks/results/v3/diagnostic-e12f3ce/measurements.json) · [Native V3 campaign](https://github.com/lansbe/pixstride/actions/runs/47358606784)
+
 ## Historical resource qualification in protocol 3.1
 
 Each of the 10,000 cases gets one vote. Pixstride must return a valid image within the frozen pixel budgets in all 12 comparisons (two architectures, two routing modes, three repetitions). The target is more than 90%, or at least 9,001 cases, **for every metric and for the same cases across all metrics**.
