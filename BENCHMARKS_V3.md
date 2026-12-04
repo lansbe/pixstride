@@ -116,6 +116,10 @@ On ARM64, relative to `baebd92`, median CPU per request fell 2.29% on 88 graysca
 
 The eight-case native pilot passed all seven metrics in six cases on both architectures and both routing modes in one repetition, with 1,152 timed responses. The two remaining cases exceeded the RAM or CPU limit. An independent replay under AMD64 emulation compared all 624 signed SVG inputs for R25 and R26 on both routes. Nineteen encoded responses changed, and all nineteen met the same pixel budgets against the pinned AMD64 imgproxy image with both revisions. [Native pilot and raw reports](benchmarks/results/v3/diagnostic-d629b8a/native-pilot) · [AMD64 image identities and response hashes](benchmarks/results/v3/diagnostic-d629b8a/amd64-svg-verification.json)
 
+### WebP measurements for candidate `fa9fd8b`
+
+Across 112 signed WebP workloads on ARM64, median CPU per request fell 2.27% and HTTP latency fell 2.81% against `d629b8a`. All 10,000 encoded responses were byte-identical to the preceding build. Of these, 9,961 met the frozen pixel budgets against imgproxy. Both routes agreed for all 3,489 cases with WebP input or output. In one ARM64 repetition against pinned imgproxy, 47 of the 60 previously CPU-blocked cases passed all seven checks on both routes. R26 passed 45 and R25 passed 51 on this same sample. [Raw comparisons and image identities](benchmarks/results/v3/diagnostic-fa9fd8b/measurements.json) · [Full native campaign](https://github.com/lansbe/pixstride/actions/runs/47289097108) · [Native pilot](https://github.com/lansbe/pixstride/actions/runs/47286287526)
+
 ## Historical resource qualification in protocol 3.1
 
 Each of the 10,000 cases gets one vote. Pixstride must return a valid image within the frozen pixel budgets in all 12 comparisons (two architectures, two routing modes, three repetitions). The target is more than 90%, or at least 9,001 cases, **for every metric and for the same cases across all metrics**.
