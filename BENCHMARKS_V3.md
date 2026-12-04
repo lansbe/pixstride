@@ -228,6 +228,8 @@ Across 167 paired ARM64 workloads, median CPU per request was 0.03% higher, late
 
 Against pinned imgproxy, one ARM64 repetition passed all thresholds on both routes for 51/60 historical CPU failures. R39 passed 9/17 recent R35 failures in this check, compared with 10/17 on R38. [Measurements and encoded hashes](benchmarks/results/v3/diagnostic-8c46b04/measurements.json) · [Native V3 campaign](https://github.com/lansbe/pixstride/actions/runs/47363477401)
 
+The fixed R38 pilot passed jointly on 7 of 8 cases across AMD64 and ARM64. All eight met the CPU threshold, both latency percentiles, swap, disk reads and disk writes. Seven met the RAM threshold. Replaying the two native shards reproduced the hosted result from 1,152 timed requests. [Native pilot measurements](benchmarks/results/v3/diagnostic-e12f3ce/native-pilot)
+
 ## Historical resource qualification in protocol 3.1
 
 Each of the 10,000 cases gets one vote. Pixstride must return a valid image within the frozen pixel budgets in all 12 comparisons (two architectures, two routing modes, three repetitions). The target is more than 90%, or at least 9,001 cases, **for every metric and for the same cases across all metrics**.
