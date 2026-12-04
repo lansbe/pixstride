@@ -186,6 +186,50 @@ mod tests {
     use libvips::voption::{Setter, VOption};
 
     #[test]
+    fn expand_preserves_rgb_order_at_every_tail_and_slice_boundary() {
+        let runs = [
+            Run {
+                x: 0,
+                rgb: 0x4d2902,
+            },
+            Run {
+                x: 13,
+                rgb: 0xaf027c,
+            },
+            Run {
+                x: 18,
+                rgb: 0x1932ef,
+            },
+        ];
+        let pixels: Vec<u8> = (0..53)
+            .flat_map(|x| {
+                let color = runs.iter().rev().find(|run| run.x <= x).unwrap().rgb;
+                [color as u8, (color >> 8) as u8, (color >> 16) as u8]
+            })
+            .collect();
+        for left in 0..53 {
+            for width in 0..=53 - left {
+                let guard = 1 + left % 8;
+                let mut actual = vec![0x85; guard + 3 * width + 8];
+                let mut expected = actual.clone();
+                expected[guard..guard + 3 * width]
+                    .copy_from_slice(&pixels[3 * left..3 * (left + width)]);
+                // SAFETY: the range fits this RGB row and both guards lie outside it.
+                unsafe {
+                    pixstride_rgb_expand(
+                        actual[guard..].as_mut_ptr(),
+                        runs.as_ptr(),
+                        runs.len() as u32,
+                        left as i32,
+                        width as i32,
+                    );
+                }
+                assert_eq!(actual, expected, "left={left} width={width}");
+            }
+        }
+    }
+
+    #[test]
     fn mixed_runs_and_literals_preserve_regions_and_rounded_vertical_shrinks() {
         super::super::engine::initialize().unwrap();
         let width = 145;

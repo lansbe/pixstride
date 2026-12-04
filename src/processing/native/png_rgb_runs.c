@@ -117,26 +117,37 @@ static unsigned first_run(const struct RgbRun *runs, unsigned count, unsigned co
 
 static void fill_rgb(uint8_t *dst, uint32_t color, int count)
 {
-#if defined(__AARCH64EL__)
-    const uint8x16x3_t full = {{vdupq_n_u8(color), vdupq_n_u8(color >> 8), vdupq_n_u8(color >> 16)}};
-    while (count >= 16) {
-        vst3q_u8(dst, full);
-        dst += 48;
-        count -= 16;
-    }
-    if (count >= 8) {
-        const uint8x8x3_t half = {
-            {vget_low_u8(full.val[0]), vget_low_u8(full.val[1]), vget_low_u8(full.val[2])}};
-        vst3_u8(dst, half);
+#if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
+    const uint64_t tile = (uint64_t)color | ((uint64_t)color << 24) | ((uint64_t)color << 48);
+    /* Lay down complete RGB periods. A final overlapping copy ends at the
+     * last pixel even when its start falls between channels. */
+    const uint64_t after_one = (tile >> 8) | (tile << 16);
+    const uint64_t after_two = (tile >> 16) | (tile << 8);
+    while (count >= 8) {
+        memcpy(dst, &tile, 8);
+        memcpy(dst + 8, &after_two, 8);
+        memcpy(dst + 16, &after_one, 8);
         dst += 24;
         count -= 8;
     }
-#endif
+    if (count >= 3) {
+        memcpy(dst, &tile, 8);
+        if (count >= 6)
+            memcpy(dst + 8, &after_two, 8);
+        memcpy(dst + 3 * count - 8, &after_one, 8);
+    } else if (count == 2) {
+        memcpy(dst, &tile, 4);
+        memcpy(dst + 2, &after_two, 4);
+    } else if (count) {
+        memcpy(dst, &color, 3);
+    }
+#else
     for (int i = 0; i < count; ++i, dst += 3) {
         dst[0] = color;
         dst[1] = color >> 8;
         dst[2] = color >> 16;
     }
+#endif
 }
 
 void pixstride_rgb_expand(uint8_t *dst, const struct RgbRun *runs, unsigned count, int left, int width)

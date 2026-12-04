@@ -68,7 +68,71 @@ fn required(input: &mut impl Read, limit: usize) -> Result<Vec<u8>, Error> {
     frame(input, limit)?.ok_or("truncated native request")
 }
 
-fn output(mut out: impl Write, image: engine::NativeResult, persistent: bool) -> Result<(), Error> {
+#[cfg(target_os = "linux")]
+fn write_pages(
+    input: &mut impl Read,
+    out: &mut (impl Write + std::os::fd::AsRawFd),
+    bytes: Vec<u8>,
+) -> Result<(), Error> {
+    let bytes = std::mem::ManuallyDrop::new(bytes);
+    let mut sent = 0;
+    let result = (|| {
+        out.flush().map_err(|_| "native output write failed")?;
+        while sent < bytes.len() {
+            let remaining = &bytes[sent..];
+            let slice = libc::iovec {
+                iov_base: remaining.as_ptr().cast_mut().cast(),
+                iov_len: remaining.len(),
+            };
+            // SAFETY: the Vec remains immutable until the parent has copied every
+            // byte and acknowledged this frame. No page ownership is given away.
+            let n = unsafe { libc::vmsplice(out.as_raw_fd(), &slice, 1, 0) };
+            if n > 0 {
+                sent += n as usize;
+                continue;
+            }
+            if n == 0 {
+                return Err("native page output stopped");
+            }
+            let e = std::io::Error::last_os_error();
+            if e.kind() == std::io::ErrorKind::Interrupted {
+                continue;
+            }
+            if matches!(
+                e.raw_os_error(),
+                Some(libc::EINVAL | libc::EPERM | libc::ENOSYS | libc::EOPNOTSUPP)
+            ) {
+                out.write_all(remaining)
+                    .and_then(|_| out.flush())
+                    .map_err(|_| "native output write failed")?;
+                break;
+            }
+            return Err("native page output failed");
+        }
+        let mut ack = [0u8];
+        input
+            .read_exact(&mut ack)
+            .map_err(|_| "missing native response acknowledgement")?;
+        if &ack != super::pipe::RESPONSE_ACK {
+            return Err("invalid native response acknowledgement");
+        }
+        Ok(())
+    })();
+    if result.is_ok() || sent == 0 {
+        drop(std::mem::ManuallyDrop::into_inner(bytes));
+    }
+    // On failure after a loan, the pool discards the worker. The OS releases
+    // the backing allocation when the process exits even if an ACK never came.
+    result
+}
+
+fn output(
+    input: &mut impl Read,
+    out: &mut (impl Write + std::os::fd::AsRawFd),
+    image: engine::NativeResult,
+    persistent: bool,
+    page_output: bool,
+) -> Result<(), Error> {
     let engine::NativeResult {
         body,
         dimensions,
@@ -78,8 +142,18 @@ fn output(mut out: impl Write, image: engine::NativeResult, persistent: bool) ->
     if body.len() > crate::MAX_FILE {
         return Err("native output exceeds limit");
     }
+    let borrow = cfg!(target_os = "linux")
+        && persistent
+        && page_output
+        && body.len() >= super::pipe::MIN_PAGE_BODY;
     if persistent {
-        out.write_all(&((body.len() + 37) as u64).to_le_bytes())
+        let len = (body.len() + 37) as u64
+            | if borrow {
+                super::pipe::RESPONSE_PAGES
+            } else {
+                0
+            };
+        out.write_all(&len.to_le_bytes())
             .map_err(|_| "native output write failed")?;
     }
     let id = match format {
@@ -101,13 +175,23 @@ fn output(mut out: impl Write, image: engine::NativeResult, persistent: bool) ->
         .and_then(|_| out.write_all(&(origin[0] as u64).to_le_bytes()))
         .and_then(|_| out.write_all(&(origin[1] as u64).to_le_bytes()))
         .and_then(|_| out.write_all(&[id]))
-        .and_then(|_| out.write_all(&body))
+        .map_err(|_| "native output write failed")?;
+    #[cfg(target_os = "linux")]
+    if borrow {
+        return write_pages(input, out, body);
+    }
+    #[cfg(not(target_os = "linux"))]
+    let _ = input;
+    out.write_all(&body)
         .and_then(|_| out.flush())
         .map_err(|_| "native output write failed")
 }
 
 pub(super) fn run(persistent: bool) -> Result<(), Error> {
     limits(persistent)?;
+    let page_output = cfg!(target_os = "linux")
+        && persistent
+        && std::env::var_os("PIXSTRIDE_WORKER_RESPONSE_PAGES").is_some_and(|v| v == "1");
     let mut input = std::io::stdin().lock();
     let mut out = std::io::stdout().lock();
     while let Some(options) = frame(&mut input, 65536)? {
@@ -120,9 +204,11 @@ pub(super) fn run(persistent: bool) -> Result<(), Error> {
         let mark = required(&mut input, 16 * 1024 * 1024)?;
         renew_cpu_budget(persistent)?;
         output(
+            &mut input,
             &mut out,
             engine::process(source, &request, &mark)?,
             persistent,
+            page_output,
         )?;
         if !persistent {
             break;
@@ -213,6 +299,55 @@ mod tests {
         assert!(frame(&mut &[4u8, 0, 0, 0, 0, 0, 0, 0][..], 3).is_err());
         assert!(frame(&mut &[3u8, 0, 0, 0, 0, 0, 0, 0, b'a'][..], 3).is_err());
     }
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn pooled_and_legacy_responses_round_trip_across_short_pipe_reads() {
+        use std::os::fd::AsRawFd;
+        let cutoff = super::super::pipe::MIN_PAGE_BODY;
+        for (persistent, page_output, size) in [
+            (true, true, cutoff - 1),
+            (true, true, cutoff),
+            (true, true, cutoff * 3 + 51),
+            (true, false, cutoff + 1),
+            (false, true, cutoff + 1),
+        ] {
+            let expected: Vec<_> = (0..size).map(|x| (x % 251) as u8).collect();
+            let image = engine::NativeResult {
+                body: expected.clone(),
+                dimensions: [91, 77],
+                origin: [123, 99],
+                format: crate::request::OutputFormat::Bmp,
+            };
+            let (mut reader, mut writer) = std::io::pipe().unwrap();
+            let (mut ack_in, mut ack_out) = std::io::pipe().unwrap();
+            // Keep the pipe smaller than the encoded frame to exercise partial writes.
+            unsafe { libc::fcntl(reader.as_raw_fd(), libc::F_SETPIPE_SZ, 4096) };
+            let producer = std::thread::spawn(move || {
+                output(&mut ack_in, &mut writer, image, persistent, page_output)
+            });
+            let needs_ack = persistent && page_output && size >= cutoff;
+            if persistent {
+                let len = frame_size(&mut reader).unwrap().unwrap();
+                assert_eq!(len & super::super::pipe::RESPONSE_PAGES != 0, needs_ack);
+                assert_eq!(len & !super::super::pipe::RESPONSE_PAGES, size as u64 + 37);
+            }
+            let mut header = [0; 37];
+            reader.read_exact(&mut header).unwrap();
+            assert_eq!(&header[..4], b"PXN2");
+            assert_eq!(header[36], 4);
+            let mut bytes = vec![0; size];
+            for chunk in bytes.chunks_mut(997) {
+                reader.read_exact(chunk).unwrap();
+            }
+            assert_eq!(bytes, expected);
+            if needs_ack {
+                ack_out.write_all(super::super::pipe::RESPONSE_ACK).unwrap();
+            }
+            drop(ack_out);
+            producer.join().unwrap().unwrap();
+        }
+    }
+
     #[test]
     fn cpu_limit_renews_after_prior_images_and_rounds_partial_seconds_up() {
         assert_eq!(cpu_budget(0, 0, 1), 2);

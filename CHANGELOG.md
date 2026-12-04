@@ -6,6 +6,7 @@ Notable changes are recorded here for users, following [Keep a Changelog](https:
 
 ### Added
 
+- Reduce row expansion work for sparse RGB PNGs. Linux codec workers can transfer large encoded responses through pipe-backed pages and release them after the server receives the complete frame.
 - Decode eligible WebP alpha streams with one byte of history per pixel. Crop PNGs from the last independent scanline before the requested area and verify standard zlib streams in bounded strips.
 - Reduce entropy decoding work for sequential JPEG and avoid repeated priority calculations when building indexed PNG palettes.
 - Reduce work when cropping sequential JPEG and WebP images and when shrinking sparse RGBA PNGs. On ARM64, accelerate vertical resampling and reconstruction of multichannel PNG Sub rows.
