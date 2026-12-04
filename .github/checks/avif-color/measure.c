@@ -23,7 +23,7 @@ int main(void){
   const int width=widths[k], n=20000000/width;
   for(int left=0;left<4;left++){
    memset(want,19,sizeof(want));memset(out,19,sizeof(out));
-   original(left,width+left,y,cb,cr,want+left);narrow(left,width+left,y,cb,cr,out+left);
+   original(left,width+left,y,cb,cr,want+left);trial(left,width+left,y,cb,cr,out+left);
    if(memcmp(want,out,sizeof(want)))return 3;
   }
   for(int r=0;r<8;r++)for(int t=0;t<2;t++){int j=(t+r)%2;
