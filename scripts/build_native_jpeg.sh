@@ -15,7 +15,7 @@ apt_source install -y --no-install-recommends libjpeg-turbo8
 version=$(dpkg-query -W -f='${source:Version}' libjpeg-turbo8)
 apt_source source --download-only --only-source "libjpeg-turbo=$version"
 dpkg-source -x ./*.dsc source
-(cd source && git apply "$script_dir/libjpeg-progressive-refinement.patch")
+(cd source && git apply "$script_dir/libjpeg-progressive-refinement.patch" "$script_dir/libjpeg-discarded-blocks.patch")
 cp "$script_dir/jpeg_refinement_mask.h" source/
 cmake -S source -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
     '-DCMAKE_C_FLAGS_RELEASE=-O3 -DNDEBUG -fno-semantic-interposition -flto=2' \
@@ -38,6 +38,25 @@ for mode in progressive restarted custom; do
     LD_PRELOAD="$work/build/libjpeg.so.8" build/djpeg -outfile private.ppm input.jpg
     cmp original.ppm private.ppm
 done
+# Exercise skipped ACs in full, partial and 1/8-sized IDCT blocks with
+# default and image-specific Huffman tables. Keep real block boundaries.
+awk 'BEGIN {print "P3\n512 379\n255"; for (y=0;y<379;y++) for (x=0;x<512;x++) \
+    print (x*37+y)%256,(x+7*y*y)%256,(x*y+13)%256}' > large.ppm
+for tables in standard optimized; do
+    set --
+    if [ "$tables" = optimized ]; then set -- -optimize; fi
+    LD_PRELOAD="$system" build/cjpeg "$@" -quality 92 -outfile input.jpg large.ppm
+    for geometry in thumbnail crop full; do
+        case $geometry in
+            thumbnail) set -- -scale 1/8 ;;
+            crop) set -- -crop 73x59+55+51 ;;
+            full) set -- ;;
+        esac
+        LD_PRELOAD="$system" build/djpeg "$@" -outfile original.ppm input.jpg
+        LD_PRELOAD="$work/build/libjpeg.so.8" build/djpeg "$@" -outfile private.ppm input.jpg
+        cmp original.ppm private.ppm
+    done
+done
 real=$(basename "$(readlink -f build/libjpeg.so.8)")
 install -m 755 "build/$real" "$prefix/lib/$real"
 ln -sf "$real" "$prefix/lib/libjpeg.so.8"
@@ -46,5 +65,5 @@ cp -a "$prefix/lib/$real" "$prefix/lib/libjpeg.so.8" "$prefix/lib/pixstride-jpeg
 doc=/runtime/share/doc/pixstride/jpeg
 mkdir -p "$doc"
 cp ./*.dsc ./*.tar.* source/LICENSE.md source/README.ijg "$script_dir/jpeg_refinement_mask.h" \
-    "$script_dir/libjpeg-progressive-refinement.patch" "$script_dir/jpeg_refinement_check.c" "$0" "$doc/"
-(cd "$doc" && sha256sum ./*.dsc ./*.tar.* libjpeg-progressive-refinement.patch jpeg_refinement_mask.h > SHA256SUMS)
+    "$script_dir/libjpeg-progressive-refinement.patch" "$script_dir/libjpeg-discarded-blocks.patch" "$script_dir/jpeg_refinement_check.c" "$0" "$doc/"
+(cd "$doc" && sha256sum ./*.dsc ./*.tar.* libjpeg-progressive-refinement.patch libjpeg-discarded-blocks.patch jpeg_refinement_mask.h > SHA256SUMS)

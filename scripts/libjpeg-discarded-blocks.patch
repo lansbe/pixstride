@@ -1,0 +1,100 @@
+--- a/jdhuff.c
++++ b/jdhuff.c
+@@ -22,6 +22,7 @@
+  */
+ 
+ #define JPEG_INTERNALS
++#include <stdint.h>
+ #include "jinclude.h"
+ #include "jpeglib.h"
+ #include "jdhuff.h"             /* Declarations shared with jdphuff.c */
+@@ -162,11 +163,14 @@
+     ERREXIT1(cinfo, JERR_NO_HUFF_TABLE, tblno);
+ 
+   /* Allocate a workspace if we haven't already done so. */
+-  if (*pdtbl == NULL)
++  if (*pdtbl == NULL) {
+     *pdtbl = (d_derived_tbl *)
+       (*cinfo->mem->alloc_small) ((j_common_ptr)cinfo, JPOOL_IMAGE,
+                                   sizeof(d_derived_tbl));
++    (*pdtbl)->ac_skip = NULL;
++  }
+   dtbl = *pdtbl;
++  dtbl->ac_skip_ready = FALSE; /* the DHT may have changed between scans */
+   dtbl->pub = htbl;             /* fill in back link */
+ 
+   /* Figure C.1: make table of Huffman code length for each symbol */
+@@ -651,6 +655,38 @@
+ }
+ 
+ 
++/* When an output block is discarded, the entropy reader still consumes all
++ * symbols and amplitude bits. A prefix can describe several complete symbols
++ * without reconstructing their amplitudes. The ordinary reader handles any
++ * unfinished prefix and every symbol crossing a block boundary. */
++#define AC_SKIP_BITS 12
++LOCAL(void)
++make_ac_skip_table(j_decompress_ptr cinfo, d_derived_tbl *table)
++{
++  const unsigned count = 1u << AC_SKIP_BITS;
++  if (table->ac_skip == NULL)
++    table->ac_skip = (*cinfo->mem->alloc_large)((j_common_ptr)cinfo, JPOOL_IMAGE,
++                                                count * sizeof(*table->ac_skip));
++  for (unsigned key = 0; key < count; key++) {
++    unsigned used = 0, positions = 0, end = 0;
++    while (used < AC_SKIP_BITS) {
++      unsigned peek = ((key << used) & (count - 1)) >> (AC_SKIP_BITS - HUFF_LOOKAHEAD);
++      unsigned entry = (unsigned)table->lookup[peek];
++      unsigned length = entry >> HUFF_LOOKAHEAD;
++      unsigned size = entry & 15, run = (entry >> 4) & 15;
++      if (length > HUFF_LOOKAHEAD || used + length + size > AC_SKIP_BITS) break;
++      used += length + size;
++      if (size == 0 && run != 15) {
++        end = 1;
++        break;
++      }
++      positions += run + 1;
++    }
++    table->ac_skip[key] = (unsigned short)(used | (end << 4) | (positions << 5));
++  }
++  table->ac_skip_ready = TRUE;
++}
++
+ #if defined(__has_feature)
+ #if __has_feature(undefined_behavior_sanitizer)
+ __attribute__((no_sanitize("signed-integer-overflow"),
+@@ -717,7 +753,23 @@
+ 
+     } else {
+ 
++      /* An eighth-scale IDCT only needs DC. Horizontal crops can also omit
++       * entire blocks. Build this table only after observing such a block. */
++      if (!actbl->ac_skip_ready && (uint64_t)cinfo->image_width * cinfo->image_height >= 65536)
++        make_ac_skip_table(cinfo, actbl);
+       for (k = 1; k < DCTSIZE2; k++) {
++        if (actbl->ac_skip_ready) {
++          FILL_BIT_BUFFER_FAST
++          unsigned entry = actbl->ac_skip[PEEK_BITS(AC_SKIP_BITS)];
++          unsigned nbits = entry & 15, end = entry & 16;
++          int next = k + (int)(entry >> 5);
++          if (nbits && (next < DCTSIZE2 || (next == DCTSIZE2 && !end))) {
++            DROP_BITS(nbits);
++            if (end) break;
++            k = next - 1;
++            continue;
++          }
++        }
+         HUFF_DECODE_FAST(s, l, actbl);
+         r = s >> 4;
+         s &= 15;
+--- a/jdhuff.h
++++ b/jdhuff.h
+@@ -45,6 +45,8 @@
+    * symbol.
+    */
+   int lookup[1 << HUFF_LOOKAHEAD];
++  unsigned short *ac_skip;
++  boolean ac_skip_ready;
+ } d_derived_tbl;
+ 
+ /* Expand a Huffman table definition into the derived format */

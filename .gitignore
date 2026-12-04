@@ -48,6 +48,7 @@
 !/scripts/build_native_jpeg.sh
 !/scripts/jpeg_refinement_mask.h
 !/scripts/libjpeg-progressive-refinement.patch
+!/scripts/libjpeg-discarded-blocks.patch
 !/scripts/libvips-operation-work.patch
 !/scripts/quantizr-palette-search.patch
 !/scripts/build_native_vips.sh
