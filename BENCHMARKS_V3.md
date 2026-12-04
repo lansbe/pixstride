@@ -140,6 +140,12 @@ One ARM64 repetition against pinned imgproxy passed jointly on both routes for 4
 
 The R29 native pilot passed every criterion on 6 of 8 cases. Across the eight cases, 6 reached the CPU threshold and 7 reached the RAM threshold. Both latency percentiles, swap, disk reads and disk writes qualified in all eight. Independent replay reproduced the hosted report from 1,152 timed responses. [Native pilot measurements](benchmarks/results/v3/diagnostic-19e3ff8/native-pilot)
 
+### Packed raster and WebP decoder measurements for candidate `d18cbd6`
+
+Across 242 paired ARM64 workloads, the median change from R29 was 2.56% less CPU per request, 3.19% lower latency and 0.94 MiB lower peak memory. The package retains the unread WebP alpha rows and predictor history, transposes packed pixels in blocks and expands BMP channel layouts in batches. Both HTTP routes produced byte-identical R29 output on all 10,000 workloads. Of these, 9,961 met the frozen pixel budgets against imgproxy.
+
+One ARM64 repetition on both routes passed all criteria on 49 of the same 60 former CPU-only failures, compared with 47 on R29. Five missed the RAM margin, three missed the CPU margin and three missed p95. [Case measurements and response hashes](benchmarks/results/v3/diagnostic-d18cbd6/measurements.json) · [Native pilot](https://github.com/lansbe/pixstride/actions/runs/47305541923) · [Full native campaign](https://github.com/lansbe/pixstride/actions/runs/47306653579)
+
 ## Historical resource qualification in protocol 3.1
 
 Each of the 10,000 cases gets one vote. Pixstride must return a valid image within the frozen pixel budgets in all 12 comparisons (two architectures, two routing modes, three repetitions). The target is more than 90%, or at least 9,001 cases, **for every metric and for the same cases across all metrics**.
