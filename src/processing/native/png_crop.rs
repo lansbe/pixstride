@@ -10,9 +10,11 @@ pub(super) fn direct_crop(
 ) -> Result<Option<Vec<u8>>, Error> {
     let [width, height] = source.map(|v| v as usize);
     let [left, top, w, h] = area;
-    // The caller checked the plain interleaved 8-bit IHDR and source dimensions.
+    // The caller checked the plain interleaved IHDR and source dimensions.
     // Indexed crops retain their decoder's palette expansion.
+    let gray16 = data[24] == 16 && data[25] == 0;
     let bands = match data[25] {
+        0 if gray16 => 2,
         0 => 1,
         4 => 2,
         2 => 3,
@@ -41,9 +43,12 @@ pub(super) fn direct_crop(
     let compressed = png_payload::compressed(chunks)?;
     let row = 1 + width * bands;
     let prefix = 1 + (left + w) * bands;
+    let gray_table = gray16
+        .then(super::png_gray16::conversion_table)
+        .transpose()?;
     let mut pixels = Vec::new();
     pixels
-        .try_reserve_exact(w * h * bands)
+        .try_reserve_exact(w * h * if gray16 { 1 } else { bands })
         .map_err(|_| "PNG crop allocation failed")?;
     png_payload::inflate_strips(&compressed, height, row, prefix, |y, count, rows| {
         let needed = count.min((top + h).saturating_sub(y));
@@ -70,7 +75,16 @@ pub(super) fn direct_crop(
                 .chunks_exact(prefix)
                 .skip(top.saturating_sub(y))
             {
-                pixels.extend_from_slice(&scan[1 + left * bands..]);
+                let selected = &scan[1 + left * bands..];
+                if let Some(table) = gray_table {
+                    pixels.extend(
+                        selected
+                            .chunks_exact(2)
+                            .map(|v| table[usize::from(u16::from_be_bytes([v[0], v[1]]))]),
+                    );
+                } else {
+                    pixels.extend_from_slice(selected);
+                }
             }
             rows.copy_within(end - prefix..end, 0);
         }

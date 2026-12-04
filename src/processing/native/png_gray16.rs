@@ -7,7 +7,7 @@ use libvips::{
 };
 use std::sync::OnceLock;
 
-fn conversion_table() -> Result<&'static [u8], Error> {
+pub(super) fn conversion_table() -> Result<&'static [u8], Error> {
     // Libvips expands Grey16 to three equal RGB16 channels, linearizes them
     // and converts to B_W. Build its pointwise mapping without a raster graph.
     static TABLE: OnceLock<Box<[u8]>> = OnceLock::new();

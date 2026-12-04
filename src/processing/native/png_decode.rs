@@ -358,7 +358,7 @@ pub(super) fn crop_source(
         || r.effects.trim.is_some()
         || r.extra.crop_smart
         || !data.starts_with(b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR")
-        || data.get(24) != Some(&8)
+        || (data.get(24) != Some(&8) && data.get(24..26) != Some(&[16, 0]))
         || data.get(26..29) != Some(&[0, 0, 0])
     {
         return Ok(None);

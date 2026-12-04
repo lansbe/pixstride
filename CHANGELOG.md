@@ -6,6 +6,8 @@ Notable changes are recorded here for users, following [Keep a Changelog](https:
 
 ### Added
 
+- Decode eligible crops of plain 16-bit grayscale PNGs into their final eight-bit window, while validating all input rows and checksums.
+
 - Reuse validated integer pixel dimensions for eligible static SVG raster requests, avoiding a second document parse for the image header.
 
 - Decode highly compressed RGB PNGs using color runs and combine those runs directly during vertical downscaling.

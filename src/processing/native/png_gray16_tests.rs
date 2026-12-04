@@ -268,3 +268,31 @@ fn strips_validate_filter_history_length_and_the_final_checksum() {
     )
     .is_err());
 }
+
+#[test]
+fn sixteen_bit_crop_converts_only_retained_samples_and_checks_trailing_rows() {
+    let (w, h) = (1201usize, 901usize);
+    let row_len = 1 + w * 2;
+    let mut filtered = vec![0u8; row_len * h];
+    for (y, row) in filtered.chunks_exact_mut(row_len).enumerate() {
+        row[0] = (y % 5) as u8;
+        for (x, byte) in row[1..].iter_mut().enumerate() {
+            *byte = (y * 29 + x * 13 + y * x / 5) as u8;
+        }
+    }
+    let file = fixture(w as u32, h as u32, 16, 0, 0, &filtered);
+    let r = request("c:37:19:soea", "png");
+    let actual = super::super::png_decode::crop_source(&file, &r)
+        .unwrap()
+        .unwrap();
+    assert_eq!(actual.origin, [w as i32, h as i32]);
+    let full = decode(&file, &r).unwrap().unwrap();
+    let reference = full
+        .extract_area(w as i32 - 37, h as i32 - 19, 37, 19)
+        .unwrap();
+    assert_eq!(actual.image.write_to_memory(), reference.write_to_memory());
+    filtered[(h - 1) * row_len] = 5;
+    let bad = fixture(w as u32, h as u32, 16, 0, 0, &filtered);
+    let first = request("c:1:1:nowe", "png");
+    assert!(super::super::png_decode::crop_source(&bad, &first).is_err());
+}
