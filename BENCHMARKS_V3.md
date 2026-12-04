@@ -152,6 +152,12 @@ One ARM64 repetition on both routes passed all criteria on 49 of the same 60 for
 
 The eight-case R30 native pilot recorded six joint wins. CPU met the 25% threshold in six cases and RAM in seven. All eight passed p50, p95, swap, disk reads and disk writes. Independent replay of 1,152 timed responses reproduced the hosted result. [Native pilot measurements](benchmarks/results/v3/diagnostic-d18cbd6/native-pilot)
 
+### PNG, WebP, AVIF and SVG measurements for candidate `fa4320b`
+
+The package handles large PNG crops and repeated scanlines, wider horizontal WebP sampling, AV1 coefficient signs and SVG blending. Across 417 paired ARM64 cases, median CPU per request was 2.97% lower, latency was 3.27% lower and peak RAM was 0.12 MiB lower relative to R30. Both signed routes reproduced R30's encoded bytes on all 10,000 inputs. Of those, 9,961 met the frozen pixel budgets against imgproxy.
+
+In a separate ARM64 repetition against pinned imgproxy, 47 of the 60 former CPU-only failures passed every criterion on both routes. The direct sample retained 4,320 timed responses. R30 passed 49 on the same selection. [Case measurements and response hashes](benchmarks/results/v3/diagnostic-fa4320b/measurements.json) · [Native pilot](https://github.com/lansbe/pixstride/actions/runs/47312912431) · [Full native campaign](https://github.com/lansbe/pixstride/actions/runs/47315387578)
+
 ## Historical resource qualification in protocol 3.1
 
 Each of the 10,000 cases gets one vote. Pixstride must return a valid image within the frozen pixel budgets in all 12 comparisons (two architectures, two routing modes, three repetitions). The target is more than 90%, or at least 9,001 cases, **for every metric and for the same cases across all metrics**.
