@@ -41,7 +41,7 @@
  void WebPInitCustomIo(WebPDecParams* const params, VP8Io* const io);
 --- a/src/dec/io_dec.c
 +++ b/src/dec/io_dec.c
-@@ -674,6 +674,26 @@
+@@ -677,6 +677,26 @@
  //------------------------------------------------------------------------------
  // Main entry point
  
@@ -214,7 +214,25 @@
    WebPDeallocateAlphaMemory(dec);
 --- a/src/dec/vp8l_dec.c
 +++ b/src/dec/vp8l_dec.c
-@@ -897,7 +897,8 @@
+@@ -884,27 +884,35 @@
+   }
+ }
+ 
+-static void ExtractPalettedAlphaRows(VP8LDecoder* const dec, int last_row) {
++static void ExtractByteAlphaRows(VP8LDecoder* const dec, int last_row) {
+   // For vertical and gradient filtering, we need to decode the part above the
+   // crop_top row, in order to have the correct spatial predictors.
+   ALPHDecoder* const alph_dec = (ALPHDecoder*)dec->io_->opaque;
++  const int indexed = dec->next_transform_ != 0;
+   const int top_row =
+-      (alph_dec->filter_ == WEBP_FILTER_NONE ||
+-       alph_dec->filter_ == WEBP_FILTER_HORIZONTAL) ? dec->io_->crop_top
+-                                                    : dec->last_row_;
++      indexed && (alph_dec->filter_ == WEBP_FILTER_NONE ||
++                  alph_dec->filter_ == WEBP_FILTER_HORIZONTAL)
++          ? dec->io_->crop_top : dec->last_row_;
+   const int first_row = (dec->last_row_ < top_row) ? top_row : dec->last_row_;
+   assert(last_row <= dec->io_->crop_bottom);
    if (last_row > first_row) {
      // Special method for paletted alpha data. We only process the cropped area.
      const int width = dec->io_->width;
@@ -223,8 +241,58 @@
 +                   width * (first_row - alph_dec->output_row_);
      const uint8_t* const in =
        (uint8_t*)dec->pixels_ + dec->width_ * first_row;
-     VP8LTransform* const transform = &dec->transforms_[0];
-@@ -1591,7 +1592,7 @@
+-    VP8LTransform* const transform = &dec->transforms_[0];
+-    assert(dec->next_transform_ == 1);
+-    assert(transform->type_ == COLOR_INDEXING_TRANSFORM);
+-    VP8LColorIndexInverseTransformAlpha(transform, first_row, last_row,
+-                                        in, out);
++    if (indexed) {
++      VP8LTransform* const transform = &dec->transforms_[0];
++      assert(dec->next_transform_ == 1);
++      assert(transform->type_ == COLOR_INDEXING_TRANSFORM);
++      VP8LColorIndexInverseTransformAlpha(transform, first_row, last_row,
++                                          in, out);
++    } else {
++      // Untransformed green symbols are the ALPH residual bytes themselves.
++      // Keep the original history intact for later backward references.
++      memcpy(out, in, (size_t)(last_row - first_row) * width);
++    }
+     AlphaApplyFilter(alph_dec, first_row, last_row, out, width);
+   }
+   dec->last_row_ = dec->last_out_row_ = last_row;
+@@ -1067,7 +1075,7 @@
+         col = 0;
+         ++row;
+         if (row <= last_row && (row % NUM_ARGB_CACHE_ROWS == 0)) {
+-          ExtractPalettedAlphaRows(dec, row);
++          ExtractByteAlphaRows(dec, row);
+         }
+       }
+     } else if (code < len_code_limit) {  // Backward reference
+@@ -1090,7 +1098,7 @@
+         col -= width;
+         ++row;
+         if (row <= last_row && (row % NUM_ARGB_CACHE_ROWS == 0)) {
+-          ExtractPalettedAlphaRows(dec, row);
++          ExtractByteAlphaRows(dec, row);
+         }
+       }
+       if (pos < last && (col & mask)) {
+@@ -1103,11 +1111,11 @@
+     br->eos_ = VP8LIsEndOfStream(br);
+   }
+   // Process the remaining rows corresponding to last row-block.
+-  ExtractPalettedAlphaRows(dec, row > last_row ? last_row : row);
++  ExtractByteAlphaRows(dec, row > last_row ? last_row : row);
+ 
+  End:
+   br->eos_ = VP8LIsEndOfStream(br);
+-  if (!ok || (br->eos_ && pos < end)) {
++  if (!ok || (br->eos_ && (pos < end || dec->next_transform_ == 0))) {
+     return VP8LSetError(
+         dec, br->eos_ ? VP8_STATUS_SUSPENDED : VP8_STATUS_BITSTREAM_ERROR);
+   }
+@@ -1591,7 +1599,7 @@
      uint8_t* const output = alph_dec->output_;
      const int width = dec->io_->width;      // the final width (!= dec->width_)
      const int cache_pixs = width * num_rows_to_process;
@@ -233,6 +301,23 @@
      const uint32_t* const src = dec->argb_cache_;
      ApplyInverseTransforms(dec, cur_row, num_rows_to_process, in);
      WebPExtractGreen(src, dst, cache_pixs);
+@@ -1629,11 +1637,11 @@
+     goto Err;
+   }
+ 
+-  // Special case: if alpha data uses only the color indexing transform and
+-  // doesn't use color cache (a frequent case), we will use DecodeAlphaData()
+-  // method that only needs allocation of 1 byte per pixel (alpha channel).
+-  if (dec->next_transform_ == 1 &&
+-      dec->transforms_[0].type_ == COLOR_INDEXING_TRANSFORM &&
++  // A constant red, blue and alpha alphabet with no cache needs only a
++  // byte of history per pixel for plain or color-indexed green symbols.
++  if ((dec->next_transform_ == 0 ||
++       (dec->next_transform_ == 1 &&
++        dec->transforms_[0].type_ == COLOR_INDEXING_TRANSFORM)) &&
+       Is8bOptimizable(&dec->hdr_)) {
+     alph_dec->use_8b_decode_ = 1;
+     ok = AllocateInternalBuffers8b(dec);
 --- a/src/dec/idec_dec.c
 +++ b/src/dec/idec_dec.c
 @@ -134,7 +134,8 @@

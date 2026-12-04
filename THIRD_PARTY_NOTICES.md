@@ -69,7 +69,7 @@ The Linux image rebuilds the Ubuntu source package corresponding to the installe
 populations during lossless encoding. When merging histograms, it tracks the
 occupied range of each channel and reuses the prefix-code costs. At maximum
 lossless quality, methods 1 through 4 group similar histograms before the final
-search when the image contains enough distinct histograms. The lossy encoder uses the quantizer’s
+search when the image contains enough distinct histograms. The alpha decoder also stores plain green residuals as one byte per pixel when the other Huffman alphabets are constant and the color cache is disabled. The lossy encoder uses the quantizer’s
 empty-block flags for reconstruction and rate estimates. For fixed-quality lossy
 method 4 at qualities from 50 up to 100 exclusive, it scores nearby predictors
 after a preliminary squared-error comparison. The horizontal rescaler

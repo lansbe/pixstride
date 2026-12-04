@@ -52,28 +52,35 @@ pub(super) fn direct_crop(
         .map_err(|_| "PNG crop allocation failed")?;
     png_payload::inflate_strips(&compressed, height, row, prefix, |y, count, rows| {
         let needed = count.min((top + h).saturating_sub(y));
-        // Checksums cover every inflated byte. Validate even the filter tags
-        // of rows below the window, where no pixel needs reconstruction.
-        if rows[prefix + needed * row..]
-            .chunks_exact(row)
-            .any(|scan| scan[0] > 4)
+        // An independent scanline (None or Sub) severs every dependency
+        // on earlier pixel values. Preserve the last row of each strip for
+        // the next one, even when the whole strip precedes the visible crop.
+        let hidden = top.saturating_sub(y).min(needed.saturating_sub(1));
+        let first = if hidden > 0 {
+            (0..=hidden)
+                .rev()
+                .find(|&n| rows[prefix + n * row] < 2)
+                .unwrap_or(0)
+        } else {
+            0
+        };
+        let tags_valid = |part: &[u8]| part.chunks_exact(row).all(|scan| scan[0] <= 4);
+        if !tags_valid(&rows[prefix..prefix + first * row])
+            || !tags_valid(&rows[prefix + needed * row..])
         {
             return Err("invalid PNG row filter");
         }
         if needed > 0 {
-            // Every PNG predictor depends only on channels at or left of this
-            // column in the current and previous scanlines. Keep one extra row
-            // for the preceding strip, using zeroes at the top of the image.
-            for n in 0..needed {
+            for n in first..needed {
                 let start = prefix + n * row;
-                rows.copy_within(start..start + prefix, (n + 1) * prefix);
+                rows.copy_within(start..start + prefix, (n + 1 - first) * prefix);
             }
             rows[0] = 0;
-            let end = (needed + 1) * prefix;
-            crate::png::reconstruct(&mut rows[..end], needed + 1, prefix - 1, bands)?;
+            let end = (needed + 1 - first) * prefix;
+            crate::png::reconstruct(&mut rows[..end], needed + 1 - first, prefix - 1, bands)?;
             for scan in rows[prefix..end]
                 .chunks_exact(prefix)
-                .skip(top.saturating_sub(y))
+                .skip(top.saturating_sub(y + first))
             {
                 let selected = &scan[1 + left * bands..];
                 if let Some(table) = gray_table {
@@ -109,6 +116,34 @@ mod tests {
         file.resize(offset + 12, 0);
         crate::png::write_chunk(&mut file, offset, b"IEND", &[]);
         file
+    }
+
+    #[test]
+    fn cropped_rows_keep_up_predictors_across_strips_and_validate_skipped_tags() {
+        let r = request::parse(
+            "/unsafe/plain/local:///fixture.png@png",
+            &Config::unsafe_local(),
+        )
+        .unwrap();
+        let (w, h) = (1023usize, 375usize);
+        let stride = w + 1;
+        let base = crate::png_encode::encode_pixels(w, h, vec![0; w * h], 1).unwrap();
+        let mut filtered = vec![1; stride * h];
+        // One independent row, then a run of Up filters across two strip boundaries.
+        for (y, scan) in filtered.chunks_exact_mut(stride).enumerate() {
+            scan[0] = if y == 43 { 0 } else { 2 };
+        }
+        let area = [91, 268, 7, 2];
+        let decode = |data: &[u8]| {
+            super::direct_crop(&png(&base[..33], data), &r, [w as i32, h as i32], area)
+        };
+        let expected: Vec<u8> = [226u8, 227]
+            .into_iter()
+            .flat_map(|v| std::iter::repeat_n(v, 7))
+            .collect();
+        assert_eq!(decode(&filtered).unwrap().unwrap(), expected);
+        filtered[19 * stride] = 5;
+        assert!(decode(&filtered).is_err());
     }
 
     #[test]

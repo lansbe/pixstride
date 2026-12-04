@@ -91,8 +91,13 @@ static int compare_pattern(const Decoder *stock, const Decoder *trial, int patte
       pixel[0] = (uint8_t)(3 * x + y);
       pixel[1] = (uint8_t)(7 * y - x);
       pixel[2] = (uint8_t)(x ^ y);
-      pixel[3] = (pattern & 1) ? (uint8_t)(rng >> 24)
-                               : (uint8_t)(((x / 9 + y / 7) % 4) * 85);
+      if (pattern == 5) {
+        /* Many distinct levels with long row runs use plain green residuals. */
+        pixel[3] = (uint8_t)(x < y % W ? y : 255 - y);
+      } else {
+        pixel[3] = (pattern & 1) ? (uint8_t)(rng >> 24)
+                                 : (uint8_t)(((x / 9 + y / 7) % 4) * 85);
+      }
     }
   }
   WebPConfig config;
@@ -100,6 +105,7 @@ static int compare_pattern(const Decoder *stock, const Decoder *trial, int patte
   WebPMemoryWriter input;
   if (!WebPConfigInit(&config) || !WebPPictureInit(&pic)) return 0;
   config.method = 3;
+  if (pattern == 5) config.alpha_filtering = 0;
   config.alpha_compression = pattern >= 2;
   config.alpha_quality = pattern == 4 ? 75 : 100;
   pic.width = W;
@@ -128,6 +134,22 @@ static int compare_pattern(const Decoder *stock, const Decoder *trial, int patte
       }
     }
   }
+  if (ok && pattern == 5) {
+    /* Compare partial deliveries of the same frame with the public decoder. */
+    WebPMemoryWriter prefix = input;
+    const size_t start = (size_t)(header - input.mem);
+    const size_t ends[] = {start, start + 1, start + 8, input.size / 2, input.size - 1};
+    for (size_t i = 0; ok && i < sizeof(ends) / sizeof(ends[0]); ++i) {
+      prefix.size = ends[i];
+      for (int stream = 0; ok && stream <= 1; ++stream) {
+        memset(expected, 23, sizeof(expected));
+        memset(actual, 23, sizeof(actual));
+        int reference = decode(stock, &prefix, MODE_RGBA, 0, stream, expected);
+        int candidate = decode(trial, &prefix, MODE_RGBA, 0, stream, actual);
+        ok = reference == candidate && (!reference || !memcmp(expected, actual, CAPACITY));
+      }
+    }
+  }
   WebPMemoryWriterClear(&input);
   WebPPictureFree(&pic);
   return ok;
@@ -142,7 +164,7 @@ int main(int argc, char **argv) {
                          dlsym(lib, "WebPIAppend"), dlsym(lib, "WebPIDelete")};
   int ok = trial.decode && trial.incremental && trial.append && trial.destroy &&
            trial.decode != stock.decode;
-  for (int pattern = 0; ok && pattern < 5; ++pattern) {
+  for (int pattern = 0; ok && pattern < 6; ++pattern) {
     ok = compare_pattern(&stock, &trial, pattern);
   }
   dlclose(lib);

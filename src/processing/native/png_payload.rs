@@ -119,7 +119,19 @@ pub(super) fn inflate_strips(
     use flate2::{Decompress, FlushDecompress, Status};
     let batch = (128 * 1024 / row).clamp(1, height);
     let mut rows = vec![0; carry + batch * row];
-    let mut decoder = Decompress::new(true);
+    // The four standard 32-KiB zlib headers differ only in their compression
+    // hint. For these streams, verify the trailer over untouched strip bytes
+    // with libdeflate. Other window sizes and dictionaries keep wrapper parsing.
+    let standard =
+        input.len() >= 6 && input[0] == 0x78 && matches!(input[1], 0x01 | 0x5e | 0x9c | 0xda);
+    let (input, checksum) = if standard {
+        let (deflate, trailer) = input[2..].split_last_chunk::<4>().unwrap();
+        (deflate, Some(u32::from_be_bytes(*trailer)))
+    } else {
+        (input, None)
+    };
+    let mut adler = 1;
+    let mut decoder = Decompress::new(checksum.is_none());
     let mut status = Status::Ok;
     for y in (0..height).step_by(batch) {
         let count = batch.min(height - y);
@@ -143,6 +155,12 @@ pub(super) fn inflate_strips(
                 return Err("short PNG zlib stream");
             }
         }
+        if checksum.is_some() {
+            let filtered = &rows[carry..end];
+            // SAFETY: the decoder initialized the complete strip above.
+            adler =
+                unsafe { ffi::libdeflate_adler32(adler, filtered.as_ptr().cast(), filtered.len()) };
+        }
         consume(y, count, &mut rows[..end])?;
     }
     if status != Status::StreamEnd {
@@ -159,6 +177,9 @@ pub(super) fn inflate_strips(
         || decoder.total_out() as usize != row * height
     {
         return Err("invalid PNG zlib length");
+    }
+    if checksum.is_some_and(|expected| expected != adler) {
+        return Err("invalid PNG final checksum");
     }
     Ok(())
 }
@@ -215,6 +236,47 @@ pub(super) fn into_filtered(mut stream: Vec<u8>, size: usize) -> Result<Vec<u8>,
 #[cfg(test)]
 mod stored_tests {
     use super::*;
+
+    #[test]
+    fn strip_checksum_precedes_row_edits_and_covers_the_entire_stream() {
+        let (row, height, carry) = (461usize, 809usize, 11usize);
+        let source: Vec<u8> = (0..row * height)
+            .map(|n| (n / row * 17 + n % row * 13) as u8)
+            .collect();
+        let packed = crate::deflate_encode::compress(&source).unwrap();
+        let inspect = |bytes: &[u8]| {
+            inflate_strips(bytes, height, row, carry, |y, count, buf| {
+                assert_eq!(&buf[carry..], &source[y * row..(y + count) * row]);
+                if y != 0 {
+                    assert_eq!(&buf[..carry], &[0x7d; 11]);
+                }
+                buf.fill(0x7d);
+                Ok(())
+            })
+        };
+        assert!(inspect(&packed).is_ok());
+        let mut bad = packed.clone();
+        *bad.last_mut().unwrap() ^= 1;
+        assert!(inspect(&bad).is_err());
+        for n in [1, 4, 6] {
+            assert!(inspect(&packed[..packed.len() - n]).is_err());
+        }
+        let mut extra = packed.clone();
+        extra.insert(extra.len() - 4, 0);
+        assert!(inspect(&extra).is_err());
+        // A stored block is valid for every allowed window size.
+        for cmf in [0x08u8, 0x38, 0x78] {
+            let hint = ((31 - ((cmf as u16) << 8) % 31) % 31) as u8;
+            let bytes = [
+                cmf, hint, 1, 3, 0, 0xfc, 0xff, b'a', b'b', b'c', 2, 0x4d, 1, 0x27,
+            ];
+            inflate_strips(&bytes, 1, 3, 0, |_, _, buf| {
+                assert_eq!(buf, b"abc");
+                Ok(())
+            })
+            .unwrap();
+        }
+    }
 
     #[test]
     fn reuses_stored_blocks_and_validates_extent_and_checksum() {
