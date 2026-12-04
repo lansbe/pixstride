@@ -6,6 +6,8 @@ Notable changes are recorded here for users, following [Keep a Changelog](https:
 
 ### Added
 
+- Reconstruct the two independent PNG Paeth channels together for grayscale16 and grayscale-with-alpha input.
+
 - Consume groups of JPEG entropy symbols when cropping or decoding at one-eighth scale allows an entire AC block to be discarded.
 - Decode wide progressive JPEG refinement scans by visiting existing nonzero coefficients in zigzag order on ARM64 and SSSE3-capable AMD64 Linux runtimes.
 - Decode eligible crops of plain 16-bit grayscale PNGs into their final eight-bit window, while validating all input rows and checksums.
@@ -68,6 +70,10 @@ Notable changes are recorded here for users, following [Keep a Changelog](https:
 - Decode eligible oriented JPEG downscales at a reduced JPEG resolution before applying EXIF and requested transforms. The decoder validates all rows before result cropping. JPEG decoder resampling can change pixels and ETags.
 - Downscale eligible native images in source orientation before applying explicit rotation and flips. This changes resampling near edges and can change encoded bytes and ETags.
 - Apply native blur, sharpen and pixelation before extending the output canvas, matching imgproxy. This reduces the area processed by filters and can change pixels at the content boundary.
+
+### Fixed
+
+- Preserve antialiased SVG edge coverage when the requested width and height scale differently.
 
 ## [0.8.0] - 2026-11-29
 

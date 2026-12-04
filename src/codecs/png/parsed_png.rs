@@ -293,6 +293,12 @@ pub(crate) fn reconstruct(
             }
             continue;
         }
+        if filter == 4 && channels == 2 {
+            let (previous, current) = bytes.split_at_mut(start);
+            let above = &previous[start - full_stride..start - full_stride + stride];
+            super::paeth_two::unfilter(&mut current[..stride], above);
+            continue;
+        }
         #[cfg(all(target_arch = "aarch64", target_endian = "little"))]
         if filter == 4 && y != 0 && (channels == 3 || channels == 4) {
             let (previous, current) = bytes.split_at_mut(start);
