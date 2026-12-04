@@ -52,13 +52,15 @@ done
 # default and image-specific Huffman tables. Keep real block boundaries.
 awk 'BEGIN {print "P3\n512 379\n255"; for (y=0;y<379;y++) for (x=0;x<512;x++) \
     print (x*37+y)%256,(x+7*y*y)%256,(x*y+13)%256}' > large.ppm
-for tables in standard optimized restarted; do
+for tables in standard optimized restarted high_quality; do
+    quality=92
     set --
     case $tables in
         optimized) set -- -optimize ;;
         restarted) set -- -restart 3B ;;
+        high_quality) quality=100; set -- -sample 1x1 ;;
     esac
-    LD_PRELOAD="$system" build/cjpeg "$@" -quality 92 -outfile input.jpg large.ppm
+    LD_PRELOAD="$system" build/cjpeg "$@" -quality "$quality" -outfile input.jpg large.ppm
     for geometry in thumbnail partial crop full; do
         case $geometry in
             thumbnail) set -- -scale 1/8 ;;

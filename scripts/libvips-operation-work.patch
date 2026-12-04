@@ -2402,3 +2402,156 @@ index 1400f85..38e32f6 100644
  
  	/* Rotate the bit we now have.
  	 */
+--- a/libvips/conversion/bandjoin.c
++++ b/libvips/conversion/bandjoin.c
+@@ -101,6 +101,40 @@
+ 
+ 	int i;
+ 
++	/* Packed image plus a plane, e.g. reattaching Lab chroma or alpha.
++	 * Copy both inputs in a single pass with constant-size pixel lanes. */
++	if (bandary->n == 2) {
++		const size_t left = VIPS_IMAGE_SIZEOF_PEL(in[0]);
++		const size_t right = VIPS_IMAGE_SIZEOF_PEL(in[1]);
++		const VipsPel *left_row = p[0];
++		const VipsPel *right_row = p[1];
++#define JOIN_PAIR(A, B) \
++		if (left == (A) && right == (B)) { \
++			for (int x = 0; x < width; x++) { \
++				VipsPel *dst = q + (size_t) x * ((A) + (B)); \
++				memcpy(dst, left_row + (size_t) x * (A), (A)); \
++				memcpy(dst + (A), right_row + (size_t) x * (B), (B)); \
++			} \
++			return; \
++		}
++		JOIN_PAIR(1, 1)
++		JOIN_PAIR(1, 2)
++		JOIN_PAIR(2, 1)
++		JOIN_PAIR(1, 3)
++		JOIN_PAIR(3, 1)
++		JOIN_PAIR(2, 2)
++		JOIN_PAIR(2, 4)
++		JOIN_PAIR(4, 2)
++		JOIN_PAIR(2, 6)
++		JOIN_PAIR(6, 2)
++		JOIN_PAIR(4, 4)
++		JOIN_PAIR(4, 8)
++		JOIN_PAIR(8, 4)
++		JOIN_PAIR(4, 12)
++		JOIN_PAIR(12, 4)
++#undef JOIN_PAIR
++	}
++
+ 	/* Loop for each input image. Scattered write is faster than
+ 	 * scattered read.
+ 	 */
+--- a/libvips/conversion/extract.c
++++ b/libvips/conversion/extract.c
+@@ -366,6 +366,33 @@
+ 
+ 	p = in[0] + extract->band * es;
+ 	q = out;
++	/* The starting band is already included in p. Constant strides
++	 * let the compiler deinterleave common byte, short and float layouts. */
++#define EXTRACT_PACKED(IN, OUT) \
++	if (ips == (IN) && ops == (OUT)) { \
++		for (int i = 0; i < width; i++) { \
++			memcpy(q + (size_t) i * (OUT), p + (size_t) i * (IN), (OUT)); \
++		} \
++		return; \
++	}
++	EXTRACT_PACKED(2, 1)
++	EXTRACT_PACKED(3, 1)
++	EXTRACT_PACKED(3, 2)
++	EXTRACT_PACKED(4, 1)
++	EXTRACT_PACKED(4, 2)
++	EXTRACT_PACKED(4, 3)
++	EXTRACT_PACKED(6, 2)
++	EXTRACT_PACKED(6, 4)
++	EXTRACT_PACKED(8, 2)
++	EXTRACT_PACKED(8, 4)
++	EXTRACT_PACKED(8, 6)
++	EXTRACT_PACKED(12, 4)
++	EXTRACT_PACKED(12, 8)
++	EXTRACT_PACKED(16, 4)
++	EXTRACT_PACKED(16, 8)
++	EXTRACT_PACKED(16, 12)
++#undef EXTRACT_PACKED
++
+ 	if (ops == 1) {
+ 		for (x = 0; x < width; x++) {
+ 			q[x] = p[0];
+--- a/libvips/convolution/convi.c
++++ b/libvips/convolution/convi.c
+@@ -746,8 +746,36 @@
+ #define CLIP_SHORT(X) VIPS_CLIP(SHRT_MIN, (X), SHRT_MAX)
+ #define CLIP_NONE(X) (X)
+ 
+-/* Convolve!
+- */
++/* Process adjacent signed-short samples together when the kernel is a
++ * normalized weighted average. Bounds on the weights prove that every
++ * partial sum including the rounding bias fits in a signed 32-bit lane. */
++static void
++vips_convi_short_average(const int16_t *restrict in, int16_t *restrict out,
++	int width, const int *weights, const int *offsets, int taps,
++	int scale, uint64_t reciprocal)
++{
++	enum { block = 32 };
++	for (int start = 0; start < width;) {
++		const int count = VIPS_MIN(block, width - start);
++		int32_t sums[block] = { 0 };
++		for (int t = 0; t < taps; t++) {
++			const int16_t *p = in + start + offsets[t];
++			for (int i = 0; i < count; i++)
++				sums[i] += weights[t] * p[i];
++		}
++		for (int i = 0; i < count; i++) {
++			const int value = sums[i] + scale / 2;
++			const uint32_t mag = value < 0 ? (uint32_t)-value : (uint32_t)value;
++			/* floor(2^32 / scale) underestimates by at most one.
++			 * Correct that quotient before restoring truncation toward zero. */
++			uint32_t q = ((uint64_t)mag * reciprocal) >> 32;
++			q += (mag - q * (uint32_t)scale >= (uint32_t)scale);
++			out[start + i] = value < 0 ? -(int) q : (int) q;
++		}
++		start += count;
++	}
++}
++
+ static int
+ vips_convi_gen(VipsRegion *out_region,
+ 	void *vseq, void *a, void *b, gboolean *stop)
+@@ -800,6 +828,18 @@
+ 		}
+ 	}
+ 
++	uint64_t reciprocal = 0;
++	if (in->BandFmt == VIPS_FORMAT_SHORT && offset == 0 &&
++		scale >= 1 && scale <= 65534 && sz >= 32) {
++		int sum = 0;
++		for (i = 0; i < nnz; i++) {
++			if (t[i] < 0 || t[i] > scale - sum)
++				break;
++			sum += t[i];
++		}
++		if (i == nnz && sum == scale)
++			reciprocal = (UINT64_C(1) << 32) / scale;
++	}
+ 	VIPS_GATE_START("vips_convi_gen: work");
+ 
+ 	for (y = to; y < bo; y++) {
+@@ -817,7 +857,12 @@
+ 			break;
+ 
+ 		case VIPS_FORMAT_SHORT:
+-			CONV_INT(signed short, CLIP_SHORT);
++			if (reciprocal)
++				vips_convi_short_average((const int16_t *) VIPS_REGION_ADDR(ir, le, y),
++					(int16_t *) VIPS_REGION_ADDR(out_region, le, y),
++					sz, t, seq->offsets, nnz, scale, reciprocal);
++			else
++				CONV_INT(signed short, CLIP_SHORT);
+ 			break;
+ 
+ 		case VIPS_FORMAT_UINT:

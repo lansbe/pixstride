@@ -44,6 +44,12 @@ COPY .github/checks/abi/gray_reduce.c /tmp/gray_reduce.c
 RUN --network=none cc -std=c11 -Wall -Wextra -Werror /tmp/gray_reduce.c $(pkg-config --cflags --libs vips) -o /tmp/gray_reduce \
     && /tmp/gray_reduce && rm /tmp/gray_reduce /tmp/gray_reduce.c
 
+COPY .github/checks/abi/band_layout_check.c .github/checks/abi/short_convolution_check.c /tmp/
+RUN --network=none set -eu; for probe in band_layout_check short_convolution_check; do \
+        cc -O2 -std=c11 -Wall -Wextra -Werror "/tmp/$probe.c" $(pkg-config --cflags --libs vips) -o "/tmp/$probe"; \
+        "/tmp/$probe"; rm "/tmp/$probe" "/tmp/$probe.c"; \
+    done
+
 COPY .github/checks/abi/packed_rotation.c /tmp/packed_rotation.c
 RUN --network=none cc -std=c11 -Wall -Wextra -Werror /tmp/packed_rotation.c $(pkg-config --cflags --libs vips) -o /tmp/packed_rotation \
     && /tmp/packed_rotation && rm /tmp/packed_rotation /tmp/packed_rotation.c

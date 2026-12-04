@@ -6,6 +6,7 @@ Notable changes are recorded here for users, following [Keep a Changelog](https:
 
 ### Added
 
+- Reduce CPU work in native band extraction, band joining and normalized 16-bit sharpening, and reduce the memory used by sequential JPEG coefficient tables.
 - Keep eligible RGBA PNGs in strips when exporting JPEG and expand indexed PNG crops only as requested. ARM64 builds reuse repeated Paeth pixels, handle wider WebP sampling intervals and reduce AVIF coefficient and SVG blending work.
 - Exchange red and blue channels in packed BMP strips using NEON on ARM.
 - Retain only the alpha rows still needed by supported WebP decoder outputs and rotate packed native pixel regions in blocks.

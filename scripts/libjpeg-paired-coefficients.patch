@@ -5,7 +5,7 @@
     */
    int lookup[1 << HUFF_LOOKAHEAD];
 +  struct ac_lookup_pair {
-+    unsigned int first, second;
++    unsigned short first, second;
 +  } *ac_pair;
    unsigned short *ac_skip;
    boolean ac_skip_ready;
@@ -20,7 +20,7 @@
      (*pdtbl)->ac_skip = NULL;
    }
    dtbl = *pdtbl;
-@@ -243,6 +244,39 @@
+@@ -243,6 +244,41 @@
        for (ctr = 1 << (HUFF_LOOKAHEAD - l); ctr > 0; ctr--) {
          dtbl->lookup[lookbits] = (l << HUFF_LOOKAHEAD) | htbl->huffval[p];
          lookbits++;
@@ -46,21 +46,23 @@
 +      for (unsigned suffix = 0; suffix < width; ++suffix) {
 +        int value = suffix >> (LOOK - len - size);
 +        if (size && value < (1 << (size - 1))) value -= (1 << size) - 1;
-+        /* Runs 16 and 17 denote a zero block run and end-of-block. */
-+        const unsigned tag = size ? run : run == 15 ? 16 : 17;
++        /* Keep common signed AC amplitudes in one byte. Zero and -128
++         * mark EOB and ZRL respectively; larger values use the full decoder. */
++        if (value < -127 || value > 127) continue;
++        if (!size && run == 15) value = -128;
 +        dtbl->ac_pair[start + suffix].first =
-+            (len + size) | (tag << 4) | ((unsigned)(uint16_t)value << 16);
++            (len + size) | (run << 4) | ((unsigned)(uint8_t)value << 8);
 +      }
 +    }
 +    for (unsigned key = 0; key < COUNT; ++key) {
 +      const unsigned first = dtbl->ac_pair[key].first, used = first & 15;
-+      if (used && ((first >> 4) & 31) < 16 && used < LOOK) {
++      if (used && (first >> 8) != 0 && (first >> 8) != 128 && used < LOOK) {
 +        const unsigned second = dtbl->ac_pair[(key << used) & (COUNT - 1)].first;
 +        if (used + (second & 15) <= LOOK) dtbl->ac_pair[key].second = second;
        }
      }
    }
-@@ -735,6 +769,28 @@
+@@ -735,6 +771,28 @@
      if (entropy->ac_needed[blkn] && block) {
  
        for (k = 1; k < DCTSIZE2; k++) {
@@ -68,20 +70,20 @@
 +          FILL_BIT_BUFFER_FAST
 +          const struct ac_lookup_pair pair = actbl->ac_pair[PEEK_BITS(12)];
 +          if (pair.first) {
-+            unsigned run = (pair.first >> 4) & 31;
++            int value = (int8_t)(pair.first >> 8);
 +            DROP_BITS(pair.first & 15);
-+            if (run == 17) break;
-+            if (run == 16) { k += 15; continue; }
-+            k += (int)run;
-+            (*block)[jpeg_natural_order[k]] = (JCOEF)(pair.first >> 16);
-+            /* Leave the next block's bits untouched at coefficient 63. */
++            if (!value) break;
++            if (value == -128) { k += 15; continue; }
++            k += (pair.first >> 4) & 15;
++            (*block)[jpeg_natural_order[k]] = (JCOEF)value;
++            /* The next coefficient belongs to this block only before slot 63. */
 +            if (pair.second && k < DCTSIZE2 - 1) {
-+              run = (pair.second >> 4) & 31;
++              value = (int8_t)(pair.second >> 8);
 +              DROP_BITS(pair.second & 15);
-+              if (run == 17) break;
-+              if (run == 16) { k += 16; continue; }
-+              k += 1 + (int)run;
-+              (*block)[jpeg_natural_order[k]] = (JCOEF)(pair.second >> 16);
++              if (!value) break;
++              if (value == -128) { k += 16; continue; }
++              k += 1 + ((pair.second >> 4) & 15);
++              (*block)[jpeg_natural_order[k]] = (JCOEF)value;
 +            }
 +            continue;
 +          }
