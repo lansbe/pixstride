@@ -236,6 +236,10 @@ AMD64 used 10.68% less median CPU across 59 signed AVIF-source requests and 4.74
 
 Both packaged ARM64 routes reproduced R39 output on all 10,000 cases. Of those, 9,961 met the frozen pixel budgets against imgproxy. In one ARM64 repetition against imgproxy, 45/60 historical CPU misses and 11/17 recent losses met every threshold on both routes. The native campaign measures both architectures and three repetitions. [Measurements and hashes](benchmarks/results/v3/diagnostic-a54f566/measurements.json) · [Native V3 campaign](https://github.com/lansbe/pixstride/actions/runs/47370089175)
 
+The R39 native pilot passed all criteria on 7/8 cases. The two native shards reproduced the hosted result from 1,152 timed requests. Counts by metric were CPU 7/8, peak RAM 8/8, HTTP p50 8/8, HTTP p95 8/8, peak swap 8/8, disk reads 8/8, disk writes 8/8. [Raw pilot measurements and replay](benchmarks/results/v3/diagnostic-8c46b04/native-pilot)
+
+On AMD64, the 81-case R38–R39 comparison covered both signed modes. Median CPU per request fell 0.19% across 162 pairs. The 84 pairs selected from earlier CPU failures improved 0.08% at the median. All paired responses matched byte for byte. [Signed AMD64 timings and image identities](benchmarks/results/v3/diagnostic-8c46b04/paired-amd64)
+
 ## Historical resource qualification in protocol 3.1
 
 Each of the 10,000 cases gets one vote. Pixstride must return a valid image within the frozen pixel budgets in all 12 comparisons (two architectures, two routing modes, three repetitions). The target is more than 90%, or at least 9,001 cases, **for every metric and for the same cases across all metrics**.

@@ -1,0 +1,19 @@
+{
+  "run": "47368086424",
+  "revision": "938093388718bfa5bf990fc46994260bdd28b57a",
+  "artifact_sha256": "de699b66b3efbb3fcf24c4ea6eb99cfa6d48d6b3874797c12cd230afef640ac9",
+  "all": {
+    "count": 162,
+    "lower_cpu": 92,
+    "cpu_reduction_percent": 0.1859671473446789,
+    "latency_reduction_percent": 0.08698944024697619,
+    "peak_reduction_mib": 0.0078125
+  },
+  "r35_cpu_losses": {
+    "count": 84,
+    "lower_cpu": 44,
+    "cpu_reduction_percent": 0.08281123688433367,
+    "latency_reduction_percent": 0.08698944024697619,
+    "peak_reduction_mib": -0.021484375
+  }
+}
