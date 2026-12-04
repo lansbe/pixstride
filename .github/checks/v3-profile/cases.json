@@ -1,0 +1,102 @@
+{
+  "amd64": [
+    {
+      "case_id": "v3-s1-photo-jpeg-webp-quality-4",
+      "kind": "photo-jpeg",
+      "selection_median_cpu_ratio": 1.0736927977624116,
+      "evidence_run": "47324057917"
+    },
+    {
+      "case_id": "v3-s4-diagram-rgb-avif-quality-4",
+      "kind": "diagram-rgb",
+      "selection_median_cpu_ratio": 0.781103954757884,
+      "evidence_run": "47324057917"
+    },
+    {
+      "case_id": "v3-s1-photo-avif-webp-quality-4",
+      "kind": "photo-avif",
+      "selection_median_cpu_ratio": 0.7948465357053176,
+      "evidence_run": "47324057917"
+    },
+    {
+      "case_id": "v3-s6-oriented-jpeg-asymmetric-padding-3",
+      "kind": "oriented-jpeg",
+      "selection_median_cpu_ratio": 0.7944635392185492,
+      "evidence_run": "47324057917"
+    },
+    {
+      "case_id": "v3-s6-poster-bmp-framed-crop-3",
+      "kind": "poster-bmp",
+      "selection_median_cpu_ratio": 0.787889370501996,
+      "evidence_run": "47324057917"
+    },
+    {
+      "case_id": "v3-s6-indexed-palette-blur-sharpen-3",
+      "kind": "indexed-palette",
+      "selection_median_cpu_ratio": 0.8952376634991758,
+      "evidence_run": "47324057917"
+    },
+    {
+      "case_id": "v3-s5-gradient-alpha-gravity-fill-1",
+      "kind": "gradient-alpha",
+      "selection_median_cpu_ratio": 1.0778061024188779,
+      "evidence_run": "47324057917"
+    },
+    {
+      "case_id": "v3-s6-photo-tiff-rotated-crop-2",
+      "kind": "photo-tiff",
+      "selection_median_cpu_ratio": 1.376250636343933,
+      "evidence_run": "47324057917"
+    }
+  ],
+  "arm64": [
+    {
+      "case_id": "v3-s5-photo-avif-mirror-resize-3",
+      "kind": "photo-avif",
+      "selection_median_cpu_ratio": 0.7797372109009749,
+      "evidence_run": "47324057917"
+    },
+    {
+      "case_id": "v3-s6-diagram-rgb-fractional-crop-4",
+      "kind": "diagram-rgb",
+      "selection_median_cpu_ratio": 0.9559276325316507,
+      "evidence_run": "47324057917"
+    },
+    {
+      "case_id": "v3-s1-photo-jpeg-webp-quality-4",
+      "kind": "photo-jpeg",
+      "selection_median_cpu_ratio": 1.2235289668733929,
+      "evidence_run": "47324057917"
+    },
+    {
+      "case_id": "v3-s2-animated-gif-fit-4",
+      "kind": "animated-gif",
+      "selection_median_cpu_ratio": 0.8171114694862437,
+      "evidence_run": "47324057917"
+    },
+    {
+      "case_id": "v3-s6-oriented-jpeg-asymmetric-padding-3",
+      "kind": "oriented-jpeg",
+      "selection_median_cpu_ratio": 0.7804760012905255,
+      "evidence_run": "47324057917"
+    },
+    {
+      "case_id": "v3-s6-indexed-palette-blur-sharpen-3",
+      "kind": "indexed-palette",
+      "selection_median_cpu_ratio": 0.9090976055118857,
+      "evidence_run": "47324057917"
+    },
+    {
+      "case_id": "v3-s6-alpha-webp-gravity-fill-1",
+      "kind": "alpha-webp",
+      "selection_median_cpu_ratio": 0.7961893033337388,
+      "evidence_run": "47324057917"
+    },
+    {
+      "case_id": "v3-s6-earth-progressive-dpr-2",
+      "kind": "earth-progressive",
+      "selection_median_cpu_ratio": 0.7661727649331271,
+      "evidence_run": "47324057917"
+    }
+  ]
+}
