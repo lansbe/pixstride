@@ -7,3 +7,4 @@ scripts/libwebp-encoder-work.patch whitespace=-blank-at-eol
 vendor/rs-vips/src/source.rs whitespace=cr-at-eol
 scripts/libjpeg-progressive-refinement.patch whitespace=-blank-at-eol
 scripts/libjpeg-discarded-blocks.patch whitespace=-blank-at-eol
+scripts/libheif-dav1d-threads.patch whitespace=-blank-at-eol

@@ -53,6 +53,7 @@ Notable changes are recorded here for users, following [Keep a Changelog](https:
 
 ### Changed
 
+- For 8-bit lossy AVIF stills at quality 70–99, the native Linux encoder’s fastest automatic presets apply trellis quantization to the selected mode after a cheaper mode search. Encoded bytes and ETags may change.
 - Correct the order of native resizing and explicit rotations or mirrors when one axis grows and the other shrinks. Affected pixels and ETags may change.
 - Build the AVIF encoder with bounded link-time optimization in Linux images.
 - Downscale eligible eight-bit JPEGs in the decoder before applying a source crop. Crop lengths and offsets use the actual decoded dimensions, matching imgproxy sampling. This can change pixels, encoded bytes and ETags.
