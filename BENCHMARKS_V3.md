@@ -60,6 +60,10 @@ Across the 2,400 workloads with all twelve native comparisons, 1,760 met every c
 
 The campaign was replaced by `594fda4` after 30 of 600 native shards. Of the 400 cases with all twelve comparisons, 304 qualified. Across the 600 distinct cases observed, 147 had a confirmed loss on at least one comparison. Full-catalog qualification remains undetermined. The archive contains 216,000 timed responses and the image pins. [Partial measurements](benchmarks/results/v3/interim-c984c8b/upper-bound.json) · [Native campaign](https://github.com/lansbe/pixstride/actions/runs/47234790296)
 
+### Intermediate candidate `594fda4`
+
+Of the 1,200 workloads with all twelve comparisons, 919 passed jointly (76.58%). Among the 338 that previously failed on CPU alone, 233 now passed jointly and 87 still missed CPU. Across 1,300 observed workloads, 309 had a confirmed loss. The archive holds 76 native shards and 547,200 timed responses. Collection moved to candidate `8db3114` for the 95% target. [Raw observations and loss witnesses](benchmarks/results/v3/interim-594fda4) · [Intermediate campaign](https://github.com/lansbe/pixstride/actions/runs/47245035363) · [95% campaign](https://github.com/lansbe/pixstride/actions/runs/47259410554)
+
 ## Historical resource qualification in protocol 3.1
 
 Each of the 10,000 cases gets one vote. Pixstride must return a valid image within the frozen pixel budgets in all 12 comparisons (two architectures, two routing modes, three repetitions). The target is more than 90%, or at least 9,001 cases, **for every metric and for the same cases across all metrics**.
