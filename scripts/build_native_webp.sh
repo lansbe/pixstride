@@ -18,10 +18,20 @@ apt_source source --download-only --only-source "libwebp=$version"
 dpkg-source -x ./*.dsc source
 (cd source && git apply "$script_dir/libwebp-encoder-work.patch" &&
     git apply "$script_dir/libwebp-prediction-search.patch" &&
-    git apply "$script_dir/libwebp-tile-entropy.patch")
-flags='-O3 -DNDEBUG -fno-semantic-interposition -flto=2'
-cmake -S source -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
-    "-DCMAKE_C_FLAGS_RELEASE=$flags" '-DCMAKE_SHARED_LINKER_FLAGS=-flto=2 -Wl,-Bsymbolic-functions' \
+    git apply "$script_dir/libwebp-tile-entropy.patch" &&
+    git apply "$script_dir/libwebp-histogram-ranges.patch")
+compiler=cc
+lto=-flto=2
+link_lto=$lto
+if [ "$(dpkg --print-architecture)" = arm64 ]; then
+    apt_source install -y --no-install-recommends clang lld
+    compiler=clang
+    lto=-flto=thin
+    link_lto="-flto=thin -fuse-ld=lld"
+fi
+CC="$compiler" cmake -S source -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
+    "-DCMAKE_C_FLAGS_RELEASE=-O3 -DNDEBUG -fno-semantic-interposition $lto" \
+    "-DCMAKE_SHARED_LINKER_FLAGS=$link_lto -Wl,-Bsymbolic-functions" \
     -DBUILD_SHARED_LIBS=ON -DWEBP_BUILD_ANIM_UTILS=OFF -DWEBP_BUILD_CWEBP=OFF \
     -DWEBP_BUILD_DWEBP=OFF -DWEBP_BUILD_GIF2WEBP=OFF -DWEBP_BUILD_IMG2WEBP=OFF \
     -DWEBP_BUILD_VWEBP=OFF -DWEBP_BUILD_WEBPINFO=OFF -DWEBP_BUILD_WEBPMUX=OFF -DWEBP_BUILD_EXTRAS=OFF
@@ -36,6 +46,9 @@ cc -O2 -I source -ffunction-sections -fdata-sections -Wl,--gc-sections \
 cc -O2 -I source -ffunction-sections -fdata-sections -Wl,--gc-sections \
     "$script_dir/webp_tile_entropy_check.c" -lm -o tile-entropy-check
 ./tile-entropy-check
+cc -O2 -I source -ffunction-sections -fdata-sections -Wl,--gc-sections \
+    "$script_dir/webp_histogram_check.c" source/src/utils/utils.c -lm -o histogram-check
+./histogram-check
 cc -O2 -Wall -Wextra -Werror -I source/src "$script_dir/webp_prediction_check.c" -L build -l:libwebp.so.7 -o prediction-check
 system=$(dpkg-query -L libwebp7 | awk '/\/libwebp\.so\.7$/ { print; exit }')
 test -f "$system"
@@ -50,5 +63,5 @@ cp -a "$prefix/lib/$real" "$prefix/lib/libwebp.so.7" "$prefix/lib/pixstride-webp
 doc=/runtime/share/doc/pixstride/webp
 mkdir -p "$doc"
 cp ./*.dsc ./*.tar.* "$doc/"
-cp source/COPYING source/PATENTS "$script_dir/libwebp-encoder-work.patch" "$script_dir/libwebp-prediction-search.patch" "$script_dir/libwebp-tile-entropy.patch" "$script_dir/webp_tile_entropy_check.c" "$script_dir/webp_prediction_check.c" "$script_dir/webp_writer_check.c" "$script_dir/webp_rescaler_check.c" "$0" "$doc/"
-(cd "$doc" && sha256sum ./*.dsc ./*.tar.* libwebp-encoder-work.patch libwebp-prediction-search.patch libwebp-tile-entropy.patch > SHA256SUMS)
+cp source/COPYING source/PATENTS "$script_dir/libwebp-encoder-work.patch" "$script_dir/libwebp-prediction-search.patch" "$script_dir/libwebp-tile-entropy.patch" "$script_dir/libwebp-histogram-ranges.patch" "$script_dir/webp_histogram_check.c" "$script_dir/webp_tile_entropy_check.c" "$script_dir/webp_prediction_check.c" "$script_dir/webp_writer_check.c" "$script_dir/webp_rescaler_check.c" "$0" "$doc/"
+(cd "$doc" && sha256sum ./*.dsc ./*.tar.* libwebp-encoder-work.patch libwebp-prediction-search.patch libwebp-tile-entropy.patch libwebp-histogram-ranges.patch > SHA256SUMS)

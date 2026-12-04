@@ -66,7 +66,8 @@ DEALINGS IN THE SOFTWARE.
 
 The Linux image rebuilds the Ubuntu source package corresponding to the installed
 `libwebp7`. Pixstride batches VP8 arithmetic output and skips repeated histogram
-populations during lossless encoding. The lossy encoder uses the quantizer’s
+populations during lossless encoding. When merging histograms, it tracks the
+occupied range of each channel and reuses the prefix-code costs. The lossy encoder uses the quantizer’s
 empty-block flags for reconstruction and rate estimates. For fixed-quality lossy
 method 4 at qualities from 50 up to 100 exclusive, it scores nearby predictors
 after a preliminary squared-error comparison. The horizontal rescaler

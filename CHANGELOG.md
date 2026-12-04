@@ -6,6 +6,8 @@ Notable changes are recorded here for users, following [Keep a Changelog](https:
 
 ### Added
 
+- Reduce the work needed to compare and merge histograms when encoding lossless WebP.
+
 - Reduce repeated work in grayscale resampling and indexed PNG palette selection. On AMD64, eligible crops of static SVGs with an opaque background can skip the full-size render used to determine transparency.
 
 - Decode pairs of short sequential JPEG coefficients and reuse histogram work in lossless WebP encoding.

@@ -11,7 +11,7 @@ RUN --network=none export PKG_CONFIG_PATH=/opt/pixstride-codecs/lib/pkgconfig LD
     && cc -std=c11 -Wall -Wextra -Werror /tmp/avif_decoder.c $(pkg-config --cflags --libs libheif) -o /tmp/avif_decoder \
     && /tmp/avif_decoder /tmp/decoder-probe.avif && rm /tmp/avif_decoder /tmp/decoder-probe.avif
 
-COPY scripts/build_native_webp.sh scripts/libwebp-encoder-work.patch scripts/libwebp-prediction-search.patch scripts/libwebp-tile-entropy.patch .github/checks/abi/webp_tile_entropy_check.c .github/checks/abi/webp_prediction_check.c .github/checks/abi/webp_writer_check.c .github/checks/abi/webp_rescaler_check.c /usr/local/bin/
+COPY scripts/build_native_webp.sh scripts/libwebp-encoder-work.patch scripts/libwebp-prediction-search.patch scripts/libwebp-tile-entropy.patch scripts/libwebp-histogram-ranges.patch .github/checks/abi/webp_histogram_check.c .github/checks/abi/webp_tile_entropy_check.c .github/checks/abi/webp_prediction_check.c .github/checks/abi/webp_writer_check.c .github/checks/abi/webp_rescaler_check.c /usr/local/bin/
 RUN sh /usr/local/bin/build_native_webp.sh /opt/pixstride-codecs
 COPY scripts/build_native_jpeg.sh scripts/libjpeg-progressive-refinement.patch scripts/libjpeg-discarded-blocks.patch scripts/libjpeg-paired-coefficients.patch scripts/jpeg_refinement_mask.h .github/checks/abi/jpeg_refinement_check.c /usr/local/bin/
 RUN sh /usr/local/bin/build_native_jpeg.sh /opt/pixstride-codecs

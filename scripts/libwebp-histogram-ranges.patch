@@ -1,0 +1,237 @@
+--- a/src/enc/histogram_enc.h
++++ b/src/enc/histogram_enc.h
+@@ -27,6 +27,10 @@
+ // Not a trivial literal symbol.
+ #define VP8L_NON_TRIVIAL_SYM (0xffffffff)
+ 
++typedef struct {
++  uint16_t begin, end;
++} VP8LBinRange;
++
+ // A simple container for histograms of data.
+ typedef struct {
+   // literal_ contains green literal, palette-code and
+@@ -44,6 +48,8 @@
+   uint64_t literal_cost_;    // Cached values of dominant entropy costs:
+   uint64_t red_cost_;        // literal, red & blue.
+   uint64_t blue_cost_;
++  VP8LBinRange used_bins_[5];  // Half-open ranges of nonzero populations.
++  uint32_t extra_length_, extra_distance_;  // Linear prefix-code costs.
+   uint8_t is_used_[5];       // 5 for literal, red, blue, alpha, distance
+ } VP8LHistogram;
+ 
+--- a/src/enc/histogram_enc.c
++++ b/src/enc/histogram_enc.c
+@@ -104,6 +104,8 @@
+     p->literal_cost_ = 0;
+     p->red_cost_ = 0;
+     p->blue_cost_ = 0;
++    p->extra_length_ = p->extra_distance_ = 0;
++    memset(p->used_bins_, 0, sizeof(p->used_bins_));
+     memset(p->is_used_, 0, sizeof(p->is_used_));
+   }
+ }
+@@ -317,47 +319,64 @@
+   return BitsEntropyRefine(&bit_entropy) + FinalHuffmanCost(&stats);
+ }
+ 
+-// trivial_at_end is 1 if the two histograms only have one element that is
+-// non-zero: both the zero-th one, or both the last one.
+-static WEBP_INLINE uint64_t GetCombinedEntropy(const uint32_t* const X,
+-                                               const uint32_t* const Y,
+-                                               int length, int is_X_used,
+-                                               int is_Y_used,
+-                                               int trivial_at_end) {
++static VP8LBinRange ActiveBins(const uint32_t* bins, int length) {
++  int begin = 0, end = length;
++  while (begin < end && bins[begin] == 0) ++begin;
++  while (end > begin && bins[end - 1] == 0) --end;
++  const VP8LBinRange range = {(uint16_t)begin, (uint16_t)end};
++  return range;
++}
++
++static VP8LBinRange UnionBins(VP8LBinRange a, VP8LBinRange b) {
++  if (a.begin == a.end) return b;
++  if (b.begin == b.end) return a;
++  const VP8LBinRange range = {a.begin < b.begin ? a.begin : b.begin,
++                              a.end > b.end ? a.end : b.end};
++  return range;
++}
++
++static void AddZeroRun(VP8LStreaks* stats, int length) {
++  const int long_run = length > 3;
++  stats->counts[0] += long_run;
++  stats->streaks[0][long_run] += length;
++}
++
++// Population counts only increase during a merge. Outside the union the
++// full histogram therefore contributes at most two all-zero Huffman runs.
++static WEBP_INLINE uint64_t GetCombinedEntropy(
++    const uint32_t* x, const uint32_t* y, int length,
++    VP8LBinRange x_bins, VP8LBinRange y_bins) {
++  const VP8LBinRange range = UnionBins(x_bins, y_bins);
++  const int span = range.end - range.begin;
+   VP8LStreaks stats;
+-  if (trivial_at_end) {
+-    // This configuration is due to palettization that transforms an indexed
+-    // pixel into 0xff000000 | (pixel << 8) in VP8LBundleColorMap.
+-    // BitsEntropyRefine is 0 for histograms with only one non-zero value.
+-    // Only FinalHuffmanCost needs to be evaluated.
++  if (span <= 1) {
+     memset(&stats, 0, sizeof(stats));
+-    // Deal with the non-zero value at index 0 or length-1.
+-    stats.streaks[1][0] = 1;
+-    // Deal with the following/previous zero streak.
+-    stats.counts[0] = 1;
+-    stats.streaks[0][1] = length - 1;
++    if (span == 0) {
++      AddZeroRun(&stats, length);
++    } else {
++      AddZeroRun(&stats, range.begin);
++      stats.streaks[1][0] = 1;
++      AddZeroRun(&stats, length - range.end);
++    }
+     return FinalHuffmanCost(&stats);
++  }
++
++  const int trim = length - span >= 16;
++  const int prefix = trim ? range.begin : 0;
++  const int suffix = trim ? length - range.end : 0;
++  const int count = length - prefix - suffix;
++  VP8LBitEntropy entropy;
++  if (x_bins.begin == x_bins.end) {
++    VP8LGetEntropyUnrefined(y + prefix, count, &entropy, &stats);
++  } else if (y_bins.begin == y_bins.end) {
++    VP8LGetEntropyUnrefined(x + prefix, count, &entropy, &stats);
+   } else {
+-    VP8LBitEntropy bit_entropy;
+-    if (is_X_used) {
+-      if (is_Y_used) {
+-        VP8LGetCombinedEntropyUnrefined(X, Y, length, &bit_entropy, &stats);
+-      } else {
+-        VP8LGetEntropyUnrefined(X, length, &bit_entropy, &stats);
+-      }
+-    } else {
+-      if (is_Y_used) {
+-        VP8LGetEntropyUnrefined(Y, length, &bit_entropy, &stats);
+-      } else {
+-        memset(&stats, 0, sizeof(stats));
+-        stats.counts[0] = 1;
+-        stats.streaks[0][length > 3] = length;
+-        VP8LBitEntropyInit(&bit_entropy);
+-      }
+-    }
+-
+-    return BitsEntropyRefine(&bit_entropy) + FinalHuffmanCost(&stats);
+-  }
++    VP8LGetCombinedEntropyUnrefined(x + prefix, y + prefix, count,
++                                    &entropy, &stats);
++  }
++  AddZeroRun(&stats, prefix);
++  AddZeroRun(&stats, suffix);
++  return BitsEntropyRefine(&entropy) + FinalHuffmanCost(&stats);
+ }
+ 
+ // Estimates the Entropy + Huffman + other block overhead size cost.
+@@ -394,49 +413,35 @@
+     const VP8LHistogram* const a, const VP8LHistogram* const b,
+     int64_t cost_threshold_in, uint64_t* cost) {
+   const int palette_code_bits = a->palette_code_bits_;
+-  int trivial_at_end = 0;
+   const uint64_t cost_threshold = (uint64_t)cost_threshold_in;
+   assert(a->palette_code_bits_ == b->palette_code_bits_);
+   if (cost_threshold_in <= 0) return 0;
+-  *cost = GetCombinedEntropy(a->literal_, b->literal_,
+-                             VP8LHistogramNumCodes(palette_code_bits),
+-                             a->is_used_[0], b->is_used_[0], 0);
+-  *cost += (uint64_t)VP8LExtraCostCombined(a->literal_ + NUM_LITERAL_CODES,
+-                                           b->literal_ + NUM_LITERAL_CODES,
+-                                           NUM_LENGTH_CODES)
+-           << LOG_2_PRECISION_BITS;
++  // Each extra-bit cost is linear modulo uint32_t in the upstream DSP.
++  // Charge both before scoring channels so rejected merges can stop early.
++  *cost = ((uint64_t)(a->extra_length_ + b->extra_length_) +
++           (uint32_t)(a->extra_distance_ + b->extra_distance_))
++          << LOG_2_PRECISION_BITS;
+   if (*cost >= cost_threshold) return 0;
+ 
+-  if (a->trivial_symbol_ != VP8L_NON_TRIVIAL_SYM &&
+-      a->trivial_symbol_ == b->trivial_symbol_) {
+-    // A, R and B are all 0 or 0xff.
+-    const uint32_t color_a = (a->trivial_symbol_ >> 24) & 0xff;
+-    const uint32_t color_r = (a->trivial_symbol_ >> 16) & 0xff;
+-    const uint32_t color_b = (a->trivial_symbol_ >> 0) & 0xff;
+-    if ((color_a == 0 || color_a == 0xff) &&
+-        (color_r == 0 || color_r == 0xff) &&
+-        (color_b == 0 || color_b == 0xff)) {
+-      trivial_at_end = 1;
+-    }
+-  }
++  *cost += GetCombinedEntropy(a->literal_, b->literal_,
++                              VP8LHistogramNumCodes(palette_code_bits),
++                              a->used_bins_[0], b->used_bins_[0]);
++  if (*cost >= cost_threshold) return 0;
+ 
+   *cost += GetCombinedEntropy(a->red_, b->red_, NUM_LITERAL_CODES,
+-                              a->is_used_[1], b->is_used_[1], trivial_at_end);
++                              a->used_bins_[1], b->used_bins_[1]);
+   if (*cost >= cost_threshold) return 0;
+ 
+   *cost += GetCombinedEntropy(a->blue_, b->blue_, NUM_LITERAL_CODES,
+-                              a->is_used_[2], b->is_used_[2], trivial_at_end);
++                              a->used_bins_[2], b->used_bins_[2]);
+   if (*cost >= cost_threshold) return 0;
+ 
+   *cost += GetCombinedEntropy(a->alpha_, b->alpha_, NUM_LITERAL_CODES,
+-                              a->is_used_[3], b->is_used_[3], trivial_at_end);
++                              a->used_bins_[3], b->used_bins_[3]);
+   if (*cost >= cost_threshold) return 0;
+ 
+   *cost += GetCombinedEntropy(a->distance_, b->distance_, NUM_DISTANCE_CODES,
+-                              a->is_used_[4], b->is_used_[4], 0);
+-  *cost += (uint64_t)VP8LExtraCostCombined(a->distance_, b->distance_,
+-                                           NUM_DISTANCE_CODES)
+-           << LOG_2_PRECISION_BITS;
++                              a->used_bins_[4], b->used_bins_[4]);
+   if (*cost >= cost_threshold) return 0;
+ 
+   return 1;
+@@ -445,6 +450,11 @@
+ static WEBP_INLINE void HistogramAdd(const VP8LHistogram* const a,
+                                      const VP8LHistogram* const b,
+                                      VP8LHistogram* const out) {
++  for (int ch = 0; ch < 5; ++ch) {
++    out->used_bins_[ch] = UnionBins(a->used_bins_[ch], b->used_bins_[ch]);
++  }
++  out->extra_length_ = a->extra_length_ + b->extra_length_;
++  out->extra_distance_ = a->extra_distance_ + b->extra_distance_;
+   VP8LHistogramAdd(a, b, out);
+   out->trivial_symbol_ = (a->trivial_symbol_ == b->trivial_symbol_)
+                        ? a->trivial_symbol_
+@@ -528,16 +538,21 @@
+   uint32_t alpha_sym, red_sym, blue_sym;
+   const uint64_t alpha_cost =
+       PopulationCost(h->alpha_, NUM_LITERAL_CODES, &alpha_sym, &h->is_used_[3]);
++  h->extra_distance_ = VP8LExtraCost(h->distance_, NUM_DISTANCE_CODES);
++  h->extra_length_ =
++      VP8LExtraCost(h->literal_ + NUM_LITERAL_CODES, NUM_LENGTH_CODES);
+   const uint64_t distance_cost =
+       PopulationCost(h->distance_, NUM_DISTANCE_CODES, NULL, &h->is_used_[4]) +
+-      ((uint64_t)VP8LExtraCost(h->distance_, NUM_DISTANCE_CODES)
+-       << LOG_2_PRECISION_BITS);
++      ((uint64_t)h->extra_distance_ << LOG_2_PRECISION_BITS);
+   const int num_codes = VP8LHistogramNumCodes(h->palette_code_bits_);
++  h->used_bins_[0] = ActiveBins(h->literal_, num_codes);
++  h->used_bins_[1] = ActiveBins(h->red_, NUM_LITERAL_CODES);
++  h->used_bins_[2] = ActiveBins(h->blue_, NUM_LITERAL_CODES);
++  h->used_bins_[3] = ActiveBins(h->alpha_, NUM_LITERAL_CODES);
++  h->used_bins_[4] = ActiveBins(h->distance_, NUM_DISTANCE_CODES);
+   h->literal_cost_ =
+       PopulationCost(h->literal_, num_codes, NULL, &h->is_used_[0]) +
+-      ((uint64_t)VP8LExtraCost(h->literal_ + NUM_LITERAL_CODES,
+-                               NUM_LENGTH_CODES)
+-       << LOG_2_PRECISION_BITS);
++      ((uint64_t)h->extra_length_ << LOG_2_PRECISION_BITS);
+   h->red_cost_ =
+       PopulationCost(h->red_, NUM_LITERAL_CODES, &red_sym, &h->is_used_[1]);
+   h->blue_cost_ =
