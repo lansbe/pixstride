@@ -67,9 +67,11 @@ DEALINGS IN THE SOFTWARE.
 The Linux image rebuilds the Ubuntu source package corresponding to the installed
 `libwebp7`. Pixstride batches VP8 arithmetic output and skips repeated histogram
 populations during lossless encoding. The lossy encoder uses the quantizer’s
-empty-block flags for reconstruction and rate estimates. The horizontal rescaler
+empty-block flags for reconstruction and rate estimates. For fixed-quality lossy
+method 4 at qualities from 50 up to 100 exclusive, it scores nearby predictors
+after a preliminary squared-error comparison. The horizontal rescaler
 groups source samples while preserving fixed-point rounding. The Debian source and patches, Pixstride
-patch, build script, BSD license and patent grant accompany the library under
+patches, build script, BSD license and patent grant accompany the library under
 `/usr/share/doc/pixstride/webp/`. Ubuntu supplies the shared SharpYUV library.
 
 ## Native AVIF and HEIC codec libraries

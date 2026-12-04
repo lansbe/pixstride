@@ -1,5 +1,5 @@
 #!/bin/sh
-# Rebuild the installed Ubuntu libwebp source with the same bitstream arithmetic.
+# Rebuild the installed Ubuntu libwebp source with Pixstride’s encoder and rescaler changes.
 set -eu
 prefix=${1:-/opt/pixstride-codecs}
 script_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
@@ -16,7 +16,8 @@ apt_source install -y --no-install-recommends libwebp7
 version=$(dpkg-query -W -f='${source:Version}' libwebp7)
 apt_source source --download-only --only-source "libwebp=$version"
 dpkg-source -x ./*.dsc source
-(cd source && git apply "$script_dir/libwebp-encoder-work.patch")
+(cd source && git apply "$script_dir/libwebp-encoder-work.patch" &&
+    git apply "$script_dir/libwebp-prediction-search.patch")
 flags='-O3 -DNDEBUG -fno-semantic-interposition -flto=2'
 cmake -S source -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
     "-DCMAKE_C_FLAGS_RELEASE=$flags" '-DCMAKE_SHARED_LINKER_FLAGS=-flto=2 -Wl,-Bsymbolic-functions' \
@@ -31,6 +32,12 @@ cc -O2 -I source -ffunction-sections -fdata-sections -Wl,--gc-sections \
 cc -O2 -I source -ffunction-sections -fdata-sections -Wl,--gc-sections \
     "$script_dir/webp_rescaler_check.c" source/src/dsp/rescaler.c -o rescaler-check
 ./rescaler-check
+cc -O2 -Wall -Wextra -Werror -I source/src "$script_dir/webp_prediction_check.c" -L build -l:libwebp.so.7 -o prediction-check
+system=$(dpkg-query -L libwebp7 | awk '/\/libwebp\.so\.7$/ { print; exit }')
+test -f "$system"
+LD_PRELOAD="$system" ./prediction-check > system.webp
+LD_PRELOAD="$work/build/libwebp.so.7" ./prediction-check > private.webp
+cmp system.webp private.webp
 real=$(basename "$(readlink -f build/libwebp.so.7)")
 install -m 755 "build/$real" "$prefix/lib/$real"
 ln -sf "$real" "$prefix/lib/libwebp.so.7"
@@ -39,5 +46,5 @@ cp -a "$prefix/lib/$real" "$prefix/lib/libwebp.so.7" "$prefix/lib/pixstride-webp
 doc=/runtime/share/doc/pixstride/webp
 mkdir -p "$doc"
 cp ./*.dsc ./*.tar.* "$doc/"
-cp source/COPYING source/PATENTS "$script_dir/libwebp-encoder-work.patch" "$script_dir/webp_writer_check.c" "$script_dir/webp_rescaler_check.c" "$0" "$doc/"
-(cd "$doc" && sha256sum ./*.dsc ./*.tar.* libwebp-encoder-work.patch > SHA256SUMS)
+cp source/COPYING source/PATENTS "$script_dir/libwebp-encoder-work.patch" "$script_dir/libwebp-prediction-search.patch" "$script_dir/webp_prediction_check.c" "$script_dir/webp_writer_check.c" "$script_dir/webp_rescaler_check.c" "$0" "$doc/"
+(cd "$doc" && sha256sum ./*.dsc ./*.tar.* libwebp-encoder-work.patch libwebp-prediction-search.patch > SHA256SUMS)

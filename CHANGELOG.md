@@ -6,6 +6,8 @@ Notable changes are recorded here for users, following [Keep a Changelog](https:
 
 ### Added
 
+- Reduce CPU time for fixed-quality lossy WebP encoding by screening directional predictions before quantization. WebP bytes and ETags can change at qualities from 50 up to 100 exclusive.
+
 - Reconstruct the two independent PNG Paeth channels together for grayscale16 and grayscale-with-alpha input.
 
 - Consume groups of JPEG entropy symbols when cropping or decoding at one-eighth scale allows an entire AC block to be discarded.
