@@ -2311,3 +2311,94 @@ index 1400f85..38e32f6 100644
      external_deps += cairo_dep
      cfg_var.set('HAVE_RSVG', true)
      # CAIRO_FORMAT_RGBA128F added in cairo 1.17.2
+--- a/libvips/conversion/rot.c
++++ b/libvips/conversion/rot.c
+@@ -95,6 +95,34 @@
+ 
+ G_DEFINE_TYPE(VipsRot, vips_rot, VIPS_TYPE_CONVERSION);
+ 
++/* Copy packed pixels in small rectangles. Source runs for quarter turns
++ * are contiguous along output columns. Literal pixel sizes expose short
++ * copies without making any alignment assumptions. */
++static inline void
++rot_packed_quarter(const VipsPel *restrict src, VipsPel *restrict dst,
++    int w, int h, ptrdiff_t src_x, ptrdiff_t src_y, ptrdiff_t dst_y, int ps)
++{
++    for (int top = 0; top < h; top += 16) {
++        int bh = VIPS_MIN(16, h - top);
++        for (int left = 0; left < w; left += 16) {
++            int bw = VIPS_MIN(16, w - left);
++            for (int x = left; x < left + bw; ++x) {
++                const VipsPel *in = src + x * src_x + top * src_y;
++                VipsPel *out = dst + x * ps + top * dst_y;
++                for (int y = 0; y < bh; ++y)
++                    memcpy(out + y * dst_y, in + y * src_y, ps);
++            }
++        }
++    }
++}
++
++static inline void
++rot_packed_half(const VipsPel *restrict src, VipsPel *restrict dst, int w, int ps)
++{
++    for (int x = 0; x < w; ++x)
++        memcpy(dst + x * ps, src + (w - 1 - x) * ps, ps);
++}
++
+ static int
+ vips_rot90_gen(VipsRegion *out_region,
+ 	void *seq, void *a, void *b, gboolean *stop)
+@@ -132,6 +160,19 @@
+ 	ps = VIPS_IMAGE_SIZEOF_PEL(in);
+ 	ls = VIPS_REGION_LSKIP(ir);
+ 
++	if (ps == 1 || ps == 3 || ps == 4) {
++		const VipsPel *src = VIPS_REGION_ADDR(ir, need.left, need.top + need.height - 1);
++		VipsPel *dst = VIPS_REGION_ADDR(out_region, le, to);
++		const ptrdiff_t stride = VIPS_REGION_LSKIP(out_region);
++		if (ps == 1)
++			rot_packed_quarter(src, dst, r->width, r->height, -(ptrdiff_t)ls, ps, stride, 1);
++		else if (ps == 3)
++			rot_packed_quarter(src, dst, r->width, r->height, -(ptrdiff_t)ls, ps, stride, 3);
++		else
++			rot_packed_quarter(src, dst, r->width, r->height, -(ptrdiff_t)ls, ps, stride, 4);
++		return 0;
++	}
++
+ 	/* Rotate the bit we now have.
+ 	 */
+ 	for (y = to; y < bo; y++) {
+@@ -206,6 +247,13 @@
+ 			need.left + need.width - 1,
+ 			need.top + need.height - (y - to) - 1);
+ 
++		if (ps == 1 || ps == 3 || ps == 4) {
++			const VipsPel *first = p - (ptrdiff_t)(r->width - 1) * ps;
++			if (ps == 1) rot_packed_half(first, q, r->width, 1);
++			else if (ps == 3) rot_packed_half(first, q, r->width, 3);
++			else rot_packed_half(first, q, r->width, 4);
++			continue;
++		}
+ 		/* Blap across!
+ 		 */
+ 		for (x = le; x < ri; x++) {
+@@ -256,6 +304,19 @@
+ 	 */
+ 	ps = VIPS_IMAGE_SIZEOF_PEL(in);
+ 	ls = VIPS_REGION_LSKIP(ir);
++
++	if (ps == 1 || ps == 3 || ps == 4) {
++		const VipsPel *src = VIPS_REGION_ADDR(ir, need.left + need.width - 1, need.top);
++		VipsPel *dst = VIPS_REGION_ADDR(out_region, le, to);
++		const ptrdiff_t stride = VIPS_REGION_LSKIP(out_region);
++		if (ps == 1)
++			rot_packed_quarter(src, dst, r->width, r->height, (ptrdiff_t)ls, -ps, stride, 1);
++		else if (ps == 3)
++			rot_packed_quarter(src, dst, r->width, r->height, (ptrdiff_t)ls, -ps, stride, 3);
++		else
++			rot_packed_quarter(src, dst, r->width, r->height, (ptrdiff_t)ls, -ps, stride, 4);
++		return 0;
++	}
+ 
+ 	/* Rotate the bit we now have.
+ 	 */

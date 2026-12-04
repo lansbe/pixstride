@@ -6,6 +6,8 @@ Notable changes are recorded here for users, following [Keep a Changelog](https:
 
 ### Added
 
+- Exchange red and blue channels in packed BMP strips using NEON on ARM.
+- Retain only the alpha rows still needed by supported WebP decoder outputs and rotate packed native pixel regions in blocks.
 - Reuse distances between neighboring palette entries when dithering indexed output.
 - Package the Linux HTTP service and its native codec worker as separate executables to reduce peak memory.
 - Load librsvg when a native SVG request first needs it, reducing worker memory for raster and simple geometry inputs.

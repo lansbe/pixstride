@@ -13,3 +13,4 @@ scripts/libwebp-tile-entropy.patch whitespace=-blank-at-eol
 scripts/libwebp-histogram-ranges.patch whitespace=-blank-at-eol
 scripts/libwebp-lossless-clustering.patch whitespace=-blank-at-eol
 scripts/libwebp-planar-rescaler.patch whitespace=-blank-at-eol
+scripts/libwebp-alpha-rows.patch whitespace=-blank-at-eol

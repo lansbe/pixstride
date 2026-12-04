@@ -2,6 +2,55 @@
  * them in final BMP row order while earlier graph regions can be released. */
 #include <vips/vips.h>
 
+#if defined(__ARM_NEON)
+#include <arm_neon.h>
+#endif
+
+/* BGR/BGRA input and RGB/RGBA output use the same red/blue exchange.
+ * The validated unpacked strips never overlap, including for 32-bit BMPs
+ * whose fourth channel is padding. */
+static inline void swap_channels(const unsigned char *restrict src,
+    unsigned char *restrict dst, int pixels, int input_bands, int output_bands)
+{
+#if defined(__ARM_NEON)
+    for (; pixels >= 16; pixels -= 16) {
+        uint8x16x3_t rgb;
+        if (input_bands == 3) {
+            const uint8x16x3_t bgr = vld3q_u8(src);
+            rgb.val[0] = bgr.val[2];
+            rgb.val[1] = bgr.val[1];
+            rgb.val[2] = bgr.val[0];
+        } else {
+            uint8x16x4_t bgra = vld4q_u8(src);
+            const uint8x16_t blue = bgra.val[0];
+            bgra.val[0] = bgra.val[2];
+            bgra.val[2] = blue;
+            if (output_bands == 4) {
+                vst4q_u8(dst, bgra);
+                src += 64;
+                dst += 64;
+                continue;
+            }
+            rgb.val[0] = bgra.val[0];
+            rgb.val[1] = bgra.val[1];
+            rgb.val[2] = bgra.val[2];
+        }
+        vst3q_u8(dst, rgb);
+        src += 16 * input_bands;
+        dst += 48;
+    }
+#endif
+    for (int x = 0; x < pixels; ++x) {
+        dst[0] = src[2];
+        dst[1] = src[1];
+        dst[2] = src[0];
+        if (output_bands == 4)
+            dst[3] = src[3];
+        src += input_bands;
+        dst += output_bands;
+    }
+}
+
 typedef struct {
     unsigned char *raster;
     size_t stride;
@@ -19,15 +68,10 @@ static int write_strip(VipsRegion *region, VipsRect *area, void *context)
     for (int y = area->top; y < VIPS_RECT_BOTTOM(area); y++) {
         const unsigned char *restrict src = VIPS_REGION_ADDR(region, 0, y);
         unsigned char *restrict dst = rows->raster + (rows->height - 1 - y) * rows->stride;
-        if (rows->bands == 3) {
-            for (int x = 0; x < rows->width; x++, src += 3, dst += 3) {
-                dst[0] = src[2]; dst[1] = src[1]; dst[2] = src[0];
-            }
-        } else {
-            for (int x = 0; x < rows->width; x++, src += 4, dst += 4) {
-                dst[0] = src[2]; dst[1] = src[1]; dst[2] = src[0]; dst[3] = src[3];
-            }
-        }
+        if (rows->bands == 3)
+            swap_channels(src, dst, rows->width, 3, 3);
+        else
+            swap_channels(src, dst, rows->width, 4, 4);
     }
     rows->next += area->height;
     return 0;
@@ -62,19 +106,12 @@ static int read_bmp_rows(VipsRegion *out, void *seq, void *a, void *b, gboolean 
         const unsigned char *restrict p = src->raster + row * src->stride +
             (size_t) area->left * src->channels;
         unsigned char *restrict q = VIPS_REGION_ADDR(out, area->left, y);
-        if (src->channels == 3) {
-            for (int x = 0; x < area->width; x++, p += 3, q += 3) {
-                q[0] = p[2]; q[1] = p[1]; q[2] = p[0];
-            }
-        } else if (src->bands == 4) {
-            for (int x = 0; x < area->width; x++, p += 4, q += 4) {
-                q[0] = p[2]; q[1] = p[1]; q[2] = p[0]; q[3] = p[3];
-            }
-        } else {
-            for (int x = 0; x < area->width; x++, p += 4, q += 3) {
-                q[0] = p[2]; q[1] = p[1]; q[2] = p[0];
-            }
-        }
+        if (src->channels == 3)
+            swap_channels(p, q, area->width, 3, 3);
+        else if (src->bands == 4)
+            swap_channels(p, q, area->width, 4, 4);
+        else
+            swap_channels(p, q, area->width, 4, 3);
     }
     return 0;
 }
