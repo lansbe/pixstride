@@ -1,0 +1,35 @@
+--- a/jdhuff.c
++++ b/jdhuff.c
+@@ -733,7 +733,11 @@
+       unsigned entry = (unsigned)table->lookup[peek];
+       unsigned length = entry >> HUFF_LOOKAHEAD;
+       unsigned size = entry & 15, run = (entry >> 4) & 15;
+-      if (length > HUFF_LOOKAHEAD || used + length + size > AC_SKIP_BITS) break;
++      /* Magnitude bits of a discarded coefficient have no value to store.
++       * Its Huffman code must fit in the prefix. Up to 16 total bits are
++       * always present after FILL_BIT_BUFFER_FAST, also on 32-bit builds. */
++      if (length > HUFF_LOOKAHEAD || used + length > AC_SKIP_BITS ||
++          used + length + size > 16) break;
+       used += length + size;
+       if (size == 0 && run != 15) {
+         end = 1;
+@@ -741,7 +745,7 @@
+       }
+       positions += run + 1;
+     }
+-    table->ac_skip[key] = (unsigned short)(used | (end << 4) | (positions << 5));
++    table->ac_skip[key] = (unsigned short)(used | (end << 5) | (positions << 6));
+   }
+   table->ac_skip_ready = TRUE;
+ }
+@@ -852,8 +856,8 @@
+         if (actbl->ac_skip_ready) {
+           FILL_BIT_BUFFER_FAST
+           unsigned entry = actbl->ac_skip[PEEK_BITS(AC_SKIP_BITS)];
+-          unsigned nbits = entry & 15, end = entry & 16;
+-          int next = k + (int)(entry >> 5);
++          unsigned nbits = entry & 31, end = entry & 32;
++          int next = k + (int)(entry >> 6);
+           if (nbits && (next < DCTSIZE2 || (next == DCTSIZE2 && !end))) {
+             DROP_BITS(nbits);
+             if (end) break;
