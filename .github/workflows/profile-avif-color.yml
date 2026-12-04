@@ -1,0 +1,30 @@
+name: Compare planar AVIF color conversion on AMD64
+on:
+  push:
+    branches: [codex/v32-native-avif-color]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  profile:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Verify each channel layout and time both implementations
+        run: |
+          d="$RUNNER_TEMP/profile"
+          mkdir -p "$d"
+          lscpu >"$d/environment.txt"
+          cc --version >>"$d/environment.txt"
+          cc -O3 -Wall -Werror .github/checks/avif-color/{measure,original,trial}.c -o "$RUNNER_TEMP/measure"
+          taskset -c "$(python3 -c 'import os;print(min(os.sched_getaffinity(0)))')" "$RUNNER_TEMP/measure" >"$d/timings.txt"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: avif-color-amd64
+          path: ${{ runner.temp }}/profile
+          if-no-files-found: error
+          retention-days: 30
