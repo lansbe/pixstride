@@ -37,6 +37,8 @@
 !/.github/checks/abi/abi_check.c
 !/.github/checks/abi/avif_decoder.c
 !/.github/checks/abi/webp_writer_check.c
+!/.github/checks/abi/webp_prediction_check.c
+!/.github/checks/abi/webp_tile_entropy_check.c
 !/.github/checks/abi/jpeg_refinement_check.c
 !/.github/checks/abi/webp_rescaler_check.c
 !/.github/checks/abi/heif_regions.c
@@ -49,6 +51,8 @@
 !.github/checks/abi/aom_matrix_check.c
 !scripts/libheif-dav1d-threads.patch
 !scripts/libwebp-encoder-work.patch
+!scripts/libwebp-prediction-search.patch
+!scripts/libwebp-tile-entropy.patch
 !scripts/build_native_webp.sh
 !scripts/build_native_jpeg.sh
 !scripts/jpeg_refinement_mask.h
