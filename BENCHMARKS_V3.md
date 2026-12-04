@@ -86,6 +86,10 @@ In a separate direct comparison against pinned imgproxy, 44 of 60 former CPU-onl
 
 The 136 retained shards recorded 979,200 timed responses. Among 2,200 workloads with all twelve comparisons, 1,717 passed jointly. Of 604 former CPU-only failures with complete observations, 418 passed jointly. Across all 2,400 workloads observed, at least 524 distinct cases missed a criterion, setting the maximum possible full-catalog score at 9,476/10,000. Collection stopped once this ruled out 95%. [Per-case witnesses and raw observations](benchmarks/results/v3/interim-8db3114) · [Native campaign](https://github.com/lansbe/pixstride/actions/runs/47259410554)
 
+### Native measurements for candidate `b3fa591`
+
+The 152 retained shards contain 1,094,400 timed responses. Among 2,400 workloads with all twelve comparisons, 1,948 passed jointly. Of 668 former CPU-only failures with complete observations, 522 passed jointly. Across 2,700 workloads observed, 505 distinct cases missed a criterion, setting the maximum possible full-catalog score at 9,495/10,000. [Loss witnesses and raw observations](benchmarks/results/v3/interim-b3fa591) · [Native campaign](https://github.com/lansbe/pixstride/actions/runs/47265030777)
+
 ### SVG and grayscale PNG measurements for candidate `3238436`
 
 On ARM64, 9,960 of 10,000 outputs met the frozen pixel budgets. The candidate corrected five SVG cases. Fourteen SVG responses changed, and all 624 SVG and 624 grayscale16 PNG requests produced the same bytes on both routing modes. Across the 14 changed SVGs, median CPU and latency fell 71.32% and 69.95% against `b3fa591`, while peak RAM rose 0.80 MiB in the median pair. Across 40 grayscale16 cases, median CPU fell 1.23% and median peak RAM fell 0.08 MiB. [CPU batches, latency samples, peak RAM and pixel comparisons](benchmarks/results/v3/diagnostic-3238436/measurements.json)
@@ -105,6 +109,10 @@ Across 32 signed lossless WebP workloads on ARM64, median CPU per request fell 7
 ### JPEG and lossless WebP measurements for candidate `baebd92`
 
 On ARM64, relative to `466e3f8`, median CPU per request fell 7.76% across 48 sequential JPEG inputs and 7.56% across 32 lossless WebP outputs. Median HTTP latency fell 7.45% and 8.50% respectively. The full signed catalog produced two changed responses, both pixel-exact against imgproxy, bringing the pixel pass count to 9,961. Both routing modes agreed on all 3,490 workloads with JPEG inputs or WebP outputs. A separate direct comparison with pinned imgproxy passed all seven metrics in 51 of the 60 tracked CPU-blocked workloads on one ARM64 repetition (4,320 timed responses). [Raw timings and hashes](benchmarks/results/v3/diagnostic-baebd92/measurements.json) · [Native V3 campaign](https://github.com/lansbe/pixstride/actions/runs/47278961745)
+
+### Grayscale and indexed-color measurements for candidate `d629b8a`
+
+On ARM64, relative to `baebd92`, median CPU per request fell 2.29% on 88 grayscale workloads and 4.03% on 60 palette-quantization workloads. Median HTTP latency fell 2.57% and 3.74% respectively. All 10,000 signed responses matched R25 byte for byte and 9,961 met their pixel budgets. Both routing modes agreed on all 2,120 affected workloads. The separate direct ARM64 comparison passed jointly in 45 of the 60 previously CPU-blocked workloads, versus 51 for R25. Each total covers one repetition of both modes. [Raw measurements](benchmarks/results/v3/diagnostic-d629b8a/measurements.json) · [Native pilot](https://github.com/lansbe/pixstride/actions/runs/47280069955)
 
 ## Historical resource qualification in protocol 3.1
 
