@@ -134,6 +134,10 @@ Across 112 signed WebP workloads on ARM64, median CPU per request fell 2.27% and
 
 The R27 native pilot passed jointly in 6 of 8 cases in one repetition on both architectures and routes. CPU qualified in 6, RAM in 7, and both latency percentiles, swap, disk reads and disk writes in all 8. Independent replay reproduced the hosted report for all 1,152 timed responses. [Native pilot archive](benchmarks/results/v3/diagnostic-fa9fd8b/native-pilot)
 
+### Native measurements for candidate `fa9fd8b`
+
+The 173 retained shards contain 1,245,576 timed responses. Among 2,700 workloads with all twelve comparisons, 2,240 passed jointly. Of 752 former CPU-only failures with complete observations, 615 passed jointly. Across 3,000 workloads observed, 508 distinct cases missed a criterion, setting the maximum possible full-catalog score at 9,492/10,000. [Loss witnesses and raw observations](benchmarks/results/v3/interim-fa9fd8b) · [Native campaign](https://github.com/lansbe/pixstride/actions/runs/47289097108)
+
 ### Production measurements for candidate `a8d533b`
 
 On ARM64, `a8d533b` reduced median CPU per request by 3.32%, median HTTP latency by 3.42% and median peak memory by 1.29 MiB across 139 selected workloads compared with `fa9fd8b`. The 32 lossless WebP encodes used 34.43% less CPU at the median. Across both routes of the 10,000-case catalog, 42 lossless WebP responses changed their bitstream. All 10,000 retained the preceding revision's decoded pixels, and 9,961 met the fixed imgproxy pixel budgets. In a separate ARM64 repetition against pinned imgproxy, 42/60 previously CPU-blocked workloads passed jointly on both routes, compared with 47/60 on the preceding build. [Measurements, pixel comparisons and image identities](benchmarks/results/v3/diagnostic-a8d533b/measurements.json) · [Native pilot](https://github.com/lansbe/pixstride/actions/runs/47290459351) · [Full native campaign](https://github.com/lansbe/pixstride/actions/runs/47293570253)
