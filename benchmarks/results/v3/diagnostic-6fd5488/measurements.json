@@ -1,0 +1,144 @@
+{
+  "candidate_revision": "6fd5488977883fd56709ba1a43733d2c5187829b",
+  "baseline_revision": "6e825652e108a3f8bb4e4654c59a95e9ebeaddf2",
+  "candidate_arm64": "sha256:9fe4f6a534e15a41ccff4ed3ab8d79af0f816007aee7f711d2feb0428a72bcb5",
+  "baseline_arm64": "sha256:a1913757b8b61e990b9eeb169b0f1e30e27d4c3107f30b9b2b4418d2456017c2",
+  "imgproxy": "darthsim/imgproxy:v4.0.25@sha256:cad8bfc8031d75efaeab622454f62a3e10dd1fe3a21056d40ab67aed812388cb",
+  "catalog_sha256": "8af20ebd9bf58d50ade8876ee214e81b19405dbab6a4d6fbeebe7df47d0490ca",
+  "protocol": "3.2",
+  "catalog_responses": 10000,
+  "prior_catalog": "../diagnostic-6e82565/measurements.json",
+  "pixel_qualified_cases": 9961,
+  "route_hash_order": [
+    "r36_default",
+    "r36_native"
+  ],
+  "route_workloads": 10000,
+  "both_routes": {
+    "file": "both-routes.json.gz",
+    "uncompressed_sha256": "1bafc847846776826d294836b98c42296e4d89be6ddbfbfb9a99e908ef304828"
+  },
+  "quality_method": "Both R36 routes were requested afresh. For identical encoded bytes the prior pixel comparison against the pinned reference is retained.",
+  "paired": {
+    "file": "paired-timing.json.gz",
+    "uncompressed_sha256": "ff7e68b64ed9ae028c44465cb6d083009bf1656c3b4ea7023c58eb82d512f81a"
+  },
+  "paired_groups": {
+    "r36-page-timing": {
+      "cases": 97,
+      "cpu_reduction_percent": 1.3290290944753202,
+      "latency_reduction_percent": 0.6829879274286244,
+      "peak_reduction_mib": 0.0546875
+    },
+    "source-timing-diagram-rgb": {
+      "cases": 30,
+      "cpu_reduction_percent": 1.4711328831850445,
+      "latency_reduction_percent": 1.0178165729150535,
+      "peak_reduction_mib": -0.18359375
+    },
+    "r36-production-sample": {
+      "cases": 139,
+      "cpu_reduction_percent": 1.2564566824213586,
+      "latency_reduction_percent": 0.6829879274286244,
+      "peak_reduction_mib": -0.0078125
+    }
+  },
+  "paired_method": "Two fresh ARM64 services. Per case and implementation two warmups then six alternating batches of four requests. CPU and memory are cgroup counters. Relative to the R35 production package.",
+  "imgproxy_diagnostic": {
+    "file": {
+      "file": "direct-imgproxy.json.gz",
+      "uncompressed_sha256": "9f3ad75c0dd0248d26c6a4ca0b6ba6e2e685718d5b49367a3a7f6a87130c9c49"
+    },
+    "total": 60,
+    "all_metrics": 48,
+    "timed_responses": 4320,
+    "failure_metrics": {
+      "peak_memory": 10,
+      "cpu_per_request": 2
+    },
+    "groups": {
+      "progressive": {
+        "ids": [
+          "v3-s2-earth-progressive-avif-quality-1",
+          "v3-s5-earth-progressive-force-1",
+          "v3-s2-earth-progressive-smart-fill-3",
+          "v3-s2-earth-progressive-dpr-1",
+          "v3-s2-earth-progressive-smart-fill-4",
+          "v3-s6-earth-progressive-avif-quality-4",
+          "v3-s4-earth-progressive-gravity-fill-3",
+          "v3-s6-earth-progressive-asymmetric-padding-2",
+          "v3-s4-earth-progressive-avif-quality-2",
+          "v3-s5-earth-progressive-offset-fill-2",
+          "v3-s5-earth-progressive-blur-sharpen-3",
+          "v3-s2-earth-progressive-fractional-crop-3",
+          "v3-s5-earth-progressive-webp-quality-1",
+          "v3-s5-earth-progressive-offset-fill-3",
+          "v3-s4-earth-progressive-sharpen-2",
+          "v3-s3-earth-progressive-avif-quality-1"
+        ],
+        "joint_wins": 12
+      },
+      "sequential": {
+        "ids": [
+          "v3-s5-photo-jpeg-offset-canvas-4",
+          "v3-s4-oriented-jpeg-gravity-fill-2",
+          "v3-s5-photo-jpeg-jpeg-quality-3",
+          "v3-s5-oriented-jpeg-gravity-fill-1",
+          "v3-s2-oriented-jpeg-fractional-crop-4",
+          "v3-s4-oriented-jpeg-dpr-1",
+          "v3-s6-photo-jpeg-asymmetric-padding-3",
+          "v3-s5-photo-jpeg-jpeg-quality-2",
+          "v3-s4-oriented-jpeg-rotated-resize-1",
+          "v3-s1-photo-jpeg-smart-fill-1",
+          "v3-s6-photo-jpeg-rotated-resize-2",
+          "v3-s4-oriented-jpeg-gravity-fill-4",
+          "v3-s3-oriented-jpeg-force-4",
+          "v3-s2-photo-jpeg-long-chain-4",
+          "v3-s3-photo-jpeg-offset-fill-2",
+          "v3-s2-oriented-jpeg-pixelate-4"
+        ],
+        "joint_wins": 10
+      },
+      "avif": {
+        "ids": [
+          "v3-s4-indexed-palette-avif-quality-4",
+          "v3-s6-panorama-lossy-canvas-4",
+          "v3-s1-texture-lossless-offset-fill-3",
+          "v3-s4-texture-lossless-fractional-crop-3",
+          "v3-s5-texture-lossless-long-chain-4",
+          "v3-s4-diagram-rgb-force-3",
+          "v3-s4-texture-lossless-filtered-canvas-4",
+          "v3-s3-diagram-rgb-avif-quality-3",
+          "v3-s4-animated-gif-fractional-crop-3",
+          "v3-s4-diagram-rgb-framed-crop-3",
+          "v3-s3-alpha-webp-offset-canvas-4",
+          "v3-s6-texture-lossless-smart-fill-4",
+          "v3-s2-panorama-lossy-sharpen-3",
+          "v3-s3-vector-curves-mirror-resize-4",
+          "v3-s2-alpha-webp-sharpen-1",
+          "v3-s5-oriented-jpeg-anisotropic-zoom-3"
+        ],
+        "joint_wins": 16
+      },
+      "webp": {
+        "ids": [
+          "v3-s5-animated-gif-webp-quality-2",
+          "v3-s3-diagram-rgb-blur-sharpen-4",
+          "v3-s4-photo-tiff-sharpen-3",
+          "v3-s1-poster-bmp-smart-fill-3",
+          "v3-s2-vector-curves-asymmetric-padding-2",
+          "v3-s5-gradient-alpha-webp-quality-3",
+          "v3-s5-animated-gif-pixelate-2",
+          "v3-s5-indexed-palette-pixelate-4",
+          "v3-s1-vector-curves-blur-1",
+          "v3-s6-oriented-jpeg-offset-fill-2",
+          "v3-s3-vector-curves-focus-fill-3",
+          "v3-s4-animated-gif-pixelate-3"
+        ],
+        "joint_wins": 10
+      }
+    },
+    "scope": "One ARM64 repetition on both signed routes for the same 60 formerly CPU-blocked workloads."
+  },
+  "native_pilot": "https://github.com/lansbe/pixstride/actions/runs/47344895814"
+}

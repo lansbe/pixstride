@@ -198,6 +198,12 @@ The package decodes short sequential JPEG DC differences in one lookup and reuse
 
 In a separate ARM64 repetition against pinned imgproxy, 50 of the 60 former CPU-only failures passed every criterion on both routes. The direct sample retained 4,320 timed responses. R34 passed 48 on the same selection. [Case measurements and response hashes](benchmarks/results/v3/diagnostic-6e82565/measurements.json) · [Native pilot](https://github.com/lansbe/pixstride/actions/runs/47338168108) · [Full native campaign](https://github.com/lansbe/pixstride/actions/runs/47340227903)
 
+### Large worker responses and RGB runs for candidate `6fd5488`
+
+The worker can loan immutable response pages until the parent has copied them. Sparse RGB runs use repeated packed colors. Across 139 paired ARM64 cases, median CPU per request was 1.26% lower, latency was 0.68% lower and peak RAM was 0.01 MiB higher relative to R35. Both signed routes reproduced R35's encoded bytes on all 10,000 inputs. Of those, 9,961 met the frozen pixel budgets against imgproxy.
+
+In a separate ARM64 repetition against pinned imgproxy, 48 of the 60 former CPU-only failures passed every criterion on both routes. The direct sample retained 4,320 timed responses. R35 passed 50 on the same selection. R36 had ten peak-RAM failures and two CPU failures. [Case measurements and response hashes](benchmarks/results/v3/diagnostic-6fd5488/measurements.json) · [Native pilot](https://github.com/lansbe/pixstride/actions/runs/47344895814)
+
 ## Historical resource qualification in protocol 3.1
 
 Each of the 10,000 cases gets one vote. Pixstride must return a valid image within the frozen pixel budgets in all 12 comparisons (two architectures, two routing modes, three repetitions). The target is more than 90%, or at least 9,001 cases, **for every metric and for the same cases across all metrics**.
