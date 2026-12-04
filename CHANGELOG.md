@@ -6,6 +6,7 @@ Notable changes are recorded here for users, following [Keep a Changelog](https:
 
 ### Added
 
+- Reduce WebP work during horizontal downscaling and skip inverse transforms and coefficient scans for empty quantized blocks.
 - Decode highly compressed static RGBA PNGs in strips, retaining repeated scanlines and color runs until the requested region is rendered.
 - Reuse the input allocation when decoding large opaque indexed PNGs with uncompressed DEFLATE blocks.
 - Downsample large opaque indexed PNGs directly from palette entries during vertical box reduction.

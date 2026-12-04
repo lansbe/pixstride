@@ -36,6 +36,7 @@
 !/.github/checks/abi/abi_check.c
 !/.github/checks/abi/avif_decoder.c
 !/.github/checks/abi/webp_writer_check.c
+!/.github/checks/abi/webp_rescaler_check.c
 !/.github/checks/abi/heif_regions.c
 !/.github/checks/abi/abi_harness.rs
 !/.github/checks/abi/abi_probe_tests.rs

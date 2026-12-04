@@ -28,6 +28,9 @@ cmake --build build --target webp --parallel 2
 cc -O2 -I source -ffunction-sections -fdata-sections -Wl,--gc-sections \
     "$script_dir/webp_writer_check.c" source/src/utils/bit_writer_utils.c source/src/utils/utils.c -o writer-check
 ./writer-check
+cc -O2 -I source -ffunction-sections -fdata-sections -Wl,--gc-sections \
+    "$script_dir/webp_rescaler_check.c" source/src/dsp/rescaler.c -o rescaler-check
+./rescaler-check
 real=$(basename "$(readlink -f build/libwebp.so.7)")
 install -m 755 "build/$real" "$prefix/lib/$real"
 ln -sf "$real" "$prefix/lib/libwebp.so.7"
@@ -36,5 +39,5 @@ cp -a "$prefix/lib/$real" "$prefix/lib/libwebp.so.7" "$prefix/lib/pixstride-webp
 doc=/runtime/share/doc/pixstride/webp
 mkdir -p "$doc"
 cp ./*.dsc ./*.tar.* "$doc/"
-cp source/COPYING source/PATENTS "$script_dir/libwebp-encoder-work.patch" "$script_dir/webp_writer_check.c" "$0" "$doc/"
+cp source/COPYING source/PATENTS "$script_dir/libwebp-encoder-work.patch" "$script_dir/webp_writer_check.c" "$script_dir/webp_rescaler_check.c" "$0" "$doc/"
 (cd "$doc" && sha256sum ./*.dsc ./*.tar.* libwebp-encoder-work.patch > SHA256SUMS)

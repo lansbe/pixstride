@@ -11,7 +11,7 @@ RUN --network=none export PKG_CONFIG_PATH=/opt/pixstride-codecs/lib/pkgconfig LD
     && cc -std=c11 -Wall -Wextra -Werror /tmp/avif_decoder.c $(pkg-config --cflags --libs libheif) -o /tmp/avif_decoder \
     && /tmp/avif_decoder /tmp/decoder-probe.avif && rm /tmp/avif_decoder /tmp/decoder-probe.avif
 
-COPY scripts/build_native_webp.sh scripts/libwebp-encoder-work.patch .github/checks/abi/webp_writer_check.c /usr/local/bin/
+COPY scripts/build_native_webp.sh scripts/libwebp-encoder-work.patch .github/checks/abi/webp_writer_check.c .github/checks/abi/webp_rescaler_check.c /usr/local/bin/
 RUN sh /usr/local/bin/build_native_webp.sh /opt/pixstride-codecs
 
 FROM ubuntu:26.04@sha256:d66b366dac61b575bee2aef07e9c26e8070096fbe84a3d4d3eb0da069b5d76db AS vips-build
