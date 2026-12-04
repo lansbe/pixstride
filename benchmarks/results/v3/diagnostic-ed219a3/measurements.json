@@ -1,0 +1,95 @@
+{
+  "baseline_revision": "3238436d782fac8240fd73dd7494fb2c1567f053",
+  "candidate_revision": "ed219a30592f2995c2d2d8b11b88995573f0c497",
+  "catalog_sha256": "8af20ebd9bf58d50ade8876ee214e81b19405dbab6a4d6fbeebe7df47d0490ca",
+  "arm64_images": [
+    "sha256:581e7fb1734f524b12bb9d954c763a84ae83184d661e3ccc3c48a1b46225371a",
+    "sha256:4cf594863659be94ea8b1815e212a3abf8ff78dc4e6fac52895705efdebf33c0"
+  ],
+  "benchmark_method": "Signed HTTP on Linux ARM64 in the forced-native route. Two fresh services per case share the same two VM cores. A separate client core warms each twice and records six alternating four-request batches. Percentages are medians of paired per-case reductions.",
+  "selected_previous_failures": 52,
+  "changed_catalog_responses": 1682,
+  "pixel_qualified_cases": 9960,
+  "pixel_failures": [
+    "v3-s1-animated-gif-webp-quality-4",
+    "v3-s1-diagram-rgb-webp-quality-4",
+    "v3-s1-indexed-palette-webp-quality-4",
+    "v3-s1-poster-bmp-webp-quality-4",
+    "v3-s1-texture-lossless-webp-quality-4",
+    "v3-s1-vector-curves-avif-quality-1",
+    "v3-s1-vector-curves-webp-quality-4",
+    "v3-s2-animated-gif-webp-quality-4",
+    "v3-s2-diagram-rgb-webp-quality-4",
+    "v3-s2-indexed-palette-webp-quality-4",
+    "v3-s2-poster-bmp-webp-quality-4",
+    "v3-s2-texture-lossless-webp-quality-4",
+    "v3-s2-vector-curves-avif-quality-2",
+    "v3-s2-vector-curves-sharpen-1",
+    "v3-s2-vector-curves-webp-quality-4",
+    "v3-s3-animated-gif-webp-quality-4",
+    "v3-s3-diagram-rgb-webp-quality-4",
+    "v3-s3-indexed-palette-webp-quality-4",
+    "v3-s3-poster-bmp-webp-quality-4",
+    "v3-s3-texture-lossless-webp-quality-4",
+    "v3-s3-vector-curves-avif-quality-1",
+    "v3-s3-vector-curves-webp-quality-4",
+    "v3-s4-animated-gif-webp-quality-4",
+    "v3-s4-diagram-rgb-webp-quality-4",
+    "v3-s4-indexed-palette-webp-quality-4",
+    "v3-s4-poster-bmp-webp-quality-4",
+    "v3-s4-texture-lossless-webp-quality-4",
+    "v3-s4-vector-curves-avif-quality-1",
+    "v3-s5-animated-gif-webp-quality-4",
+    "v3-s5-diagram-rgb-webp-quality-4",
+    "v3-s5-indexed-palette-webp-quality-4",
+    "v3-s5-oriented-jpeg-sharpen-4",
+    "v3-s5-poster-bmp-webp-quality-4",
+    "v3-s5-texture-lossless-webp-quality-4",
+    "v3-s6-animated-gif-webp-quality-4",
+    "v3-s6-diagram-rgb-webp-quality-4",
+    "v3-s6-indexed-palette-webp-quality-4",
+    "v3-s6-poster-bmp-webp-quality-4",
+    "v3-s6-texture-lossless-webp-quality-4",
+    "v3-thin-panorama"
+  ],
+  "new_pixel_failures": [],
+  "full_catalog_pixel_checks": {
+    "file": "r23-pixels.json.gz",
+    "uncompressed_sha256": "99dab89108025dfeaab6fc1e2536e8e17e9ad06c02eb6d6cd9ea874d291a81ff"
+  },
+  "previous_pixel_checks": "../diagnostic-3238436/r22-pixels.json.gz",
+  "both_routes": {
+    "file": "webp-both-routes.json.gz",
+    "uncompressed_sha256": "2315cc083a4b909c1292b80ea0bedbcb09cc530d655f10e70350a447f207e196"
+  },
+  "both_route_hash_order": [
+    "r22_default",
+    "r23_default",
+    "r22_native",
+    "r23_native"
+  ],
+  "paired_timing": {
+    "file": "webp-timing.json.gz",
+    "uncompressed_sha256": "50d24089d721325d684f24fcb3c1f47d7051c8a0c8a0b3741a625a93782bdc9b"
+  },
+  "median_cpu_reduction_percent": 10.346887534894039,
+  "median_latency_reduction_percent": 9.34289883114966,
+  "median_peak_ram_reduction_mib": 0.0,
+  "holdout": {
+    "method": "288 additional signed WebP requests over 16 source families and two sizes. Reference imgproxy, the preceding R21 encoder and the experimental encoder with the same mode screening as R23 were compared to the preceding lossless PNG render. Summaries cover the 224 requests inside the quality guard. RGB error uses the larger RMSE across black and white composites.",
+    "comparison_images": [
+      "sha256:f1690bc778cfeea6c90426e56bdd82f9e8766aac524f3a84d75e7ec39fbde4d7",
+      "sha256:24aae833723b7a3b19daf79147dd7b95e035dda9862d12f577cae228c239daa8"
+    ],
+    "raw": {
+      "file": "webp-holdout.json.gz",
+      "uncompressed_sha256": "0cea3873a4555c39f65b7536c4a42502c3f16fa7f5a51e04fea97711487599a1"
+    },
+    "active": 224,
+    "rmse_delta_median": 0.019954979833698427,
+    "rmse_delta_p95": 0.10447438321900707,
+    "rmse_delta_max": 0.29376568423063176,
+    "output_size_change_percent_median": 0.10054976902483803,
+    "output_size_change_percent_p95": 2.169714498973697
+  }
+}
