@@ -1,0 +1,346 @@
+{
+  "candidate_revision": "a54f56615cf79f6637225b608fdde6619bcc5e00",
+  "baseline_revision": "8c46b04a0113cd4e3f9bd89b18d602addcc03042",
+  "candidate_arm64": "sha256:440a7877f15208dc4c21b701e9a6fa4ea0c5b7df2c3ff8b31c3913cb9b664662",
+  "baseline_arm64": "sha256:3633ae05eb11f813a8f3e4b15878d616afdb0653ef0984647e4f5c6b82e86f92",
+  "imgproxy": "darthsim/imgproxy:v4.0.25@sha256:cad8bfc8031d75efaeab622454f62a3e10dd1fe3a21056d40ab67aed812388cb",
+  "catalog_sha256": "8af20ebd9bf58d50ade8876ee214e81b19405dbab6a4d6fbeebe7df47d0490ca",
+  "protocol": "3.2",
+  "catalog_responses": 10000,
+  "pixel_qualified_cases": 9961,
+  "prior_catalog": "../diagnostic-8c46b04/measurements.json",
+  "route_hash_order": [
+    "r40_default",
+    "r40_native"
+  ],
+  "both_routes": {
+    "file": "both-routes.json.gz",
+    "uncompressed_sha256": "b2c7d4be7e2fcd716e00e6aad9ec45d91a808fc358962d75b3e845b7067d71b4"
+  },
+  "paired": {
+    "file": "paired-timing.json.gz",
+    "uncompressed_sha256": "fe1fc28ecc0046ae33e723738912ee26ad626c251f25a8aec1680a91958390b6"
+  },
+  "paired_groups": {
+    "r40-production-sample": {
+      "cases": 126,
+      "cpu_reduction_percent": 1.5097003258781772,
+      "latency_reduction_percent": 1.6601021381479286,
+      "peak_reduction_mib": -0.068359375
+    }
+  },
+  "imgproxy_diagnostic": {
+    "raw": {
+      "file": "direct-imgproxy.json.gz",
+      "uncompressed_sha256": "07e49c694dd911c136410f787123a8f8179b567768be69a70fbdd36afd901156"
+    },
+    "cases": 60,
+    "joint_passes": 45,
+    "failed_metrics": {
+      "latency_p95": 8,
+      "peak_memory": 6,
+      "cpu_per_request": 3
+    },
+    "timed_requests": 4320
+  },
+  "recent_native_losses": {
+    "r40": {
+      "raw": {
+        "file": "recent-r35-losses-r40.json.gz",
+        "uncompressed_sha256": "ca6831eb26d6d1880091115d23db61d1ca8493f3146e30fab53ec4b7f9fcb24e"
+      },
+      "cases": 17,
+      "joint_passes": 11,
+      "failed_metrics": {
+        "cpu_per_request": 6,
+        "latency_p50": 4,
+        "latency_p95": 4,
+        "peak_memory": 1
+      },
+      "timed_requests": 1224
+    },
+    "r39": {
+      "raw": {
+        "file": "recent-r35-losses-r39.json.gz",
+        "uncompressed_sha256": "195747b6a0e1f31da5f3cd28f9839c9214e6e125ae46f512a223291fc4de2ad9"
+      },
+      "cases": 17,
+      "joint_passes": 9,
+      "failed_metrics": {
+        "peak_memory": 1,
+        "cpu_per_request": 5,
+        "latency_p50": 4,
+        "latency_p95": 5
+      },
+      "timed_requests": 1224
+    }
+  },
+  "native_pilot": "https://github.com/lansbe/pixstride/actions/runs/47367570596",
+  "native_campaign": "https://github.com/lansbe/pixstride/actions/runs/47370089175",
+  "scope": "Local timings use ARM64. Paired measurements use two warmups and six alternating four-request batches per build. Direct imgproxy diagnostics use one ARM64 repetition on both signed routes. Full V3 qualification requires observations on both architectures.",
+  "amd64_avif": {
+    "run": "47362640109",
+    "revision": "f6b1ca1e453fda650ee568852346a40efbc08c0d",
+    "artifact_sha256": "6e490fc4524b2445e48d50b895a47a5ac225e1586699a496965a15ba10d1c421",
+    "all": {
+      "count": 59,
+      "lower_cpu": 58,
+      "cpu_reduction_percent": 10.675305017547942,
+      "latency_reduction_percent": 10.842328364973664,
+      "peak_reduction_mib": -0.0703125
+    },
+    "r35_cpu_losses": {
+      "count": 47,
+      "lower_cpu": 46,
+      "cpu_reduction_percent": 12.536537078512723,
+      "latency_reduction_percent": 12.474721641869957,
+      "peak_reduction_mib": -0.0703125
+    },
+    "identities": {
+      "controls": [
+        "sha256:757d0e213b6d0b9c192ab1154a84ee4b545a411902764459f028f026c3e46c02",
+        "sha256:47fdb958e837f080418bd392f17f01b4d76920b1b0587d7d0fdd4189fa38275b"
+      ],
+      "pins": {
+        "schema_version": 1,
+        "pixstride": {
+          "published": false,
+          "version": "0.8.0",
+          "candidate": {
+            "revision": "e12f3ce16c12a1c579fac6bfdcc96d76f1dc7a98",
+            "tree": "9f515338de9062dfc373dc3d0210331815ec78d5",
+            "dockerfile_sha256": "05244c013562da7607d9e5a56a96b97bf2ea9b526dea1ccd47c51bcec3f727bc",
+            "cargo_lock_sha256": "c101f7b885a22c9481a3939a2e099434e37e181696c38332c1ada7827e41d49a"
+          },
+          "images": {
+            "amd64": "sha256:d053e1342371a2297e14a54dac5e62369add443ce28be1abb7729da2a926793f",
+            "arm64": "sha256:96969c7f6b1e19062c5ef19cc8fbe0981a8087a20b3a3397e3a16b8db618e172"
+          }
+        },
+        "imgproxy": {
+          "version": "4.0.25",
+          "image": "docker.io/darthsim/imgproxy:v4.0.25@sha256:cad8bfc8031d75efaeab622454f62a3e10dd1fe3a21056d40ab67aed812388cb"
+        },
+        "pillow": "13.0.0",
+        "corpus_sha256": "75d93d0020be99f08139001976a6c24d033abdf77b816f303ed8b2eca2569bd9",
+        "catalog_sha256": "8af20ebd9bf58d50ade8876ee214e81b19405dbab6a4d6fbeebe7df47d0490ca"
+      },
+      "selection": [
+        "v3-s5-photo-avif-offset-canvas-4",
+        "v3-s5-photo-avif-fractional-crop-4",
+        "v3-s5-photo-avif-sharpen-3",
+        "v3-s6-photo-avif-mirror-resize-1",
+        "v3-s6-photo-avif-fractional-crop-3",
+        "v3-s1-photo-avif-webp-quality-4",
+        "v3-s5-photo-avif-literal-crop-2",
+        "v3-s6-photo-avif-long-chain-1",
+        "v3-s4-photo-avif-blur-sharpen-4",
+        "v3-s5-photo-avif-filtered-canvas-4",
+        "v3-s5-photo-avif-literal-crop-3",
+        "v3-s6-photo-avif-long-chain-2",
+        "v3-s5-photo-avif-filtered-canvas-2",
+        "v3-s5-photo-avif-fit-3",
+        "v3-s5-photo-avif-rotated-crop-1",
+        "v3-s5-photo-avif-filtered-canvas-1",
+        "v3-s6-photo-avif-filtered-canvas-2",
+        "v3-s6-photo-avif-offset-canvas-3",
+        "v3-s6-photo-avif-webp-quality-3",
+        "v3-s6-photo-avif-literal-crop-3",
+        "v3-s6-photo-avif-dpr-4",
+        "v3-s5-photo-avif-sharpen-1",
+        "v3-s6-photo-avif-blur-sharpen-3",
+        "v3-s5-photo-avif-asymmetric-padding-3",
+        "v3-s6-photo-avif-webp-quality-2",
+        "v3-s6-photo-avif-force-4",
+        "v3-s6-photo-avif-fit-1",
+        "v3-s5-photo-avif-dpr-4",
+        "v3-s6-photo-avif-focus-fill-1",
+        "v3-s5-photo-avif-mirror-resize-3",
+        "v3-s5-photo-avif-rotated-resize-2",
+        "v3-s6-photo-avif-rotated-crop-2",
+        "v3-s5-photo-avif-rotated-resize-1",
+        "v3-s5-photo-avif-rotated-resize-3",
+        "v3-s6-photo-avif-force-1",
+        "v3-s5-photo-avif-dpr-2",
+        "v3-s5-photo-avif-framed-crop-2",
+        "v3-s6-photo-avif-canvas-1",
+        "v3-s6-photo-avif-webp-quality-1",
+        "v3-s5-photo-avif-anisotropic-zoom-2",
+        "v3-s6-photo-avif-anisotropic-zoom-3",
+        "v3-s6-photo-avif-blur-sharpen-2",
+        "v3-s6-photo-avif-focus-fill-3",
+        "v3-s6-photo-avif-gravity-fill-2",
+        "v3-s6-photo-avif-webp-quality-4",
+        "v3-s5-photo-avif-blur-1",
+        "v3-s6-photo-avif-dpr-2",
+        "v3-s2-photo-avif-fit-1",
+        "v3-s1-photo-avif-literal-crop-3",
+        "v3-s4-photo-avif-gravity-fill-2",
+        "v3-s1-photo-avif-literal-crop-4",
+        "v3-s5-photo-avif-avif-quality-3",
+        "v3-s5-photo-avif-asymmetric-padding-1",
+        "v3-s3-photo-avif-rotated-resize-1",
+        "v3-s4-photo-avif-blur-sharpen-1",
+        "v3-s6-photo-avif-long-chain-4",
+        "v3-s3-photo-avif-smart-fill-4",
+        "v3-s5-photo-avif-focus-fill-3",
+        "v3-s4-photo-avif-mirror-resize-2"
+      ],
+      "server_cores": [
+        0,
+        1
+      ]
+    },
+    "scope": "Two warmups and eight alternating four-request signed HTTP batches, native AMD64, R38 base, only the candidate module or library differs.",
+    "raw": {
+      "file": "amd64_avif.json.gz",
+      "uncompressed_sha256": "96b18aa327e17d0fa5c3a6165078e70ecb54f86d22eba8a3717e83728134a54c"
+    }
+  },
+  "amd64_webp": {
+    "run": "47364705290",
+    "revision": "938c2aad298493dfc56334e3e6b44a9ad0df66d1",
+    "artifact_sha256": "beeeb81496d170f9488de7df5ac0333ba684f3670f238925e801239f297271ec",
+    "all": {
+      "count": 68,
+      "lower_cpu": 64,
+      "cpu_reduction_percent": 4.735240685431663,
+      "latency_reduction_percent": 4.49424963083131,
+      "peak_reduction_mib": -0.0078125
+    },
+    "r35_cpu_losses": {
+      "count": 13,
+      "lower_cpu": 13,
+      "cpu_reduction_percent": 5.811883070859336,
+      "latency_reduction_percent": 5.364021695947674,
+      "peak_reduction_mib": -0.03125
+    },
+    "identities": {
+      "controls": [
+        "sha256:5c6898afce0c4b87be9a9527996cb1bcc5d8598a55dc9f1c27935e6fa482c9f4",
+        "sha256:5caa804d2cbc3c00becdc5b665bc46d9c6bdb6419a6fefd5e1078de6f9d14371"
+      ],
+      "pins": {
+        "schema_version": 1,
+        "pixstride": {
+          "published": false,
+          "version": "0.8.0",
+          "candidate": {
+            "revision": "e12f3ce16c12a1c579fac6bfdcc96d76f1dc7a98",
+            "tree": "9f515338de9062dfc373dc3d0210331815ec78d5",
+            "dockerfile_sha256": "05244c013562da7607d9e5a56a96b97bf2ea9b526dea1ccd47c51bcec3f727bc",
+            "cargo_lock_sha256": "c101f7b885a22c9481a3939a2e099434e37e181696c38332c1ada7827e41d49a"
+          },
+          "images": {
+            "amd64": "sha256:d053e1342371a2297e14a54dac5e62369add443ce28be1abb7729da2a926793f",
+            "arm64": "sha256:96969c7f6b1e19062c5ef19cc8fbe0981a8087a20b3a3397e3a16b8db618e172"
+          }
+        },
+        "imgproxy": {
+          "version": "4.0.25",
+          "image": "docker.io/darthsim/imgproxy:v4.0.25@sha256:cad8bfc8031d75efaeab622454f62a3e10dd1fe3a21056d40ab67aed812388cb"
+        },
+        "pillow": "13.0.0",
+        "corpus_sha256": "75d93d0020be99f08139001976a6c24d033abdf77b816f303ed8b2eca2569bd9",
+        "catalog_sha256": "8af20ebd9bf58d50ade8876ee214e81b19405dbab6a4d6fbeebe7df47d0490ca"
+      },
+      "selection": [
+        "v3-s1-photo-avif-webp-quality-4",
+        "v3-s1-photo-jpeg-webp-quality-4",
+        "v3-s1-texture-lossless-webp-quality-4",
+        "v3-s6-diagram-rgb-webp-quality-4",
+        "v3-s5-gray-ramp-webp-quality-4",
+        "v3-s6-indexed-palette-webp-quality-4",
+        "v3-s6-gradient-alpha-webp-quality-4",
+        "v3-s3-oriented-jpeg-webp-quality-4",
+        "v3-s5-photo-tiff-webp-quality-4",
+        "v3-s1-panorama-lossy-webp-quality-4",
+        "v3-s3-gray-ramp-webp-quality-4",
+        "v3-s4-oriented-jpeg-webp-quality-4",
+        "v3-s5-diagram-rgb-webp-quality-4",
+        "v3-s2-gray-ramp-webp-quality-4",
+        "v3-s5-photo-avif-webp-quality-4",
+        "v3-s1-gradient-alpha-webp-quality-4",
+        "v3-s2-earth-progressive-webp-quality-4",
+        "v3-thin-panorama",
+        "v3-s3-photo-tiff-webp-quality-4",
+        "v3-s5-gradient-alpha-webp-quality-4",
+        "v3-s1-oriented-jpeg-webp-quality-4",
+        "v3-s3-texture-lossless-webp-quality-4",
+        "v3-s1-vector-curves-webp-quality-4",
+        "v3-s4-gradient-alpha-webp-quality-4",
+        "v3-s2-photo-jpeg-webp-quality-4",
+        "v3-s1-gray16-png-webp-quality-4",
+        "v3-s6-panorama-lossy-webp-quality-4",
+        "v3-s6-alpha-webp-webp-quality-4",
+        "v3-s5-vector-curves-webp-quality-4",
+        "v3-s2-vector-curves-webp-quality-4",
+        "v3-s3-alpha-webp-webp-quality-4",
+        "v3-s3-panorama-lossy-webp-quality-4",
+        "v3-s3-earth-progressive-webp-quality-4",
+        "v3-s2-gray16-png-webp-quality-4",
+        "v3-s2-texture-lossless-webp-quality-4",
+        "v3-s4-photo-jpeg-webp-quality-4",
+        "v3-s5-oriented-jpeg-webp-quality-4",
+        "v3-s5-photo-jpeg-webp-quality-4",
+        "v3-s4-texture-lossless-webp-quality-4",
+        "v3-s3-gradient-alpha-webp-quality-4",
+        "v3-s6-texture-lossless-webp-quality-4",
+        "v3-s6-animated-gif-webp-quality-4",
+        "v3-s1-earth-progressive-webp-quality-4",
+        "v3-s1-animated-gif-webp-quality-4",
+        "v3-s4-poster-bmp-webp-quality-4",
+        "v3-s5-poster-bmp-webp-quality-4",
+        "v3-s3-poster-bmp-webp-quality-4",
+        "v3-s6-photo-jpeg-webp-quality-4",
+        "v3-s6-gray16-png-webp-quality-4",
+        "v3-s3-animated-gif-webp-quality-4",
+        "v3-s6-vector-curves-webp-quality-4",
+        "v3-s2-alpha-webp-webp-quality-4",
+        "v3-s1-gray-ramp-webp-quality-4",
+        "v3-s1-poster-bmp-webp-quality-4",
+        "v3-s2-panorama-lossy-webp-quality-4",
+        "v3-s2-photo-tiff-webp-quality-4",
+        "v3-s4-animated-gif-webp-quality-4",
+        "v3-s1-alpha-webp-webp-quality-4",
+        "v3-s4-diagram-rgb-webp-quality-4",
+        "v3-s2-diagram-rgb-webp-quality-4",
+        "v3-s5-panorama-lossy-webp-quality-4",
+        "v3-s5-texture-lossless-webp-quality-4",
+        "v3-s4-gray-ramp-webp-quality-4",
+        "v3-s4-alpha-webp-webp-quality-4",
+        "v3-s4-photo-avif-webp-quality-4",
+        "v3-s4-panorama-lossy-webp-quality-4",
+        "v3-s5-earth-progressive-webp-quality-4",
+        "v3-s1-photo-tiff-webp-quality-4"
+      ],
+      "server_cores": [
+        0,
+        1
+      ]
+    },
+    "scope": "Two warmups and eight alternating four-request signed HTTP batches, native AMD64, R38 base, only the candidate module or library differs.",
+    "raw": {
+      "file": "amd64_webp.json.gz",
+      "uncompressed_sha256": "483f7cb437070a89beade3b43c395933349adc16b073eb8af3e740c0accd2a5b"
+    }
+  },
+  "arm64_webp": {
+    "cases": 68,
+    "cpu_reduction_percent": 5.838782940568526,
+    "latency_reduction_percent": 5.8901443544950585,
+    "peak_reduction_mib": -0.013671875,
+    "raw": {
+      "file": "arm64-webp-diagnostic.json.gz",
+      "uncompressed_sha256": "17e7716fdb99f89e3c7e2538ccdd58c4d918d62225ea536cce8dbfec4f0d8448"
+    }
+  },
+  "avif_channel_check": {
+    "combinations": 16777216,
+    "run": "https://github.com/lansbe/pixstride/actions/runs/47360841547",
+    "raw": {
+      "file": "amd64-avif-row-times.json.gz",
+      "uncompressed_sha256": "f851389d8ab709423cdd89ae32addd5077f2ecbbe67562fd432eb12ddba15389"
+    }
+  }
+}

@@ -1,0 +1,21 @@
+{
+  "r35_first_three_shards": [
+    "v3-s1-photo-avif-webp-quality-4",
+    "v3-s1-poster-bmp-canvas-3",
+    "v3-s2-animated-gif-fit-4",
+    "v3-s4-diagram-rgb-avif-quality-2",
+    "v3-s5-gradient-alpha-gravity-fill-1",
+    "v3-s5-oriented-jpeg-fractional-crop-3",
+    "v3-s5-photo-avif-literal-crop-2",
+    "v3-s5-photo-avif-mirror-resize-3",
+    "v3-s5-photo-avif-rotated-resize-2",
+    "v3-s5-photo-tiff-smart-fill-2",
+    "v3-s6-earth-progressive-dpr-2",
+    "v3-s6-gradient-alpha-blur-sharpen-3",
+    "v3-s6-indexed-palette-blur-sharpen-3",
+    "v3-s6-photo-avif-long-chain-1",
+    "v3-s6-photo-avif-rotated-crop-2",
+    "v3-s6-poster-bmp-framed-crop-3",
+    "v3-s6-poster-bmp-rotated-resize-3"
+  ]
+}

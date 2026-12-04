@@ -58,6 +58,33 @@ fn bmp_import_has_three_bands_and_preserves_rows_padding_and_rgb32_unused_bytes(
 }
 
 #[test]
+fn lazy_bmp_regions_keep_their_owner_and_preserve_padding_and_real_alpha() {
+    initialize().unwrap();
+    for bits in [24, 32] {
+        for top_down in [false, true] {
+            let bytes = std::sync::Arc::new(bmp(bits, top_down));
+            let image = super::super::bmp_source::load(&bytes).unwrap();
+            drop(bytes);
+            let selected = image.extract_area(1, 0, 2, 2).unwrap();
+            drop(image);
+            assert_eq!(
+                selected.write_to_memory(),
+                [&RGB[3..9], &RGB[12..18]].concat()
+            );
+        }
+    }
+    let rgba = [3, 5, 7, 0, 11, 13, 17, 91];
+    let image = VipsImage::new_from_memory_copy(&rgba, 2, 1, 4, BandFormat::Uchar)
+        .unwrap()
+        .copy_with_opts(VOption::new().set("interpretation", Interpretation::Srgb as i32))
+        .unwrap();
+    let bytes = std::sync::Arc::new(super::super::bmp_encode::save(&image).unwrap());
+    let restored = super::super::bmp_source::load(&bytes).unwrap();
+    assert_eq!(restored.get_bands(), 4);
+    assert_eq!(restored.write_to_memory(), rgba);
+}
+
+#[test]
 fn bmp_import_still_rejects_truncation_and_unsupported_compression_or_depth() {
     initialize().unwrap();
     let source = bmp(24, false);

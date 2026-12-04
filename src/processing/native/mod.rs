@@ -9,6 +9,8 @@ use crate::{
 mod bmp_encode;
 #[cfg(feature = "native-codecs")]
 mod bmp_gray;
+#[cfg(feature = "native-codecs")]
+mod bmp_source;
 pub(crate) mod capabilities;
 #[cfg(feature = "native-codecs")]
 mod composite;
@@ -30,6 +32,8 @@ mod graph_boundary_tests;
 mod indexed_bmp;
 #[cfg(feature = "native-codecs")]
 mod jpeg_decode;
+#[cfg(all(feature = "native-codecs", pixstride_jpeg_region))]
+mod jpeg_region;
 #[cfg(feature = "native-codecs")]
 mod metadata;
 #[cfg(feature = "native-codecs")]
@@ -37,19 +41,31 @@ mod palette;
 #[cfg(feature = "native-codecs")]
 mod pipe;
 #[cfg(feature = "native-codecs")]
+mod png_crop;
+#[cfg(feature = "native-codecs")]
 mod png_decode;
 #[cfg(feature = "native-codecs")]
 mod png_gray16;
 #[cfg(feature = "native-codecs")]
 mod png_identity;
 #[cfg(feature = "native-codecs")]
+mod png_index;
+#[cfg(feature = "native-codecs")]
+mod png_payload;
+#[cfg(feature = "native-codecs")]
 mod png_resize;
+#[cfg(feature = "native-codecs")]
+mod png_rgb_runs;
+#[cfg(feature = "native-codecs")]
+mod png_spans;
 #[cfg(feature = "native-codecs")]
 mod pool;
 #[cfg(feature = "native-codecs")]
 mod raster;
 #[cfg(feature = "native-codecs")]
 mod rgb_png_bmp;
+#[cfg(feature = "native-codecs")]
+mod rgba8;
 #[cfg(feature = "native-codecs")]
 mod scale;
 #[cfg(feature = "native-codecs")]
@@ -60,6 +76,16 @@ mod shared;
 mod svg;
 #[cfg(feature = "native-codecs")]
 mod svg_alpha;
+#[cfg(all(
+    feature = "native-codecs",
+    target_os = "linux",
+    target_endian = "little"
+))]
+mod svg_geometry;
+#[cfg(feature = "native-codecs")]
+mod tiff_strips;
+#[cfg(all(feature = "native-codecs", pixstride_plain_webp))]
+mod webp_decode;
 #[cfg(feature = "native-codecs")]
 mod worker;
 

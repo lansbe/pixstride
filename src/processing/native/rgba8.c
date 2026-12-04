@@ -2,7 +2,7 @@
  * consumes only the requested strip and produces four bytes per pixel. */
 #include <vips/vips.h>
 
-static void premultiply_row(const unsigned char *restrict in,
+void pixstride_premultiply_row(const unsigned char *restrict in,
     unsigned char *restrict out, int width)
 {
     for (int x = 0; x < width; x++, in += 4, out += 4) {
@@ -44,7 +44,7 @@ static int generate(VipsRegion *out, void *sequence, void *input,
         if (restore)
             unpremultiply_row(src, dst, rect.width);
         else
-            premultiply_row(src, dst, rect.width);
+            pixstride_premultiply_row(src, dst, rect.width);
     }
     return 0;
 }
@@ -55,10 +55,17 @@ int pixstride_rgba8_interpreted(VipsImage *in)
         in->BandFmt == VIPS_FORMAT_UCHAR && in->Bands == 4;
 }
 
+extern VipsImage *pixstride_png_span_associate(VipsImage *in);
+
 VipsImage *pixstride_rgba8_alpha(VipsImage *in, int restore)
 {
     if (!pixstride_rgba8_interpreted(in))
         return NULL;
+    if (!restore) {
+        VipsImage *spans = pixstride_png_span_associate(in);
+        if (spans)
+            return spans;
+    }
     VipsImage *out = vips_image_new();
     if (!out)
         return NULL;

@@ -263,6 +263,10 @@ pub(crate) fn reconstruct(
         if filter == 0 || (filter == 2 && y == 0) {
             continue;
         }
+        if filter == 1 || (filter == 4 && y == 0) {
+            super::sub_row::unfilter(&mut bytes[start..start + stride], channels);
+            continue;
+        }
         if filter == 2 {
             // Up has no dependency between bytes in the current row. Split at
             // its start so the reconstructed previous row and destination are
@@ -289,18 +293,24 @@ pub(crate) fn reconstruct(
             }
             continue;
         }
-        #[cfg(all(target_arch = "aarch64", target_endian = "little"))]
+        if filter == 4 && channels == 2 {
+            let (previous, current) = bytes.split_at_mut(start);
+            let above = &previous[start - full_stride..start - full_stride + stride];
+            super::paeth_two::unfilter(&mut current[..stride], above);
+            continue;
+        }
+        #[cfg(any(
+            target_arch = "x86_64",
+            all(target_arch = "aarch64", target_endian = "little")
+        ))]
         if filter == 4 && y != 0 && (channels == 3 || channels == 4) {
             let (previous, current) = bytes.split_at_mut(start);
             let above = &previous[start - full_stride..start - full_stride + stride];
             let row = &mut current[..stride];
-            // SAFETY: the rows are disjoint, equally sized, and the helper
-            // checks every four-byte load and store. The scalar tail keeps
-            // all narrow RGB rows and the final RGB pixel in bounds.
             let x = if channels == 3 {
-                unsafe { paeth_row_neon::<3>(row, above) }
+                packed_paeth_row::<3>(row, above)
             } else {
-                unsafe { paeth_row_neon::<4>(row, above) }
+                packed_paeth_row::<4>(row, above)
             };
             for i in x..stride {
                 let left = if i >= channels { row[i - channels] } else { 0 };
@@ -411,5 +421,57 @@ impl DecodedPng {
             height,
             pixels,
         })
+    }
+}
+
+#[cfg(test)]
+mod paeth_tests {
+    use super::{paeth, reconstruct};
+
+    #[test]
+    fn sparse_and_dense_paeth_rows_match_at_every_group_boundary() {
+        for channels in [3usize, 4] {
+            // Include partial RGB reads, scalar tails, and consecutive groups.
+            for stride in 1..=65 * channels + 1 {
+                let above: Vec<_> = (0..stride).map(|i| (i * 89 + i / 3) as u8).collect();
+                for pattern in 0..7 {
+                    let residual: Vec<u8> = (0..stride)
+                        .map(|i| {
+                            let pixel = i / channels;
+                            let active = match pattern {
+                                0 => false,
+                                1 => true,
+                                2 => pixel == 15,
+                                3 => pixel == 16,
+                                4 => pixel == 32,
+                                5 => pixel % 33 == 0,
+                                _ => (pixel / 16) % 2 == 1,
+                            };
+                            if active {
+                                (i * 53 + 17) as u8
+                            } else {
+                                0
+                            }
+                        })
+                        .collect();
+                    let mut expected = residual.clone();
+                    for i in 0..stride {
+                        let left = i.checked_sub(channels).map_or(0, |j| expected[j]);
+                        let corner = i.checked_sub(channels).map_or(0, |j| above[j]);
+                        expected[i] = expected[i].wrapping_add(paeth(left, above[i], corner));
+                    }
+                    let mut data = vec![0];
+                    data.extend_from_slice(&above);
+                    data.push(4);
+                    data.extend_from_slice(&residual);
+                    reconstruct(&mut data, 2, stride, channels).unwrap();
+                    assert_eq!(
+                        &data[stride + 2..],
+                        expected,
+                        "{channels}/{stride}/{pattern}"
+                    );
+                }
+            }
+        }
     }
 }

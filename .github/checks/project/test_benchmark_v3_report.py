@@ -344,6 +344,21 @@ class V3EvidenceTests(unittest.TestCase):
         self.assertEqual(result['passing_percent'], 90.01)
         self.assertTrue(result['qualified'])
 
+    def test_inclusive_95_percent_needs_the_same_cases_on_every_metric(self):
+        self.assertFalse(report.qualified(9499, 95))
+        self.assertTrue(report.qualified(9500, 95))
+        scores = {str(i): report.CaseScore(trials={('amd64', 'pixstride_native', 1): 0},
+                  resource_flags=dict.fromkeys(report.resources.METRICS, 0)) for i in range(20)}
+        scores['0'].resource_flags['cpu_per_request'] = report.resources.BELOW_MARGIN
+        scores['1'].resource_flags['peak_memory'] = report.resources.BELOW_MARGIN
+        card = report.resources.scorecard(scores, report.PIXELS, '3.2', 'measure', 95)
+        self.assertTrue(card['metrics']['cpu_per_request']['qualified'])
+        self.assertTrue(card['metrics']['peak_memory']['qualified'])
+        scores['1'].resource_flags['cpu_per_request'] = report.resources.BELOW_MARGIN
+        card = report.resources.scorecard(scores, report.PIXELS, '3.2', 'measure', 95)
+        self.assertFalse(card['metrics']['cpu_per_request']['qualified'])
+        self.assertEqual(report.resources.minimum_cases(21, 95), 20)
+
     def test_full_campaign_and_pilot_coverage_require_exact_cohorts(self):
         complete = set(itertools.product(report.ARCHES, (1, 2, 3), range(100)))
         report.require_cohort_keys(complete, 'measure')

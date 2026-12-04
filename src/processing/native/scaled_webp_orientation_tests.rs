@@ -226,3 +226,30 @@ fn oriented_reduction_preserves_full_source_validation_and_work_admission() {
     assert_eq!(head(&truncated).get_width(), 91);
     assert!(engine::process(truncated, &r, &[]).is_err());
 }
+
+#[cfg(pixstride_plain_webp)]
+#[test]
+fn stripped_webp_plans_from_source_dimensions_and_validates_real_pixels() {
+    use super::super::super::webp_decode;
+    for alpha in [false, true] {
+        let bytes = source(91, 53, alpha);
+        let mut r = request("rs:fit:27:20", "webp");
+        let decoded = webp_decode::prepare(&bytes, &r).unwrap().unwrap();
+        assert_eq!(decoded.origin, [91, 53]);
+        assert!(decoded.adjusted.is_some());
+        let result = engine::process(bytes.as_ref().clone(), &r, &[]).unwrap();
+        assert_eq!(result.origin, [91, 53]);
+        assert_eq!(result.dimensions, [27, 16]);
+        r.extra.max_source_pixels = 91 * 53 - 1;
+        assert!(webp_decode::prepare(&bytes, &r).is_err());
+        r.extra.max_source_pixels = 91 * 53;
+        r.extra.raw = true;
+        assert!(webp_decode::prepare(&bytes, &r).unwrap().is_none());
+        r.extra.raw = false;
+        r.strip_metadata = false;
+        assert!(webp_decode::prepare(&bytes, &r).unwrap().is_none());
+        let mut corrupt = bytes.as_ref().clone();
+        corrupt.truncate(corrupt.len() / 2);
+        assert!(engine::process(corrupt, &r, &[]).is_err());
+    }
+}

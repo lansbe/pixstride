@@ -144,7 +144,22 @@ mod inflate_icc_bounded;
 pub(crate) use inflate_icc_bounded::*;
 mod stream_rows;
 pub(crate) use stream_rows::*;
+mod paeth_two;
+#[cfg(target_arch = "x86_64")]
+mod paeth_x86;
+#[cfg(target_arch = "x86_64")]
+use paeth_x86::unfilter as packed_paeth_row;
+
+#[cfg(all(target_arch = "aarch64", target_endian = "little"))]
+fn packed_paeth_row<const BANDS: usize>(row: &mut [u8], above: &[u8]) -> usize {
+    assert_eq!(row.len(), above.len());
+    // NEON is part of the ARM64 baseline. All accesses stay within the two rows.
+    unsafe { paeth_row_neon::<BANDS>(row, above) }
+}
 mod parsed_png;
+mod sub_row;
 pub(crate) use parsed_png::*;
+#[cfg(feature = "native-codecs")]
+pub(crate) use sub_row::unfilter as undo_horizontal_prediction;
 mod decode;
 pub(crate) use decode::*;

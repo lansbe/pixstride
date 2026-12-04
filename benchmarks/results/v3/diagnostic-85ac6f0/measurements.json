@@ -1,0 +1,152 @@
+{
+  "candidate_revision": "85ac6f04084e28a9a843e03787f56d018292d90f",
+  "baseline_revision": "656069c36692ff0f795cc32f93ce81f9ac744e30",
+  "candidate_arm64": "sha256:e4f35d66bb70017e681490a426e08ab2acd89959a80b2693956daec2c5e306c8",
+  "baseline_arm64": "sha256:deb92b7ae15a57490bc48a0cfe2a3dd1af975e7d5eb662af250e8fa4b3235452",
+  "imgproxy": "darthsim/imgproxy:v4.0.25@sha256:cad8bfc8031d75efaeab622454f62a3e10dd1fe3a21056d40ab67aed812388cb",
+  "catalog_sha256": "8af20ebd9bf58d50ade8876ee214e81b19405dbab6a4d6fbeebe7df47d0490ca",
+  "protocol": "3.2",
+  "catalog_responses": 10000,
+  "prior_catalog": "../diagnostic-656069c/measurements.json",
+  "pixel_qualified_cases": 9961,
+  "route_hash_order": [
+    "r34_default",
+    "r34_native"
+  ],
+  "route_workloads": 10000,
+  "both_routes": {
+    "file": "both-routes.json.gz",
+    "uncompressed_sha256": "81166f3349009461c4d47c2f56cc9331d2fd6f97d74d5c86231980aed3c83c4b"
+  },
+  "quality_method": "Both R34 routes were requested afresh. For identical encoded bytes the prior pixel comparison against the pinned reference is retained.",
+  "paired": {
+    "file": "paired-timing.json.gz",
+    "uncompressed_sha256": "ccc12cc51a1366497847f108178945b782d68f0225df4f3d4989e1f5e41cfc50"
+  },
+  "paired_groups": {
+    "r30-alpha-sample": {
+      "cases": 88,
+      "cpu_reduction_percent": 10.81515333449885,
+      "latency_reduction_percent": 11.037412631063798,
+      "peak_reduction_mib": 12.052734375
+    },
+    "r34-png-window-timing": {
+      "cases": 110,
+      "cpu_reduction_percent": 1.3295710342203282,
+      "latency_reduction_percent": 1.0653613656348315,
+      "peak_reduction_mib": 0.0703125
+    },
+    "r34-png-checksum-timing": {
+      "cases": 110,
+      "cpu_reduction_percent": 0.6611543775711382,
+      "latency_reduction_percent": 0.8057898721753776,
+      "peak_reduction_mib": 0.158203125
+    },
+    "r34-production-sample": {
+      "cases": 293,
+      "cpu_reduction_percent": 1.589364537746818,
+      "latency_reduction_percent": 1.660357969274806,
+      "peak_reduction_mib": 0.46875
+    }
+  },
+  "paired_method": "Two fresh ARM64 services. Per case and implementation two warmups then six alternating batches of four requests. CPU and memory are cgroup counters. Relative to the R33 production package.",
+  "imgproxy_diagnostic": {
+    "file": {
+      "file": "direct-imgproxy.json.gz",
+      "uncompressed_sha256": "37b4ddff9140ddf41ba866ffc2b333d0568e05464304adafe228db94ac7213a0"
+    },
+    "total": 60,
+    "all_metrics": 48,
+    "timed_responses": 4320,
+    "failure_metrics": {
+      "peak_memory": 8,
+      "latency_p95": 4,
+      "cpu_per_request": 3
+    },
+    "groups": {
+      "progressive": {
+        "ids": [
+          "v3-s2-earth-progressive-avif-quality-1",
+          "v3-s5-earth-progressive-force-1",
+          "v3-s2-earth-progressive-smart-fill-3",
+          "v3-s2-earth-progressive-dpr-1",
+          "v3-s2-earth-progressive-smart-fill-4",
+          "v3-s6-earth-progressive-avif-quality-4",
+          "v3-s4-earth-progressive-gravity-fill-3",
+          "v3-s6-earth-progressive-asymmetric-padding-2",
+          "v3-s4-earth-progressive-avif-quality-2",
+          "v3-s5-earth-progressive-offset-fill-2",
+          "v3-s5-earth-progressive-blur-sharpen-3",
+          "v3-s2-earth-progressive-fractional-crop-3",
+          "v3-s5-earth-progressive-webp-quality-1",
+          "v3-s5-earth-progressive-offset-fill-3",
+          "v3-s4-earth-progressive-sharpen-2",
+          "v3-s3-earth-progressive-avif-quality-1"
+        ],
+        "joint_wins": 13
+      },
+      "sequential": {
+        "ids": [
+          "v3-s5-photo-jpeg-offset-canvas-4",
+          "v3-s4-oriented-jpeg-gravity-fill-2",
+          "v3-s5-photo-jpeg-jpeg-quality-3",
+          "v3-s5-oriented-jpeg-gravity-fill-1",
+          "v3-s2-oriented-jpeg-fractional-crop-4",
+          "v3-s4-oriented-jpeg-dpr-1",
+          "v3-s6-photo-jpeg-asymmetric-padding-3",
+          "v3-s5-photo-jpeg-jpeg-quality-2",
+          "v3-s4-oriented-jpeg-rotated-resize-1",
+          "v3-s1-photo-jpeg-smart-fill-1",
+          "v3-s6-photo-jpeg-rotated-resize-2",
+          "v3-s4-oriented-jpeg-gravity-fill-4",
+          "v3-s3-oriented-jpeg-force-4",
+          "v3-s2-photo-jpeg-long-chain-4",
+          "v3-s3-photo-jpeg-offset-fill-2",
+          "v3-s2-oriented-jpeg-pixelate-4"
+        ],
+        "joint_wins": 10
+      },
+      "avif": {
+        "ids": [
+          "v3-s4-indexed-palette-avif-quality-4",
+          "v3-s6-panorama-lossy-canvas-4",
+          "v3-s1-texture-lossless-offset-fill-3",
+          "v3-s4-texture-lossless-fractional-crop-3",
+          "v3-s5-texture-lossless-long-chain-4",
+          "v3-s4-diagram-rgb-force-3",
+          "v3-s4-texture-lossless-filtered-canvas-4",
+          "v3-s3-diagram-rgb-avif-quality-3",
+          "v3-s4-animated-gif-fractional-crop-3",
+          "v3-s4-diagram-rgb-framed-crop-3",
+          "v3-s3-alpha-webp-offset-canvas-4",
+          "v3-s6-texture-lossless-smart-fill-4",
+          "v3-s2-panorama-lossy-sharpen-3",
+          "v3-s3-vector-curves-mirror-resize-4",
+          "v3-s2-alpha-webp-sharpen-1",
+          "v3-s5-oriented-jpeg-anisotropic-zoom-3"
+        ],
+        "joint_wins": 14
+      },
+      "webp": {
+        "ids": [
+          "v3-s5-animated-gif-webp-quality-2",
+          "v3-s3-diagram-rgb-blur-sharpen-4",
+          "v3-s4-photo-tiff-sharpen-3",
+          "v3-s1-poster-bmp-smart-fill-3",
+          "v3-s2-vector-curves-asymmetric-padding-2",
+          "v3-s5-gradient-alpha-webp-quality-3",
+          "v3-s5-animated-gif-pixelate-2",
+          "v3-s5-indexed-palette-pixelate-4",
+          "v3-s1-vector-curves-blur-1",
+          "v3-s6-oriented-jpeg-offset-fill-2",
+          "v3-s3-vector-curves-focus-fill-3",
+          "v3-s4-animated-gif-pixelate-3"
+        ],
+        "joint_wins": 11
+      }
+    },
+    "scope": "One ARM64 repetition on both signed routes for the same 60 formerly CPU-blocked workloads."
+  },
+  "native_campaign": "https://github.com/lansbe/pixstride/actions/runs/47338421658",
+  "native_pilot": "https://github.com/lansbe/pixstride/actions/runs/47335085371"
+}

@@ -1,0 +1,121 @@
+--- a/av1/encoder/av1_quantize.c
++++ b/av1/encoder/av1_quantize.c
+@@ -265,10 +265,102 @@
+                        eob_ptr, scan, iscan, NULL, NULL, 2);
+ }
+ 
++#if defined(__GNUC__) && (defined(__aarch64__) || defined(__SSE2__))
++typedef int32_t MatrixLanes __attribute__((vector_size(16)));
++typedef int16_t ScanPositions __attribute__((vector_size(8)));
++typedef uint8_t MatrixWeights __attribute__((vector_size(4)));
++
++static inline MatrixLanes select_lanes(MatrixLanes choose, MatrixLanes yes,
++                                       MatrixLanes no) {
++  return (choose & yes) | (~choose & no);
++}
++static inline MatrixLanes splat_lane(int x) {
++  return (MatrixLanes){ x, x, x, x };
++}
++// Split the nonnegative value into two 16-bit halves. Its upper half is
++// at most 255. Both products fit in signed 32-bit lanes, including when the
++// quantizer multiplier is negative. The result is the exact product >> 16.
++static inline MatrixLanes multiply_high_16(MatrixLanes a, MatrixLanes b) {
++  return (a >> 16) * b + (((a & 65535) * b) >> 16);
++}
++// Matrix weights and coefficients share raster order. Inverse scan positions
++// recover the exact last coded coefficient without scattering writes.
++static inline void quantize_matrix_lanes(
++    const tran_low_t *coeff, intptr_t count, const MACROBLOCK_PLANE *p,
++    tran_low_t *qcoeff, tran_low_t *dqcoeff, uint16_t *eob,
++    const int16_t *iscan, const QUANT_PARAM *params, int fast) {
++  const int log_scale = params->log_scale;
++  const int16_t *rounding = fast ? p->round_fp_QTX : p->round_QTX;
++  const int16_t *quant = fast ? p->quant_fp_QTX : p->quant_QTX;
++  const int zshift = AOM_QM_BITS - (1 + log_scale);
++  MatrixLanes last = splat_lane(0);
++  for (intptr_t i = 0; i < count; i += 4) {
++    MatrixLanes value;
++    MatrixWeights weight_bytes, inverse_weight_bytes;
++    ScanPositions positions;
++    memcpy(&value, coeff + i, sizeof(value));
++    memcpy(&weight_bytes, params->qmatrix + i, sizeof(weight_bytes));
++    memcpy(&inverse_weight_bytes, params->iqmatrix + i,
++           sizeof(inverse_weight_bytes));
++    memcpy(&positions, iscan + i, sizeof(positions));
++    MatrixLanes weight = __builtin_convertvector(weight_bytes, MatrixLanes);
++    MatrixLanes inverse_weight =
++        __builtin_convertvector(inverse_weight_bytes, MatrixLanes);
++    MatrixLanes position = __builtin_convertvector(positions, MatrixLanes) + 1;
++    MatrixLanes sign = value >> 31, magnitude = (value ^ sign) - sign;
++    MatrixLanes round = splat_lane(ROUND_POWER_OF_TWO(rounding[1], log_scale));
++    MatrixLanes quantizer = splat_lane(quant[1]),
++                dequantizer = splat_lane(p->dequant_QTX[1]);
++    MatrixLanes threshold = splat_lane(
++        fast ? p->dequant_QTX[1] << zshift
++             : ROUND_POWER_OF_TWO(p->zbin_QTX[1], log_scale) << AOM_QM_BITS);
++    MatrixLanes quant_shift = splat_lane(fast ? 0 : p->quant_shift_QTX[1]);
++    if (i == 0) {
++      round[0] = ROUND_POWER_OF_TWO(rounding[0], log_scale);
++      quantizer[0] = quant[0];
++      dequantizer[0] = p->dequant_QTX[0];
++      threshold[0] = fast ? p->dequant_QTX[0] << zshift
++                          : ROUND_POWER_OF_TWO(p->zbin_QTX[0], log_scale)
++                                << AOM_QM_BITS;
++      if (!fast) quant_shift[0] = p->quant_shift_QTX[0];
++    }
++    // Larger magnitudes unconditionally pass the threshold for a nonzero
++    // weight. Bound the product before testing to avoid signed overflow.
++    MatrixLanes bounded =
++        select_lanes(magnitude > 0x7fffff, splat_lane(0x7fffff), magnitude);
++    MatrixLanes keep = bounded * weight >= threshold;
++    MatrixLanes rounded = select_lanes(bounded + round > 32767,
++                                       splat_lane(32767), bounded + round);
++    MatrixLanes weighted = rounded * weight;
++    MatrixLanes level = multiply_high_16(weighted, quantizer);
++    if (!fast) level = multiply_high_16(level + weighted, quant_shift);
++    level = (level >> (AOM_QM_BITS - log_scale)) & keep;
++    MatrixLanes restored =
++        (level * ((dequantizer * inverse_weight + (1 << (AOM_QM_BITS - 1))) >>
++                  AOM_QM_BITS)) >>
++        log_scale;
++    MatrixLanes quantized = (level ^ sign) - sign,
++                dequantized = (restored ^ sign) - sign;
++    memcpy(qcoeff + i, &quantized, sizeof(quantized));
++    memcpy(dqcoeff + i, &dequantized, sizeof(dequantized));
++    last = select_lanes((level != 0) & (position > last), position, last);
++  }
++  *eob = AOMMAX(AOMMAX(last[0], last[1]), AOMMAX(last[2], last[3]));
++}
++#endif
++
+ void av1_quantize_fp_facade(const tran_low_t *coeff_ptr, intptr_t n_coeffs,
+                             const MACROBLOCK_PLANE *p, tran_low_t *qcoeff_ptr,
+                             tran_low_t *dqcoeff_ptr, uint16_t *eob_ptr,
+                             const SCAN_ORDER *sc, const QUANT_PARAM *qparam) {
++#if defined(__GNUC__) && (defined(__aarch64__) || defined(__SSE2__))
++  if (qparam->qmatrix && qparam->iqmatrix && n_coeffs % 4 == 0 &&
++      qparam->log_scale >= 0 && qparam->log_scale <= 2) {
++    quantize_matrix_lanes(coeff_ptr, n_coeffs, p, qcoeff_ptr, dqcoeff_ptr,
++                          eob_ptr, sc->iscan, qparam, 1);
++    return;
++  }
++#endif
+   const qm_val_t *qm_ptr = qparam->qmatrix;
+   const qm_val_t *iqm_ptr = qparam->iqmatrix;
+   if (qm_ptr != NULL && iqm_ptr != NULL) {
+@@ -305,6 +397,15 @@
+                            const MACROBLOCK_PLANE *p, tran_low_t *qcoeff_ptr,
+                            tran_low_t *dqcoeff_ptr, uint16_t *eob_ptr,
+                            const SCAN_ORDER *sc, const QUANT_PARAM *qparam) {
++#if defined(__GNUC__) && (defined(__aarch64__) || defined(__SSE2__))
++  if (qparam->qmatrix && qparam->iqmatrix && n_coeffs % 4 == 0 &&
++      qparam->log_scale >= 0 && qparam->log_scale <= 2 &&
++      !qparam->use_quant_b_adapt) {
++    quantize_matrix_lanes(coeff_ptr, n_coeffs, p, qcoeff_ptr, dqcoeff_ptr,
++                          eob_ptr, sc->iscan, qparam, 0);
++    return;
++  }
++#endif
+   const qm_val_t *qm_ptr = qparam->qmatrix;
+   const qm_val_t *iqm_ptr = qparam->iqmatrix;
+ #if !CONFIG_REALTIME_ONLY

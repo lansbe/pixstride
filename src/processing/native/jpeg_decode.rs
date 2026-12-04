@@ -135,6 +135,16 @@ pub(super) fn stream_crop(
     }
     let [left, top] =
         super::geometry::crop_origin(source, selected, crop.gravity, r.extra.crop_offsets)?;
+    #[cfg(pixstride_jpeg_region)]
+    if let Some(image) = super::jpeg_region::decode(
+        data,
+        head,
+        r,
+        1,
+        Some([left, top, selected[0], selected[1]]),
+    )? {
+        return Ok(Some(image));
+    }
     let bottom = top + selected[1];
     let image = load(data, 1, Access::Sequential)?;
     let region = libvips::VipsRegion::new(&image).map_err(|_| "native JPEG crop region failed")?;
@@ -214,6 +224,20 @@ pub(super) fn load(
     Ok(image)
 }
 
+pub(super) fn load_plain(
+    data: &std::sync::Arc<Vec<u8>>,
+    _head: &VipsImage,
+    _r: &Request,
+    shrink: i32,
+    access: Access,
+) -> Result<VipsImage, Error> {
+    #[cfg(pixstride_jpeg_region)]
+    if let Some(image) = super::jpeg_region::decode(data, _head, _r, shrink, None)? {
+        return Ok(image);
+    }
+    load(data, shrink, access)
+}
+
 fn axes<T>([x, y]: [T; 2], swap: bool) -> [T; 2] {
     if swap {
         [y, x]
@@ -228,6 +252,7 @@ fn oriented_load(
     p: Plan,
     source: [i32; 2],
     swap: bool,
+    r: &Request,
 ) -> Result<Option<(VipsImage, Plan)>, Error> {
     // Prepare normally applies the embedded profile before resampling.
     if head.get_typeof("icc-profile-data").unwrap_or(0) != 0 {
@@ -239,19 +264,32 @@ fn oriented_load(
         .map(|i| (f64::from(source[i]) * p.scale[i]).round().max(1.0) / f64::from(source[i]))
         .fold(0.0, f64::max);
     let shrink = jpeg_shrink(largest);
-    if shrink == 1 {
+    // Mixed enlargement and reduction still need the convolution on stored
+    // axes. A quarter-turn before Lanczos changes the edge sampling.
+    let [sx, sy] = p.scale;
+    let mixed = sx.min(sy) < 1.0 && sx.max(sy) > 1.0;
+    if shrink == 1 && !mixed {
         return Ok(None);
     }
     let target = super::geometry::scaled_dimensions(source, p.scale)?;
     if !super::geometry::resize_work_fits(source, target) {
         return Ok(None);
     }
-    let image = load(data, shrink, Access::Sequential)?;
-    if !super::shared::fits_memory(&image) {
-        return Ok(None);
-    }
-    // Consume every scanline before an oriented result crop can discard it.
-    let image = super::shared::materialize(image)?;
+    // The region decoder already owns its validated scanlines. The lazy
+    // libvips fallback must consume its tail before an oriented crop.
+    #[cfg(pixstride_jpeg_region)]
+    let owned = super::jpeg_region::decode(data, head, r, shrink, None)?;
+    #[cfg(not(pixstride_jpeg_region))]
+    let owned = None;
+    let image = if let Some(image) = owned {
+        image
+    } else {
+        let image = load(data, shrink, Access::Sequential)?;
+        if !super::shared::fits_memory(&image) {
+            return Ok(None);
+        }
+        super::shared::materialize(image)?
+    };
     let decoded = axes([image.get_width(), image.get_height()], swap);
     let mut p = adjust(p, source, decoded);
     // Shrink-on-load rounds each stored axis separately. Avoid a second
@@ -276,6 +314,18 @@ pub(super) fn crop_stored_axes(
     r: &Request,
     exif: i32,
 ) -> Result<VipsImage, Error> {
+    let rect = stored_rectangle([image.get_width(), image.get_height()], crop, r, exif)?;
+    image
+        .extract_area(rect[0], rect[1], rect[2], rect[3])
+        .map_err(|_| "native JPEG source crop failed")
+}
+
+pub(super) fn stored_rectangle(
+    dims: [i32; 2],
+    crop: &crate::ops::Crop,
+    r: &Request,
+    exif: i32,
+) -> Result<[i32; 4], Error> {
     use crate::ops::Alignment;
     let (ax, ay) = crate::ops::alignments(crop.gravity)?;
     let [dx, dy] = r.extra.crop_offsets;
@@ -313,7 +363,6 @@ pub(super) fn crop_stored_axes(
         exif >= 5,
         [matches!(exif, 2 | 3 | 7 | 8), matches!(exif, 3 | 4 | 6 | 7)],
     );
-    let dims = [image.get_width(), image.get_height()];
     let mut origin = [0; 2];
     let mut size = [0; 2];
     for i in 0..2 {
@@ -321,9 +370,7 @@ pub(super) fn crop_stored_axes(
         size[i] = length.clamp(1, dims[i]);
         origin[i] = super::geometry::crop_axis_origin(dims[i], size[i], align, offset);
     }
-    image
-        .extract_area(origin[0], origin[1], size[0], size[1])
-        .map_err(|_| "native JPEG source crop failed")
+    Ok([origin[0], origin[1], size[0], size[1]])
 }
 
 pub(super) fn source_orientation(head: &VipsImage) -> Option<i32> {
@@ -360,7 +407,7 @@ pub(super) fn try_load(
         return Ok(None);
     };
     if oriented {
-        return oriented_load(data, head, p, source, swap);
+        return oriented_load(data, head, p, source, swap, r);
     }
     let shrink = jpeg_shrink(p.scale[0].max(p.scale[1]));
     let access = if sequential(r) && reads_all_rows(&p, head.get_height()) {
@@ -368,10 +415,18 @@ pub(super) fn try_load(
     } else {
         Access::Random
     };
-    if shrink == 1 && access == Access::Random {
+    let image = if shrink == 1 && access == Access::Random {
+        #[cfg(pixstride_jpeg_region)]
+        if let Some(image) = super::jpeg_region::decode(data, head, r, shrink, None)? {
+            image
+        } else {
+            return Ok(None);
+        }
+        #[cfg(not(pixstride_jpeg_region))]
         return Ok(None);
-    }
-    let image = load(data, shrink, access)?;
+    } else {
+        load_plain(data, head, r, shrink, access)?
+    };
     let p = adjust(
         p,
         [head.get_width(), head.get_height()],

@@ -230,10 +230,116 @@ impl LocalFile {
     }
 
     #[cfg(feature = "native-codecs")]
-    pub(crate) fn needs_worker(&self) -> Result<bool, Error> {
+    pub(crate) fn needs_worker(&self, request: &crate::request::Request) -> Result<bool, Error> {
+        use crate::processing::native;
+        use crate::request::OutputFormat;
+
         let mut header = [0; 32];
         let n = self.len().min(header.len());
         self.read_exact_at(&mut header[..n], 0)?;
-        Ok(crate::processing::native::needs(&header[..n]))
+        let header = &header[..n];
+        if native::needs(header) {
+            return Ok(true);
+        }
+        if !request.extra.accelerated
+            || !request.strip_metadata
+            || (request.format == Some(OutputFormat::Webp)
+                && request.quality.is_some_and(|q| q != 100))
+        {
+            return Ok(false);
+        }
+        match native::sniff(header) {
+            // The compatibility facade has no built-in image shortcut for
+            // these inputs in accelerated mode. Establish that its metadata
+            // checks would succeed before streaming directly to the worker.
+            Some(OutputFormat::Jpeg)
+                if self.len() >= 1024 * 1024 && request.format != Some(OutputFormat::Png) =>
+            {
+                // The parser returns success only at SOS or EOI. A short
+                // prefix therefore cannot hide a later pre-scan metadata error.
+                let mut prefix = [0; 4096];
+                prefix[..header.len()].copy_from_slice(header);
+                self.read_exact_at(&mut prefix[header.len()..], header.len())?;
+                Ok(crate::metadata::jpeg_metadata(&prefix, true)
+                    .is_ok_and(|metadata| metadata.icc.is_none()))
+            }
+            Some(OutputFormat::Png)
+                if self.len() >= 1024 * 1024
+                    && request.format.is_some_and(|f| f != OutputFormat::Png) =>
+            {
+                self.has_plain_png_chunks()
+            }
+            Some(OutputFormat::Gif) => Ok(true),
+            Some(OutputFormat::Bmp) if header.len() >= 18 => {
+                let dib = u32::from_le_bytes(header[14..18].try_into().unwrap());
+                Ok(matches!(dib, 12 | 40 | 52 | 56 | 64 | 108) && self.len() >= 14 + dib as usize)
+            }
+            Some(OutputFormat::Tiff) if header.len() >= 8 => self.has_plain_tiff_directory(header),
+            _ => Ok(false),
+        }
+    }
+
+    #[cfg(feature = "native-codecs")]
+    fn has_plain_png_chunks(&self) -> Result<bool, Error> {
+        // Only the data chunks may be skipped. The complete decoder still
+        // receives the entire verified snapshot, including all data CRCs.
+        let mut head = [0; 33];
+        self.read_exact_at(&mut head, 0)?;
+        if &head[8..16] != b"\0\0\0\rIHDR"
+            || crc32fast::hash(&head[12..29])
+                != u32::from_be_bytes(head[29..33].try_into().unwrap())
+        {
+            return Ok(false);
+        }
+        let mut at = head.len();
+        let mut saw_data = false;
+        let mut chunk = [0; 8];
+        for _ in 0..1024 {
+            if self.len() - at < 12 {
+                return Ok(false);
+            }
+            self.read_exact_at(&mut chunk, at)?;
+            let len = u32::from_be_bytes(chunk[..4].try_into().unwrap()) as usize;
+            if len > self.len() - at - 12 {
+                return Ok(false);
+            }
+            match &chunk[4..] {
+                b"IDAT" => saw_data = true,
+                b"PLTE" if at == 33 && (3..=768).contains(&len) && len.is_multiple_of(3) => (),
+                b"IEND" => return Ok(saw_data && len == 0 && at + 12 == self.len()),
+                _ => return Ok(false),
+            }
+            at += 12 + len;
+        }
+        Ok(false)
+    }
+
+    #[cfg(feature = "native-codecs")]
+    fn has_plain_tiff_directory(&self, header: &[u8]) -> Result<bool, Error> {
+        // The first IFD may follow megabytes of compressed strips. Read only
+        // its directory. Profiles, orientation, multiple pages and unusual
+        // directory sizes retain the full metadata parser.
+        let little = header.starts_with(b"II");
+        let at = crate::metadata::read32(header, 4, little)? as usize;
+        if at < 8 || at > self.len() {
+            return Ok(false);
+        }
+        let mut directory = [0; 512];
+        let size = (self.len() - at).min(directory.len());
+        let dir = &mut directory[..size];
+        self.read_exact_at(dir, at)?;
+        let Ok(count) = crate::metadata::read16(dir, 0, little) else {
+            return Ok(false);
+        };
+        let end = 2 + usize::from(count) * 12;
+        if crate::metadata::read32(dir, end, little) != Ok(0) {
+            return Ok(false);
+        }
+        for entry in dir[2..end].chunks_exact(12) {
+            if matches!(crate::metadata::read16(entry, 0, little)?, 0x0112 | 0x8773) {
+                return Ok(false);
+            }
+        }
+        Ok(true)
     }
 }

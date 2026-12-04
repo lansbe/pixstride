@@ -52,7 +52,7 @@ mod tests {
 
     #[test]
     fn every_channel_alpha_pair_matches_native_float_cast_in_both_directions() {
-        super::super::super::engine::initialize().unwrap();
+        super::super::engine::initialize().unwrap();
         let mut data = Vec::with_capacity(256 * 256 * 4);
         for alpha in 0..=255u8 {
             for color in 0..=255u8 {
@@ -90,7 +90,7 @@ mod tests {
 
     #[test]
     fn cropped_and_resized_graph_survives_releasing_wrapped_source() {
-        super::super::super::engine::initialize().unwrap();
+        super::super::engine::initialize().unwrap();
         let pixels: Vec<u8> = (0..131 * 83 * 4)
             .map(|i: usize| ((i * 37) ^ (i >> 3)) as u8)
             .collect();
@@ -121,7 +121,7 @@ mod tests {
                 .cast(BandFormat::Uchar)
                 .unwrap()
                 .write_to_memory();
-            let image = super::super::resize_scale(&source, sx, sy, false).unwrap();
+            let image = super::super::geometry::resize_scale(&source, sx, sy, false).unwrap();
             drop(source);
             assert_eq!(image.write_to_memory(), expected);
         }

@@ -2,19 +2,52 @@
 fn main() {
     println!("cargo:rerun-if-env-changed=PKG_CONFIG_PATH");
     println!("cargo:rerun-if-env-changed=PKG_CONFIG");
+    println!("cargo:rustc-check-cfg=cfg(pixstride_packaged_service)");
+    println!("cargo:rustc-check-cfg=cfg(pixstride_packaged_worker)");
+    println!("cargo:rustc-check-cfg=cfg(pixstride_jpeg_region)");
+    println!("cargo:rustc-check-cfg=cfg(pixstride_plain_webp)");
     if std::env::var_os("CARGO_FEATURE_NATIVE_CODECS").is_none() {
         return;
     }
     #[cfg(feature = "native-codecs")]
     {
+        if let Ok(jpeg) = pkg_config::Config::new()
+            .cargo_metadata(false)
+            .probe("libjpeg")
+        {
+            let file = "src/processing/native/jpeg_region.c";
+            println!("cargo:rerun-if-changed={file}");
+            cc::Build::new()
+                .includes(jpeg.include_paths)
+                .file(file)
+                .compile("pixstride_jpeg_region");
+            pkg_config::probe_library("libjpeg").expect("cannot link discovered JPEG SDK");
+            println!("cargo:rustc-cfg=pixstride_jpeg_region");
+        }
         let headers = pkg_config::Config::new()
             .cargo_metadata(false)
             .atleast_version("8.18")
             .probe("vips")
             .expect("native-codecs requires libvips 8.18 or newer development headers");
+        if let Ok(webp) = pkg_config::Config::new()
+            .cargo_metadata(false)
+            .probe("libwebp")
+        {
+            let file = "src/processing/native/webp_decode.c";
+            println!("cargo:rerun-if-changed={file}");
+            cc::Build::new()
+                .includes(webp.include_paths)
+                .file(file)
+                .compile("pixstride_plain_webp");
+            pkg_config::probe_library("libwebp").expect("cannot link discovered WebP SDK");
+            println!("cargo:rustc-cfg=pixstride_plain_webp");
+        }
         let sources = [
             "src/processing/native/rgba8.c",
             "src/processing/native/bmp_rows.c",
+            "src/processing/native/png_index.c",
+            "src/processing/native/png_spans.c",
+            "src/processing/native/png_rgb_runs.c",
         ];
         for source in sources {
             println!("cargo:rerun-if-changed={source}");

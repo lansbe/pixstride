@@ -1,0 +1,222 @@
+{
+  "catalog_sha256": "8af20ebd9bf58d50ade8876ee214e81b19405dbab6a4d6fbeebe7df47d0490ca",
+  "comparison": "Selected previous failures, forced-native Linux ARM64, against the preceding Pixstride release build. Each case starts two fresh services on the same two VM cores. A separate client core warms each service twice and records six alternating blocks of four requests each. Memory is the lifetime cgroup peak. Percentages are the median of paired per-case reductions.",
+  "comparisons": [
+    {
+      "focus": "progressive",
+      "baseline_revision": "8db3114eebbf596ae04ddcd43920671556b6e791",
+      "candidate_revision": "e5c7baa993ea357fe7695f82f1a013974c6c7f00",
+      "images": [
+        "sha256:a389386973a98471482d4833c21ae5b729ad45831bb7d624489d661d72e10f70",
+        "sha256:e8b4b54b2f3c64d418031699a533fd4001387e657dad3ae54f18938edaf42728"
+      ],
+      "timed_cases": 32,
+      "median_paired_cpu_reduction_percent": 18.339706916119667,
+      "median_paired_latency_reduction_percent": 17.78329625212865,
+      "median_paired_peak_ram_reduction_mib": 0.001953125,
+      "cases_with_at_least_25_percent_cpu_reduction": 9,
+      "timing": {
+        "file": "progressive-timing.json.gz",
+        "uncompressed_sha256": "d9b6189784937c54c7a1fcf40fdcf4019894c5c6049240802206994fceaa3743"
+      },
+      "changed_catalog_responses": 0,
+      "cases_meeting_pixel_budget": 9955
+    },
+    {
+      "focus": "jpeg",
+      "baseline_revision": "e5c7baa993ea357fe7695f82f1a013974c6c7f00",
+      "candidate_revision": "0e7fd4990be052265db23f8e93d2dbf911377b54",
+      "images": [
+        "sha256:e8b4b54b2f3c64d418031699a533fd4001387e657dad3ae54f18938edaf42728",
+        "sha256:17ac41fda4cd35c210509605e318d95c824e6f2591d520e67f425a1a2f115c9b"
+      ],
+      "timed_cases": 48,
+      "median_paired_cpu_reduction_percent": 2.862127643746759,
+      "median_paired_latency_reduction_percent": 5.973171936530369,
+      "median_paired_peak_ram_reduction_mib": 0.0546875,
+      "cases_with_at_least_25_percent_cpu_reduction": 16,
+      "timing": {
+        "file": "jpeg-timing.json.gz",
+        "uncompressed_sha256": "c263774a57525e490c5a8a01e310d363a6f91d5ec64340d23d6450dea4ae6656"
+      },
+      "changed_catalog_responses": 0,
+      "cases_meeting_pixel_budget": 9955
+    },
+    {
+      "focus": "avif",
+      "baseline_revision": "0e7fd4990be052265db23f8e93d2dbf911377b54",
+      "candidate_revision": "b3fa591b8251c92b2ebb0401996b857a3e27aa85",
+      "images": [
+        "sha256:17ac41fda4cd35c210509605e318d95c824e6f2591d520e67f425a1a2f115c9b",
+        "sha256:f1690bc778cfeea6c90426e56bdd82f9e8766aac524f3a84d75e7ec39fbde4d7"
+      ],
+      "timed_cases": 48,
+      "median_paired_cpu_reduction_percent": 2.4136785778991863,
+      "median_paired_latency_reduction_percent": 2.0681463827402546,
+      "median_paired_peak_ram_reduction_mib": 0.1640625,
+      "cases_with_at_least_25_percent_cpu_reduction": 0,
+      "timing": {
+        "file": "avif-timing.json.gz",
+        "uncompressed_sha256": "6dae4fe86b97c04d55c05932be83dd74eb1b21b9d16b1677c9902b5711d9968a"
+      },
+      "changed_catalog_responses": 1226,
+      "cases_meeting_pixel_budget": 9955
+    }
+  ],
+  "full_catalog_pixel_checks": [
+    {
+      "file": "r18-pixels.json.gz",
+      "uncompressed_sha256": "1e8f328fc74c80c78839b30660509447917f8c904165744a1c646de564a55bfd"
+    },
+    {
+      "file": "r21-pixels.json.gz",
+      "uncompressed_sha256": "48ec5b76093352882cb5a8941c9c3b5240cdb9e1e4893354b988e59128ebdb42"
+    }
+  ],
+  "pixel_failures": [
+    "v3-s1-animated-gif-webp-quality-4",
+    "v3-s1-diagram-rgb-webp-quality-4",
+    "v3-s1-indexed-palette-webp-quality-4",
+    "v3-s1-poster-bmp-webp-quality-4",
+    "v3-s1-texture-lossless-webp-quality-4",
+    "v3-s1-vector-curves-avif-quality-1",
+    "v3-s1-vector-curves-dpr-1",
+    "v3-s1-vector-curves-force-1",
+    "v3-s1-vector-curves-webp-quality-4",
+    "v3-s2-animated-gif-webp-quality-4",
+    "v3-s2-diagram-rgb-webp-quality-4",
+    "v3-s2-indexed-palette-webp-quality-4",
+    "v3-s2-poster-bmp-webp-quality-4",
+    "v3-s2-texture-lossless-webp-quality-4",
+    "v3-s2-vector-curves-anisotropic-zoom-4",
+    "v3-s2-vector-curves-avif-quality-2",
+    "v3-s2-vector-curves-sharpen-1",
+    "v3-s2-vector-curves-webp-quality-4",
+    "v3-s3-animated-gif-webp-quality-4",
+    "v3-s3-diagram-rgb-webp-quality-4",
+    "v3-s3-indexed-palette-webp-quality-4",
+    "v3-s3-poster-bmp-webp-quality-4",
+    "v3-s3-texture-lossless-webp-quality-4",
+    "v3-s3-vector-curves-avif-quality-1",
+    "v3-s3-vector-curves-force-4",
+    "v3-s3-vector-curves-webp-quality-4",
+    "v3-s4-animated-gif-webp-quality-4",
+    "v3-s4-diagram-rgb-webp-quality-4",
+    "v3-s4-indexed-palette-webp-quality-4",
+    "v3-s4-poster-bmp-webp-quality-4",
+    "v3-s4-texture-lossless-webp-quality-4",
+    "v3-s4-vector-curves-avif-quality-1",
+    "v3-s5-animated-gif-webp-quality-4",
+    "v3-s5-diagram-rgb-webp-quality-4",
+    "v3-s5-indexed-palette-webp-quality-4",
+    "v3-s5-oriented-jpeg-sharpen-4",
+    "v3-s5-poster-bmp-webp-quality-4",
+    "v3-s5-texture-lossless-webp-quality-4",
+    "v3-s6-animated-gif-webp-quality-4",
+    "v3-s6-diagram-rgb-webp-quality-4",
+    "v3-s6-indexed-palette-webp-quality-4",
+    "v3-s6-poster-bmp-webp-quality-4",
+    "v3-s6-texture-lossless-webp-quality-4",
+    "v3-s6-vector-curves-dpr-1",
+    "v3-thin-panorama"
+  ],
+  "holdout": {
+    "description": "160 additional signed high-quality AVIF requests. Images cover 16 input families, two geometries and five qualities on the same underlying V3 sources. Reference, previous encoder, and the trial encoder were compared. The trial used the same trellis policy as R21 for these qualities.",
+    "data": {
+      "file": "high-quality-avif-holdout.json.gz",
+      "uncompressed_sha256": "c5a069485e9b712cdda07ac3bf31fdf38927e3d3b7e010c0449585c94005dbfb"
+    }
+  },
+  "qualification_run": "https://github.com/lansbe/pixstride/actions/runs/47265030777",
+  "imgproxy_diagnostic": {
+    "raw_file": "arm64-imgproxy-diagnostic.json.gz",
+    "uncompressed_sha256": "cd986e77fde6ed10aebc93550b156dc9d87f4d440e9d22c3a649bce8005e3c13",
+    "measurement": "One local ARM64 repetition using the unmodified V3 collector, both Pixstride routing modes against pinned imgproxy. The disjoint groups are selected in order from the original 2,684 CPU-only failures by increasing SHA-256 of r21-absolute: followed by the ID. The AVIF and WebP groups use output formats.",
+    "groups": {
+      "progressive": {
+        "ids": [
+          "v3-s2-earth-progressive-avif-quality-1",
+          "v3-s5-earth-progressive-force-1",
+          "v3-s2-earth-progressive-smart-fill-3",
+          "v3-s2-earth-progressive-dpr-1",
+          "v3-s2-earth-progressive-smart-fill-4",
+          "v3-s6-earth-progressive-avif-quality-4",
+          "v3-s4-earth-progressive-gravity-fill-3",
+          "v3-s6-earth-progressive-asymmetric-padding-2",
+          "v3-s4-earth-progressive-avif-quality-2",
+          "v3-s5-earth-progressive-offset-fill-2",
+          "v3-s5-earth-progressive-blur-sharpen-3",
+          "v3-s2-earth-progressive-fractional-crop-3",
+          "v3-s5-earth-progressive-webp-quality-1",
+          "v3-s5-earth-progressive-offset-fill-3",
+          "v3-s4-earth-progressive-sharpen-2",
+          "v3-s3-earth-progressive-avif-quality-1"
+        ],
+        "joint_wins": 13
+      },
+      "sequential": {
+        "ids": [
+          "v3-s5-photo-jpeg-offset-canvas-4",
+          "v3-s4-oriented-jpeg-gravity-fill-2",
+          "v3-s5-photo-jpeg-jpeg-quality-3",
+          "v3-s5-oriented-jpeg-gravity-fill-1",
+          "v3-s2-oriented-jpeg-fractional-crop-4",
+          "v3-s4-oriented-jpeg-dpr-1",
+          "v3-s6-photo-jpeg-asymmetric-padding-3",
+          "v3-s5-photo-jpeg-jpeg-quality-2",
+          "v3-s4-oriented-jpeg-rotated-resize-1",
+          "v3-s1-photo-jpeg-smart-fill-1",
+          "v3-s6-photo-jpeg-rotated-resize-2",
+          "v3-s4-oriented-jpeg-gravity-fill-4",
+          "v3-s3-oriented-jpeg-force-4",
+          "v3-s2-photo-jpeg-long-chain-4",
+          "v3-s3-photo-jpeg-offset-fill-2",
+          "v3-s2-oriented-jpeg-pixelate-4"
+        ],
+        "joint_wins": 7
+      },
+      "avif": {
+        "ids": [
+          "v3-s4-indexed-palette-avif-quality-4",
+          "v3-s6-panorama-lossy-canvas-4",
+          "v3-s1-texture-lossless-offset-fill-3",
+          "v3-s4-texture-lossless-fractional-crop-3",
+          "v3-s5-texture-lossless-long-chain-4",
+          "v3-s4-diagram-rgb-force-3",
+          "v3-s4-texture-lossless-filtered-canvas-4",
+          "v3-s3-diagram-rgb-avif-quality-3",
+          "v3-s4-animated-gif-fractional-crop-3",
+          "v3-s4-diagram-rgb-framed-crop-3",
+          "v3-s3-alpha-webp-offset-canvas-4",
+          "v3-s6-texture-lossless-smart-fill-4",
+          "v3-s2-panorama-lossy-sharpen-3",
+          "v3-s3-vector-curves-mirror-resize-4",
+          "v3-s2-alpha-webp-sharpen-1",
+          "v3-s5-oriented-jpeg-anisotropic-zoom-3"
+        ],
+        "joint_wins": 14
+      },
+      "webp": {
+        "ids": [
+          "v3-s5-animated-gif-webp-quality-2",
+          "v3-s3-diagram-rgb-blur-sharpen-4",
+          "v3-s4-photo-tiff-sharpen-3",
+          "v3-s1-poster-bmp-smart-fill-3",
+          "v3-s2-vector-curves-asymmetric-padding-2",
+          "v3-s5-gradient-alpha-webp-quality-3",
+          "v3-s5-animated-gif-pixelate-2",
+          "v3-s5-indexed-palette-pixelate-4",
+          "v3-s1-vector-curves-blur-1",
+          "v3-s6-oriented-jpeg-offset-fill-2",
+          "v3-s3-vector-curves-focus-fill-3",
+          "v3-s4-animated-gif-pixelate-3"
+        ],
+        "joint_wins": 10
+      }
+    },
+    "loss_reasons": {
+      "peak_memory": 7,
+      "cpu_per_request": 11
+    }
+  }
+}

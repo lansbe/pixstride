@@ -187,7 +187,7 @@ pub(super) fn handle(
                     #[cfg(feature = "native-codecs")]
                     if file.len() >= 256 * 1024
                         && settings.fallback.is_none()
-                        && (request.extra.native || file.needs_worker()?)
+                        && (request.extra.native || file.needs_worker(&request)?)
                     {
                         return Ok((Source::LocalWorker(file), modified));
                     }

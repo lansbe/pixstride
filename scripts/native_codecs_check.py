@@ -63,11 +63,24 @@ def palette_probe(vips, unref, free):
 
 def check(prefix):
     root = prefix.resolve()
-    for name in ['libaom.so.3', 'libheif.so.1', 'libvips.so.42', 'libquantizr.so.1']:
+    for name in ['libaom.so.3', 'libheif.so.1', 'libvips.so.42', 'libquantizr.so.1', 'libwebp.so.7', 'libjpeg.so.8']:
         if not (root / 'lib' / name).is_file():
             raise ValueError(f'missing private codec: {name}')
     # Use the service's SONAME search path, rather than absolute-path loading
     # that could hide a missing LD_LIBRARY_PATH and validate the wrong runtime.
+    sources = {}
+    private_dav1d = subprocess.check_output(['dpkg', '--print-architecture'], text=True).strip() == 'arm64'
+    private = [('webp', 'libwebp7', 'libwebp.so.7'), ('jpeg', 'libjpeg-turbo8', 'libjpeg.so.8')]
+    if private_dav1d:
+        private.append(('dav1d', 'libdav1d7', 'libdav1d.so.7'))
+    for codec, package, library in private:
+        version = (root / f'lib/pixstride-{codec}-version').read_text().strip()
+        installed = subprocess.check_output(
+            ['dpkg-query', '-W', '-f=${source:Version}', package], text=True)
+        if not version or version != installed:
+            raise ValueError(f'private {codec} source {version} differs from Ubuntu {installed}')
+        sources[f'{package}_source'] = version
+        c.CDLL(library, mode=c.RTLD_GLOBAL)
     aom = c.CDLL('libaom.so.3', mode=c.RTLD_GLOBAL)
     heif = c.CDLL('libheif.so.1', mode=c.RTLD_GLOBAL)
     c.CDLL('libquantizr.so.1', mode=c.RTLD_GLOBAL)
@@ -76,7 +89,9 @@ def check(prefix):
         raise ValueError('wrong quantizr source identity')
     if stack.get('libvips') != '8.18.7' or stack.get('vips_source_sha256') != '5baaead3b0bb20ffdb9e9ff09aa9fda08620923df77b63b436654cb5e0b3bf94':
         raise ValueError('wrong libvips source identity')
-    if stack.get('vips_patch_sha256') != '2a31664f08ab348b1eebb68afaacc9702f5eab2f652f8ec701b527c41a00d137':
+    if stack.get('quantizr_patch_sha256') != 'ddd6899959506811c20a72671006eaf360bfc6732e3326abce803dd863e7144c':
+        raise ValueError('wrong Quantizr palette search patch identity')
+    if stack.get('vips_patch_sha256') != 'b2e4d6a35a62a34d2ee3c1786a79955cdec8763337a5d93ce6910ee9d986388f':
         raise ValueError('wrong libvips operation patch identity')
     vips = c.CDLL('libvips.so.42')
     versions = {
@@ -174,23 +189,26 @@ def check(prefix):
         if not path.startswith('/'):
             continue
         file = Path(path)
-        if any(part in file.name for part in ['libvips.so', 'libheif', 'libaom.so', 'libdav1d.so', 'libquantizr.so', 'libimagequant.so', 'vips-']):
+        if any(part in file.name for part in ['libvips.so', 'libheif', 'libaom.so', 'libdav1d.so', 'libquantizr.so', 'libimagequant.so', 'libwebp.so', 'libjpeg.so', 'vips-']):
             resolved = file.resolve()
             if file.name.startswith('libimagequant.so'):
                 raise ValueError('unexpected imagequant backend loaded')
             if file.name.startswith(('libheif-', 'libheif_')):
                 raise ValueError(f'unexpected external libheif plugin: {resolved}')
-            if file.name.startswith(('libvips.so', 'libheif.so', 'libaom.so', 'libquantizr.so', 'vips-')) and not resolved.is_relative_to(root):
+            if file.name.startswith(('libvips.so', 'libheif.so', 'libaom.so', 'libquantizr.so', 'libwebp.so', 'libjpeg.so', 'vips-')) and not resolved.is_relative_to(root):
                 raise ValueError(f'codec resolved outside the private prefix: {resolved}')
             if str(resolved) not in libraries:
                 libraries[str(resolved)] = hashlib.sha256(resolved.read_bytes()).hexdigest()
-    package_paths = subprocess.check_output(['dpkg-query', '-L', 'libdav1d7'], text=True).splitlines()
-    package_dsos = {str(Path(p).resolve()) for p in package_paths if Path(p).name.startswith('libdav1d.so.7')}
+    if private_dav1d:
+        expected_dsos = {str((root / 'lib/libdav1d.so.7').resolve())}
+    else:
+        paths = subprocess.check_output(['dpkg-query', '-L', 'libdav1d7'], text=True).splitlines()
+        expected_dsos = {str(Path(p).resolve()) for p in paths if Path(p).name.startswith('libdav1d.so.7')}
     loaded_dsos = {p for p in libraries if Path(p).name.startswith('libdav1d.so')}
-    if len(loaded_dsos) != 1 or not loaded_dsos.issubset(package_dsos):
+    if len(loaded_dsos) != 1 or not loaded_dsos.issubset(expected_dsos):
         raise ValueError(f'wrong dav1d runtime library: {loaded_dsos}')
     package_version = subprocess.check_output(['dpkg-query', '-W', '-f=${Version}', 'libdav1d7'], text=True)
-    return {'avif_decoders': avif_decoders, 'system_packages': {'libdav1d7': package_version},
+    return {'avif_decoders': avif_decoders, 'system_packages': {'libdav1d7': package_version, **sources},
             'versions': versions, 'encoders': encoders, 'roundtrips': roundtrips, 'palette_probe': palette, 'libraries': libraries}
 
 

@@ -4,7 +4,81 @@ Notable changes are recorded here for users, following [Keep a Changelog](https:
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-04
+
 ### Added
+
+- The release candidate passed all seven V3 metrics and pixel checks in 9,285/10,000 cases (92.85%) against imgproxy 4.0.25, across both native architectures, routing modes and three repetitions. The result fell short of the 95% target. [Full native campaign](https://github.com/lansbe/pixstride/blob/v0.9.0/BENCHMARKS_V3.md).
+- When upgrading from 0.8.0, refresh cached derivatives for affected transformations. Sampling and encoding changes can alter pixels, bytes and ETags for existing URLs. [Migration guide](https://github.com/lansbe/pixstride/blob/v0.9.0/COMPATIBILITY.md#upgrading-from-080).
+
+- Reuse horizontal bicubic samples during axis-aligned enlargement and vectorize normalized signed-short convolution on ARM64 and SSE2.
+- Skip discarded sequential JPEG amplitude bits together with their Huffman prefix when cropping.
+- Stream eligible large local JPEG, PNG, TIFF, BMP and GIF files directly to the isolated worker in automatic mode to reduce peak memory.
+- Reuse the default sharpening lookup table between requests. Custom curves and other floating-point rounding modes retain per-operation tables.
+- Reduce CPU time when decoding eligible full-range AVIF on AMD64 processors with AVX-512 VBMI, and when encoding lossless WebP on AMD64 and ARM64.
+- Share a bounded window of converted pixels when sharpening images with an alpha channel, reducing peak memory.
+- Accelerate planar WebP resizing and BMP channel conversion on compatible AMD64 CPUs.
+- Accelerate Paeth reconstruction of RGB and RGBA PNG rows on AMD64.
+- Reduce CPU time during lossless WebP encoding by sharing histogram costs across color-transform candidates.
+- Reduce repeated color conversions when sharpening photographs and converting linear RGB rows to sRGB.
+- Store indexed PNG palette neighbors contiguously to reduce CPU and peak memory during quantization.
+- Reduce CPU work during horizontal RGB and RGBA resizing on Linux ARM64 processors with I8MM and AMD64 processors with AVX-512 VNNI.
+- Reduce row expansion work for sparse RGB PNGs. Linux codec workers can transfer large encoded responses through pipe-backed pages and release them after the server receives the complete frame.
+- Decode eligible WebP alpha streams with one byte of history per pixel. Crop PNGs from the last independent scanline before the requested area and verify standard zlib streams in bounded strips.
+- Reduce entropy decoding work for sequential JPEG and avoid repeated priority calculations when building indexed PNG palettes.
+- Reduce work when cropping sequential JPEG and WebP images and when shrinking sparse RGBA PNGs. On ARM64, accelerate vertical resampling and reconstruction of multichannel PNG Sub rows.
+- Reduce CPU work in native band extraction, band joining and normalized 16-bit sharpening, and reduce the memory used by sequential JPEG coefficient tables.
+- Keep eligible RGBA PNGs in strips when exporting JPEG and expand indexed PNG crops only as requested. ARM64 builds reuse repeated Paeth pixels, handle wider WebP sampling intervals and reduce AVIF coefficient and SVG blending work.
+- Exchange red and blue channels in packed BMP strips using NEON on ARM.
+- Retain only the alpha rows still needed by supported WebP decoder outputs and rotate packed native pixel regions in blocks.
+- Reuse distances between neighboring palette entries when dithering indexed output.
+- Package the Linux HTTP service and its native codec worker as separate executables to reduce peak memory.
+- Load librsvg when a native SVG request first needs it, reducing worker memory for raster and simple geometry inputs.
+- Reuse horizontal sampling positions when decoding scaled WebP planes on ARM64.
+- Reduce the work needed to compare and merge histograms when encoding lossless WebP. At efforts 1 through 4, large lossless WebP images can encode faster with a small change in file size.
+
+- Reduce repeated work in grayscale resampling and indexed PNG palette selection. On AMD64, eligible crops of static SVGs with an opaque background can skip the full-size render used to determine transparency.
+
+- Decode pairs of short sequential JPEG coefficients and reuse histogram work in lossless WebP encoding.
+- For eligible full-resolution JPEGs that enlarge one axis and reduce the other, resample the stored pixels before applying orientation. Pixels and ETags can change for these requests.
+
+- Reduce CPU time for fixed-quality lossy WebP encoding by screening directional predictions before quantization. WebP bytes and ETags can change at qualities from 50 up to 100 exclusive.
+
+- Reconstruct the two independent PNG Paeth channels together for grayscale16 and grayscale-with-alpha input.
+
+- Consume groups of JPEG entropy symbols when cropping or decoding at one-eighth scale allows an entire AC block to be discarded.
+- Decode wide progressive JPEG refinement scans by visiting existing nonzero coefficients in zigzag order on ARM64 and SSSE3-capable AMD64 Linux runtimes.
+- Decode eligible crops of plain 16-bit grayscale PNGs into their final eight-bit window, while validating all input rows and checksums.
+
+- Reuse validated integer pixel dimensions for eligible static SVG raster requests, avoiding a second document parse for the image header.
+
+- Decode highly compressed RGB PNGs using color runs and combine those runs directly during vertical downscaling.
+- Reduce WebP work during horizontal downscaling and skip inverse transforms and coefficient scans for empty quantized blocks.
+- Decode highly compressed static RGBA PNGs in strips, retaining repeated scanlines and color runs until the requested region is rendered.
+- Reuse the input allocation when decoding large opaque indexed PNGs with uncompressed DEFLATE blocks.
+- Downsample large opaque indexed PNGs directly from palette entries during vertical box reduction.
+- Reduce CPU time in 8-bit AVIF encoding by processing four weighted AV1 coefficients together on ARM64 and x86-64.
+- Convert requested regions of eligible full-range 4:2:0 AVIF and HEIF stills directly from their decoded planes, reducing peak memory.
+- Batch the WebP arithmetic writer and skip equal histogram entries during lossless encoding in Linux builds.
+- Reconstruct only the required scanline prefixes for large direct-colour and grayscale PNG crops while validating the entire compressed image. Expand repeated GIF palette indices in blocks and convert opaque 8-bit 4:2:0 AVIF inputs in paired rows on ARM64.
+- Encode stripped grayscale stills directly into WebP and AVIF luma and chroma planes on Linux. AVIF keeps its sRGB colour signal. Changes to strip evaluation can affect some AVIF pixels and ETags.
+- Expand large opaque indexed PNGs only in the regions requested by the processing graph. Decode opaque GIF dictionary phrases by copying previously emitted pixel spans.
+
+- Decode eligible JPEG crops directly on the reduced scanline grid, including EXIF orientations and explicit rotations. Large opaque GIFs expand only requested regions from palette indices. Plain RGB8 PNGs reuse their inflated row buffer, and indexed PNG encoding reuses proven nearest palette entries.
+- Render eligible SVG crops in their own viewport. Antialiasing along cropped edges can change encoded pixels and ETags.
+
+- Decode eligible opaque first GIF frames directly into packed RGB. Map PNG and stripped TIFF crops back to stored rows before applying rotations and flips. Inspect supported SVG rasters in their original allocation before compacting opaque pixels.
+
+- Reuse contiguous argument storage in native operations. Decode opaque GIF phrases from their already expanded prefixes and pack RGB rows in blocks. Share chroma arithmetic across adjacent AVIF input pixels.
+- Retain only selected rows and columns when cropping eligible stripped TIFFs. The reader validates every strip, including strips outside the crop.
+- Read eligible large uncompressed BMPs directly from their validated source rows. Crops and downscales can avoid allocating the complete decoded image.
+- Decode stripped static WebP directly at the requested resolution, validate large PNG crops while retaining only their selected rows and columns, and omit generated EXIF in fully stripped still JPEG, AVIF and WebP exports.
+- Expand uniform GIF palette runs without walking each dictionary link.
+- Decode stripped RGB and grayscale JPEG regions with native scanlines and reuse the encoded TIFF allocation for eligible static RGB or grayscale strips.
+- Render supported static SVG geometry with a bounded CPU renderer in Linux images. Fonts, external resources, complex paint and other viewports retain their existing handling.
+- Reduce native codec discovery, still AVIF and WebP encoding overhead, and intermediate RGBA filter work.
+
+- Decode plain 16-bit grayscale PNGs directly to the requested eight-bit intensity. Large inputs use bounded strips, and every row and checksum is validated before cropping. Reuse decoded static PNGs for header information when their metadata and dimensions permit it.
 
 - Archive the 600 native V3.2 shards from unreleased candidate `3a2f4cd`. It qualified in 5,329/10,000 cases (53.29%) against imgproxy 4.0.25. The previous candidate qualified in 1,899 under the same rule. [Benchmark results](BENCHMARKS_V3.md)
 - Benchmark V3 protocol 3.2 accepts measured zero pairs for swap, disk reads and disk writes. All twelve CPU, RAM, latency and output comparisons still apply. Historical campaigns retain their original scoring and can be replayed with the new rule.
@@ -19,6 +93,10 @@ Notable changes are recorded here for users, following [Keep a Changelog](https:
 
 ### Changed
 
+- Updated the transitive `cookie` dependency used for source-cookie forwarding from 0.18.2 to 0.18.3. Existing cookie settings carry over. [PR #59](https://github.com/lansbe/pixstride/pull/59)
+- For 8-bit lossy AVIF stills at quality 70–99, the native Linux encoder’s fastest automatic presets apply trellis quantization to the selected mode after a cheaper mode search. Encoded bytes and ETags may change.
+- Correct the order of native resizing and explicit rotations or mirrors when one axis grows and the other shrinks. Affected pixels and ETags may change.
+- Build the AVIF encoder with bounded link-time optimization in Linux images.
 - Downscale eligible eight-bit JPEGs in the decoder before applying a source crop. Crop lengths and offsets use the actual decoded dimensions, matching imgproxy sampling. This can change pixels, encoded bytes and ETags.
 - Match imgproxy source crop dimensions on native paths. Relative half-pixel lengths round up and absolute decimal lengths truncate. Affected crops can change pixels and ETags.
 - Decode AVIF inputs with dav1d in the Linux native worker. AOM continues to encode AVIF output.
@@ -31,6 +109,10 @@ Notable changes are recorded here for users, following [Keep a Changelog](https:
 - Decode eligible oriented JPEG downscales at a reduced JPEG resolution before applying EXIF and requested transforms. The decoder validates all rows before result cropping. JPEG decoder resampling can change pixels and ETags.
 - Downscale eligible native images in source orientation before applying explicit rotation and flips. This changes resampling near edges and can change encoded bytes and ETags.
 - Apply native blur, sharpen and pixelation before extending the output canvas, matching imgproxy. This reduces the area processed by filters and can change pixels at the content boundary.
+
+### Fixed
+
+- Preserve antialiased SVG edge coverage when the requested width and height scale differently.
 
 ## [0.8.0] - 2026-11-29
 
@@ -238,7 +320,8 @@ Notable changes are recorded here for users, following [Keep a Changelog](https:
 - Linux AMD64/ARM64 Docker images, MIT licensing and deployment documentation.
 - Historical CPU, loopback HTTP and RAM comparisons with their quality and environment limitations. This is not full imgproxy compatibility.
 
-[Unreleased]: https://github.com/lansbe/pixstride/compare/v0.8.0...HEAD
+[Unreleased]: https://github.com/lansbe/pixstride/compare/v0.9.0...HEAD
+[0.9.0]: https://github.com/lansbe/pixstride/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/lansbe/pixstride/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/lansbe/pixstride/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/lansbe/pixstride/compare/v0.5.0...v0.6.0

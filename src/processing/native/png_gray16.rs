@@ -1,13 +1,13 @@
 //! Reduce plain grayscale16 rows directly into the worker's eight-bit image.
 use crate::{request::Request, Error};
 use libvips::{
-    enums::{Access, BandFormat, FailOn, Interpretation},
+    enums::Interpretation,
     voption::{Setter, VOption},
     VipsImage,
 };
-use std::sync::{Arc, OnceLock};
+use std::sync::OnceLock;
 
-fn conversion_table() -> Result<&'static [u8], Error> {
+pub(super) fn conversion_table() -> Result<&'static [u8], Error> {
     // Libvips expands Grey16 to three equal RGB16 channels, linearizes them
     // and converts to B_W. Build its pointwise mapping without a raster graph.
     static TABLE: OnceLock<Box<[u8]>> = OnceLock::new();
@@ -38,86 +38,80 @@ fn conversion_table() -> Result<&'static [u8], Error> {
     Ok(TABLE.get_or_init(|| bytes.into_boxed_slice()))
 }
 
-// Some PNG loaders tolerate bad trailing CRCs. This route accepts only the
-// three image chunks and verifies each CRC through the final empty IEND.
-fn bare_chunks(data: &[u8]) -> Result<bool, Error> {
-    let mut pos = 8usize;
-    let mut idat = false;
-    while let Some(header) = data.get(pos..pos.saturating_add(8)) {
-        let len = u32::from_be_bytes(header[..4].try_into().unwrap()) as usize;
-        let end = pos
-            .checked_add(12)
-            .and_then(|n| n.checked_add(len))
-            .filter(|&n| n <= data.len())
-            .ok_or("truncated PNG chunk")?;
-        match &header[4..] {
-            b"IHDR" if pos == 8 && len == 13 => (),
-            b"IDAT" => idat = true,
-            b"IEND" if idat && len == 0 && end == data.len() => (),
-            _ => return Ok(false),
-        }
-        if crc32fast::hash(&data[pos + 4..end - 4])
-            != u32::from_be_bytes(data[end - 4..end].try_into().unwrap())
-        {
-            return Err("invalid gray16 PNG chunk checksum");
-        }
-        if &header[4..] == b"IEND" {
-            return Ok(true);
-        }
-        pos = end;
-    }
-    Err("missing PNG end chunk")
-}
-
-pub(super) fn try_load(
-    data: &Arc<Vec<u8>>,
-    head: &VipsImage,
-    r: &Request,
-) -> Result<Option<VipsImage>, Error> {
-    if data.get(24..29) != Some(&[16, 0, 0, 0, 0])
+pub(super) fn try_load(data: &[u8], r: &Request) -> Result<Option<VipsImage>, Error> {
+    if !data.starts_with(b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR")
+        || data.get(24..29) != Some(&[16, 0, 0, 0, 0])
         || !r.strip_metadata
         || !r.strip_color_profile
         || r.extra.keep_copyright
         || r.extra.preserve_hdr
-        || head.get_bands() != 1
-        || head.get_format().ok() != Some(BandFormat::Ushort)
-        || head.get_interpretation().ok() != Some(Interpretation::Grey16)
     {
         return Ok(None);
     }
     if data.len() > r.extra.max_source_bytes.min(crate::MAX_FILE) {
         return Err("PNG source exceeds byte limit");
     }
-    let (w, h) = (head.get_width() as usize, head.get_height() as usize);
+    let w = u32::from_be_bytes(data[16..20].try_into().unwrap()) as usize;
+    let h = u32::from_be_bytes(data[20..24].try_into().unwrap()) as usize;
     crate::image::dimensions(w, h)?;
     if w * h > r.extra.max_source_pixels || w * h > r.extra.max_frame_pixels {
         return Err("PNG source pixel budget exceeded");
     }
-    // Small rasters showed no consistent CPU or peak-memory benefit from
-    // reopening the decoder, the lookup table and an eager eight-bit image.
-    if w * h < 256 * 1024 || !bare_chunks(data)? {
+    let stride = 2 * w;
+    let Some(chunks) = super::png_payload::bare_idat(data)? else {
         return Ok(None);
-    }
+    };
     let table = conversion_table()?;
-    // SAFETY: the lookup table contains 65,536 initialized u8 values and is
-    // immutable for the process lifetime, including all derived image graphs.
-    let lut = unsafe { VipsImage::new_from_memory(table, 65_536, 1, 1, BandFormat::Uchar) }
-        .map_err(|_| "native gray16 table import failed")?;
-    let source = super::shared::load(
-        data,
-        VOption::new()
-            .set("access", Access::Sequential as i32)
-            .set("fail_on", FailOn::Error as i32),
-    )?;
-    let gray = source
-        .maplut(&lut)
-        .and_then(|i| {
-            i.copy_with_opts(VOption::new().set("interpretation", Interpretation::BW as i32))
+    let size = (stride + 1) * h;
+    let compressed = super::png_payload::compressed(chunks)?;
+    let pixels = if size >= 2 * 1024 * 1024 {
+        stream_gray(&compressed, w, h, table)?
+    } else {
+        let mut bytes = super::png_payload::filtered(&compressed, size)?;
+        crate::png::reconstruct(&mut bytes, h, stride, 2)?;
+        // Compact toward the front. Every source sample begins after its output byte.
+        for y in 0..h {
+            let start = y * (stride + 1) + 1;
+            for x in 0..w {
+                let i = start + 2 * x;
+                bytes[y * w + x] = table[usize::from(u16::from_be_bytes([bytes[i], bytes[i + 1]]))];
+            }
+        }
+        bytes.truncate(w * h);
+        bytes
+    };
+    VipsImage::new_from_owned_u8(pixels, w as i32, h as i32, 1)
+        .and_then(|image| {
+            image.copy_with_opts(VOption::new().set("interpretation", Interpretation::BW as i32))
         })
-        .map_err(|_| "native gray16 conversion failed")?;
-    // Evaluate every input row through the native decoder before a result crop
-    // can discard it. Only the one-band eight-bit materialization survives.
-    super::shared::materialize(gray).map(Some)
+        .map(Some)
+        .map_err(|_| "native gray16 raster import failed")
+}
+
+// Store one previous reconstructed row and a bounded strip of filtered rows.
+// Validate the complete zlib stream, including unused trailing input, before
+// the image can be cropped or returned.
+fn stream_gray(input: &[u8], width: usize, height: usize, table: &[u8]) -> Result<Vec<u8>, Error> {
+    let row = 2 * width + 1;
+    let mut pixels = Vec::new();
+    pixels
+        .try_reserve_exact(width * height)
+        .map_err(|_| "PNG raster allocation failed")?;
+    super::png_payload::inflate_strips(input, height, row, row, |_, count, rows| {
+        let end = rows.len();
+        rows[0] = 0;
+        crate::png::reconstruct(rows, count + 1, row - 1, 2)?;
+        for scan in rows[row..end].chunks_exact(row) {
+            pixels.extend(
+                scan[1..]
+                    .chunks_exact(2)
+                    .map(|v| table[usize::from(u16::from_be_bytes([v[0], v[1]]))]),
+            );
+        }
+        rows.copy_within(end - row..end, 0);
+        Ok(())
+    })?;
+    Ok(pixels)
 }
 
 #[cfg(test)]

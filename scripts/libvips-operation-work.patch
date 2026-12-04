@@ -46,7 +46,39 @@ diff --git a/libvips/iofuncs/cache.c b/libvips/iofuncs/cache.c
 diff --git a/libvips/resample/affine.c b/libvips/resample/affine.c
 --- a/libvips/resample/affine.c
 +++ b/libvips/resample/affine.c
-@@ -517,9 +517,11 @@
+@@ -143,6 +143,9 @@
+ 
+ #include "presample.h"
+ 
++gboolean vips__bicubic_axis_region(VipsRegion *, VipsRegion *, const VipsTransformation *,
++								   VipsInterpolateMethod, const VipsPel *);
++
+ typedef struct _VipsAffine {
+ 	VipsResample parent_instance;
+ 
+@@ -318,6 +321,13 @@
+ 		return -1;
+ 
+ 	VIPS_GATE_START("vips_affine_gen: work");
++
++	if (affine->trn.ib == 0 && affine->trn.ic == 0 && affine->trn.ia > 0 &&
++		affine->trn.id > 0 && affine->trn.id <= 1 && r->width >= 12 && r->height >= 2 &&
++		in->BandFmt == VIPS_FORMAT_UCHAR && window_offset == 1 && window_size == 4 &&
++		vips__bicubic_axis_region(ir, out_region, &affine->trn, interpolate_method,
++								  affine->ink))
++		goto done;
+ 
+ 	/* Resample! x/y loop over pixels in the output image (5).
+ 	 */
+@@ -402,6 +412,7 @@
+ 		}
+ 	}
+ 
++done:
+ 	VIPS_GATE_STOP("vips_affine_gen: work");
+ 
+ 	VIPS_COUNT_PIXELS(out_region, "vips_affine_gen");
+@@ -517,9 +528,11 @@
  		return -1;
  	}
  
@@ -64,7 +96,103 @@ diff --git a/libvips/resample/affine.c b/libvips/resample/affine.c
 diff --git a/libvips/resample/reduceh.cpp b/libvips/resample/reduceh.cpp
 --- a/libvips/resample/reduceh.cpp
 +++ b/libvips/resample/reduceh.cpp
-@@ -480,14 +480,19 @@
+@@ -64,6 +64,10 @@
+ #include "presample.h"
+ #include "templates.h"
+ 
++#ifdef HAVE_HWY
++#include "reduceh_dot.hpp"
++#endif
++
+ typedef struct _VipsReduceh {
+ 	VipsResample parent_instance;
+ 
+@@ -92,6 +96,10 @@
+ 	 */
+ 	short *matrixs[VIPS_TRANSFORM_SCALE + 1];
+ 	double *matrixf[VIPS_TRANSFORM_SCALE + 1];
++#ifdef VIPS_REDUCEH_DOT_TARGET
++	ReducehDotRow dot_row;
++	ReducehWeights *dot_weights;
++#endif
+ 
+ 	/* Deprecated.
+ 	 */
+@@ -210,6 +218,45 @@
+ 
+ 	for (int z = 0; z < bands; z++)
+ 		out[z] = reduce_sum<T>(in + z, bands, cx, n);
++}
++
++/* Plan each column once, then reuse its source offset and kernel phase
++ * for every row in the output region. Single-band taps are contiguous.
++ */
++static void
++reduceh_gray_rows(VipsReduceh *reduceh, VipsRegion *ir, VipsRegion *out)
++{
++	const VipsRect *r = &out->valid;
++	double x = (r->left + 0.5) * reduceh->residual_hshrink - 0.5 -
++		reduceh->hoffset;
++	const int n = reduceh->n_point;
++	struct Tap {
++		int offset;
++		const short *weights;
++	} taps[128];
++
++	for (int start = 0; start < r->width; start += 128) {
++		const int count = VIPS_MIN(128, r->width - start);
++		for (int i = 0; i < count; i++) {
++			const int phase = (int) (x * VIPS_TRANSFORM_SCALE * 2);
++			const int index = ((phase & (VIPS_TRANSFORM_SCALE * 2 - 1)) + 1) >> 1;
++			taps[i] = { (int) x - ir->valid.left, reduceh->matrixs[index] };
++			x += reduceh->residual_hshrink;
++		}
++
++		for (int y = 0; y < r->height; y++) {
++			const VipsPel *row = VIPS_REGION_ADDR(ir, ir->valid.left, r->top + y);
++			VipsPel *dest = VIPS_REGION_ADDR(out, r->left + start, r->top + y);
++			for (int i = 0; i < count; i++) {
++				const VipsPel *src = row + taps[i].offset;
++				const short *weights = taps[i].weights;
++				int sum = 0;
++				for (int k = 0; k < n; k++)
++					sum += src[k] * weights[k];
++				dest[i] = VIPS_CLIP(0, unsigned_fixed_round(sum), UCHAR_MAX);
++			}
++		}
++	}
+ }
+ 
+ static int
+@@ -242,6 +289,13 @@
+ 		return -1;
+ 
+ 	VIPS_GATE_START("vips_reduceh_gen: work");
++
++	if (bands == 1 && in->BandFmt == VIPS_FORMAT_UCHAR) {
++		reduceh_gray_rows(reduceh, ir, out_region);
++		VIPS_GATE_STOP("vips_reduceh_gen: work");
++		VIPS_COUNT_PIXELS(out_region, "vips_reduceh_gen");
++		return 0;
++	}
+ 
+ 	for (int y = 0; y < r->height; y++) {
+ 		VipsPel *p0;
+@@ -380,6 +434,13 @@
+ 		p0 = VIPS_REGION_ADDR(ir, ir->valid.left, r->top + y) -
+ 			ir->valid.left * ps;
+ 
++#ifdef VIPS_REDUCEH_DOT_TARGET
++        if (reduceh->dot_row) {
++            reduceh->dot_row(q, p0, r->width, reduceh->dot_weights, X,
++                reduceh->residual_hshrink);
++            continue;
++        }
++#endif
+ 		vips_reduceh_uchar_hwy(q, p0, reduceh->n_point, r->width,
+ 			bands, reduceh->matrixs, X, reduceh->residual_hshrink);
+ 	}
+@@ -480,14 +541,19 @@
  
  	/* Build the tables of pre-computed coefficients.
  	 */
@@ -91,7 +219,7 @@ diff --git a/libvips/resample/reduceh.cpp b/libvips/resample/reduceh.cpp
  
  		vips_reduce_make_mask(reduceh->matrixf[x], reduceh->kernel,
  			reduceh->n_point, reduceh->residual_hshrink,
-@@ -506,9 +511,11 @@
+@@ -506,9 +572,11 @@
  
  	/* Unpack for processing.
  	 */
@@ -106,6 +234,179 @@ diff --git a/libvips/resample/reduceh.cpp b/libvips/resample/reduceh.cpp
  
  	/* Add new pixels around the input so we can interpolate at the edges.
  	 */
+@@ -527,6 +595,28 @@
+ 		(in->Bands == 4 || in->Bands == 3) &&
+ 		vips_vector_isenabled()) {
+ 		generate = vips_reduceh_uchar_vector_gen;
++#ifdef VIPS_REDUCEH_DOT_TARGET
++        if (reduceh_has_dot()) {
++            ReducehDotRow row = in->Bands == 3 ? reduceh_dot_row<3>(reduceh->n_point)
++                                        : reduceh_dot_row<4>(reduceh->n_point);
++            if (row) {
++                // This generator consumes only the short coefficients. Reuse
++                // the double table after mask construction for byte dot products.
++                const size_t groups = (reduceh->n_point + 3) / 4;
++                static_assert(sizeof(ReducehWeights) <= sizeof(double), "table bounds");
++                static_assert(alignof(ReducehWeights) <= alignof(double), "table alignment");
++                auto *packed = new (matrixf) ReducehWeights[groups * (VIPS_TRANSFORM_SCALE + 1)];
++                bool exact = true;
++                for (int phase = 0; phase <= VIPS_TRANSFORM_SCALE && exact; ++phase)
++                    exact = reduceh_pack_weights(reduceh->matrixs[phase], reduceh->n_point,
++                        packed + phase * groups);
++                if (exact) {
++                    reduceh->dot_weights = packed;
++                    reduceh->dot_row = row;
++                }
++            }
++        }
++#endif
+ 		g_info("reduceh: using vector path");
+ 	}
+ 	else
+diff --git a/libvips/resample/reduceh_dot.hpp b/libvips/resample/reduceh_dot.hpp
+new file mode 100644
+--- /dev/null
++++ b/libvips/resample/reduceh_dot.hpp
+@@ -0,0 +1,139 @@
++/* Exact mixed-byte dot products for horizontal reduction. Distributed with
++ * libvips under the same LGPL-2.1-or-later terms as reduceh.cpp. */
++#pragma once
++#include <algorithm>
++#include <cstdint>
++#include <cstring>
++#include <new>
++
++#if defined(__linux__) && defined(__aarch64__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
++#include <arm_neon.h>
++#include <asm/hwcap.h>
++#include <sys/auxv.h>
++#define VIPS_REDUCEH_DOT_TARGET __attribute__((target("+i8mm")))
++static bool reduceh_has_dot()
++{
++    static const bool available = (getauxval(AT_HWCAP2) & HWCAP2_I8MM) != 0;
++    return available;
++}
++#elif defined(__linux__) && defined(__x86_64__) && defined(__GNUC__)
++#include <immintrin.h>
++#define VIPS_REDUCEH_DOT_TARGET __attribute__((target("avx512vnni,avx512vl,ssse3,sse4.1")))
++static bool reduceh_has_dot() {
++    static const bool available = __builtin_cpu_supports("avx512vnni") &&
++        __builtin_cpu_supports("avx512vl");
++    return available;
++}
++#endif
++
++#ifdef VIPS_REDUCEH_DOT_TARGET
++struct ReducehWeights {
++    uint32_t low;
++    uint32_t high;
++};
++
++// The final four-pixel load ends at the last tap. Any taps already counted
++// in the preceding group receive zero weight here.
++static bool reduceh_pack_weights(const int16_t *weights, int taps, ReducehWeights *out) {
++    const int groups = (taps + 3) / 4;
++    for (int g = 0; g < groups; ++g) {
++        uint32_t low = 0, high = 0;
++        const int start = std::min(4 * g, taps - 4);
++        for (int k = 0; k < 4; ++k) {
++            const int w = start + k < 4 * g ? 0 : weights[start + k];
++            const int lo = ((w & 255) ^ 128) - 128;
++            const int hi = (w - lo) / 256;
++            if (hi > INT8_MAX || hi < INT8_MIN)
++                return false;
++            low |= uint32_t(uint8_t(lo)) << (8 * k);
++            high |= uint32_t(uint8_t(hi)) << (8 * k);
++        }
++        out[g] = {low, high};
++    }
++    return true;
++}
++
++using ReducehDotRow = void (*)(uint8_t *, const uint8_t *, int, const ReducehWeights *, double, double);
++
++// Interleave four adjacent samples of the same channel in each dot-product lane.
++template<int bands, int taps>
++VIPS_REDUCEH_DOT_TARGET static void
++reduceh_dot_pixels(uint8_t *dst, const uint8_t *input, int width,
++    const ReducehWeights *table, double position, double scale) {
++    constexpr int count = (taps + 3) / 4;
++    alignas(16) static constexpr uint8_t shuffle3[16] = {0,3,6,9,1,4,7,10,2,5,8,11,128,128,128,128};
++    alignas(16) static constexpr uint8_t shuffle4[16] = {0,4,8,12,1,5,9,13,2,6,10,14,3,7,11,15};
++#ifdef __aarch64__
++    const auto shuffle = vld1q_u8(bands == 3 ? shuffle3 : shuffle4);
++#else
++    const auto shuffle = _mm_load_si128(reinterpret_cast<const __m128i *>(bands == 3 ? shuffle3 : shuffle4));
++#endif
++    for (int x = 0; x < width; ++x, position += scale, dst += bands) {
++        const int sx = int(position * (2 * VIPS_TRANSFORM_SCALE));
++        const int phase = ((sx & (2 * VIPS_TRANSFORM_SCALE - 1)) + 1) >> 1;
++        const ReducehWeights *weights = table + count * phase;
++        const uint8_t *src = input + int(position) * bands;
++#ifdef __aarch64__
++        auto low = vdupq_n_s32(VIPS_INTERPOLATE_SCALE / 2);
++        auto high = vdupq_n_s32(0);
++#else
++        auto low = _mm_set1_epi32(VIPS_INTERPOLATE_SCALE / 2);
++        auto high = _mm_setzero_si128();
++#endif
++#pragma GCC unroll 12
++        for (int g = 0; g < count; ++g) {
++            const int offset = bands * std::min(4 * g, taps - 4);
++            const int start = std::min(offset, taps * bands - 16);
++#ifdef __aarch64__
++            const auto order = vaddq_u8(shuffle, vdupq_n_u8(offset - start));
++            const auto pixels = vqtbl1q_u8(vld1q_u8(src + start), order);
++            low = vusdotq_s32(low, pixels, vreinterpretq_s8_u32(vdupq_n_u32(weights[g].low)));
++            high = vusdotq_s32(high, pixels, vreinterpretq_s8_u32(vdupq_n_u32(weights[g].high)));
++#else
++            const auto order = _mm_add_epi8(shuffle, _mm_set1_epi8(offset - start));
++            const auto pixels = _mm_shuffle_epi8(_mm_loadu_si128(reinterpret_cast<const __m128i *>(src + start)), order);
++            low = _mm_dpbusd_epi32(low, pixels, _mm_set1_epi32(weights[g].low));
++            high = _mm_dpbusd_epi32(high, pixels, _mm_set1_epi32(weights[g].high));
++#endif
++        }
++#ifdef __aarch64__
++        const auto sum = vaddq_s32(low, vshlq_n_s32(high, 8));
++        const auto rounded = vqshrun_n_s32(sum, VIPS_INTERPOLATE_SHIFT);
++        const auto bytes = vqmovn_u16(vcombine_u16(rounded, rounded));
++        const uint32_t pixel = vget_lane_u32(vreinterpret_u32_u8(bytes), 0);
++#else
++        const auto sum = _mm_add_epi32(low, _mm_slli_epi32(high, 8));
++        const auto rounded = _mm_srai_epi32(sum, VIPS_INTERPOLATE_SHIFT);
++        const auto words = _mm_packs_epi32(rounded, rounded);
++        const uint32_t pixel = _mm_cvtsi128_si32(_mm_packus_epi16(words, words));
++#endif
++        if (bands == 3) {
++            dst[0] = uint8_t(pixel);
++            dst[1] = uint8_t(pixel >> 8);
++            dst[2] = uint8_t(pixel >> 16);
++        }
++        else
++            memcpy(dst, &pixel, sizeof(pixel));
++    }
++}
++
++template<int bands>
++static ReducehDotRow reduceh_dot_row(int taps) {
++    switch (taps) {
++        case 7: return reduceh_dot_pixels<bands, 7>;
++        case 9: return reduceh_dot_pixels<bands, 9>;
++        case 11: return reduceh_dot_pixels<bands, 11>;
++        case 13: return reduceh_dot_pixels<bands, 13>;
++        case 15: return reduceh_dot_pixels<bands, 15>;
++        case 17: return reduceh_dot_pixels<bands, 17>;
++        case 19: return reduceh_dot_pixels<bands, 19>;
++        case 21: return reduceh_dot_pixels<bands, 21>;
++        case 23: return reduceh_dot_pixels<bands, 23>;
++        case 25: return reduceh_dot_pixels<bands, 25>;
++        case 27: return reduceh_dot_pixels<bands, 27>;
++        case 31: return reduceh_dot_pixels<bands, 31>;
++        case 47: return reduceh_dot_pixels<bands, 47>;
++        default: return nullptr;
++    }
++}
++#endif
 diff --git a/libvips/resample/reducev.cpp b/libvips/resample/reducev.cpp
 --- a/libvips/resample/reducev.cpp
 +++ b/libvips/resample/reducev.cpp
@@ -259,7 +560,27 @@ diff --git a/libvips/resample/shrinkv.c b/libvips/resample/shrinkv.c
  	size_t acc_size;
  
  	if (VIPS_OBJECT_CLASS(vips_shrinkv_parent_class)->build(object))
-@@ -540,6 +599,16 @@
+@@ -488,6 +547,19 @@
+ 
+ 	if (shrink->vshrink == 1)
+ 		return vips_image_write(in, resample->out);
++
++	/* Validated palette or RGBA run sources can accumulate colors before expanding
++	 * the full RGB raster. The callback is private GObject data, attached to
++	 * the source object and never propagated as image metadata.
++	 */
++	if (shrink->ceil && shrink->vshrink <= 16 &&
++		in->BandFmt == VIPS_FORMAT_UCHAR && (in->Bands == 3 || in->Bands == 4)) {
++		typedef int (*PaletteShrink)(VipsImage *, VipsImage *, int);
++		PaletteShrink palette_shrink = (PaletteShrink)
++			g_object_get_data(G_OBJECT(in), "pixstride-palette-shrinkv-1");
++		if (palette_shrink)
++			return palette_shrink(in, resample->out, shrink->vshrink);
++	}
+ 
+ 	/* Make the height a multiple of the shrink factor so we don't need to
+ 	 * average half pixels.
+@@ -540,6 +612,16 @@
  		 */
  		generate = vips_shrinkv_gen;
  
@@ -276,7 +597,7 @@ diff --git a/libvips/resample/shrinkv.c b/libvips/resample/shrinkv.c
  	/* SMALLTILE or we'll need huge input areas for our output. In seq
  	 * mode, the linecache above will keep us sequential.
  	 */
-@@ -571,7 +640,7 @@
+@@ -571,7 +653,7 @@
  #endif /*DEBUG*/
  
  	if (vips_image_generate(t[2],
@@ -300,7 +621,27 @@ diff --git a/libvips/foreign/nsgifload.c b/libvips/foreign/nsgifload.c
  }
  
  static gboolean
-@@ -517,8 +520,9 @@
+@@ -473,6 +476,19 @@
+ 	return 0;
+ }
+ 
++/* The nsgif canvas and the output region are separate allocations. Holding the
++ * width in a local and declaring that ownership lets the compiler deinterleave
++ * complete vectors. Keep the three-byte tail within the caller's region. */
++static inline void
++vips_nsgif_rgb_row(VipsPel *restrict dst, const VipsPel *restrict src, int width)
++{
++	for (int x = 0; x < width; x++) {
++		dst[3 * x] = src[4 * x];
++		dst[3 * x + 1] = src[4 * x + 1];
++		dst[3 * x + 2] = src[4 * x + 2];
++	}
++}
++
+ static int
+ vips_foreign_load_nsgif_generate(VipsRegion *out_region,
+ 	void *seq, void *a, void *b, gboolean *stop)
+@@ -517,22 +533,13 @@
  			gif->frame_number = page;
  		}
  
@@ -311,8 +652,115 @@ diff --git a/libvips/foreign/nsgifload.c b/libvips/foreign/nsgifload.c
 +		q = VIPS_REGION_ADDR(out_region, r->left, r->top + y);
  		if (gif->has_transparency)
  			memcpy(q, p, VIPS_REGION_SIZEOF_LINE(out_region));
- 		else {
-@@ -576,6 +580,24 @@
+-		else {
+-			int i;
+-
+-			for (i = 0; i < r->width; i++) {
+-				q[0] = p[0];
+-				q[1] = p[1];
+-				q[2] = p[2];
+-
+-				q += 3;
+-				p += 4;
+-			}
+-		}
++		else
++			vips_nsgif_rgb_row(q, p, r->width);
+ 	}
+ 
+ 	return 0;
+@@ -562,6 +569,47 @@
+ 	return 1;
+ }
+ 
++typedef struct {
++    uint32_t palette[NSGIF_MAX_COLOURS];
++    uint8_t *indices;
++    uint8_t repeated[NSGIF_MAX_COLOURS][24];
++    size_t stride;
++} IndexedFrame;
++
++static void indexed_frame_free(gpointer data)
++{
++    IndexedFrame *frame = data;
++    free(frame->indices);
++    g_free(frame);
++}
++
++static int indexed_frame_generate(VipsRegion *region, void *seq, void *a, void *b, gboolean *stop)
++{
++    IndexedFrame *frame = a;
++    const VipsRect *rect = &region->valid;
++    for (int y = rect->top; y < VIPS_RECT_BOTTOM(rect); ++y) {
++        const uint8_t *idx = frame->indices + (size_t)y * frame->stride + rect->left;
++        uint8_t *out = VIPS_REGION_ADDR(region, rect->left, y);
++        int x = 0;
++        /* The spare byte of each packed store overlaps the next pixel.
++         * Leave the last pixel for an exact three-byte store. */
++        for (; x + 8 < rect->width; x += 8) {
++            uint64_t block;
++            memcpy(&block, idx + x, sizeof(block));
++            uint8_t *dst = out + (size_t)x * 3;
++            if (block == UINT64_C(0x0101010101010101) * idx[x]) {
++                memcpy(dst, frame->repeated[idx[x]], 24);
++            } else {
++                for (int k = 0; k < 8; k++)
++                    memcpy(dst + k * 3, frame->palette + idx[x + k], 4);
++            }
++        }
++        for (; x < rect->width; x++)
++            memcpy(out + (size_t)x * 3, frame->palette + idx[x], 3);
++    }
++    return 0;
++}
++
+ static int
+ vips_foreign_load_nsgif_load(VipsForeignLoad *load)
+ {
+@@ -571,11 +619,67 @@
+ 
+ 	VIPS_DEBUG_MSG("vips_foreign_load_nsgif_load:\n");
+ 
++	if (gif->n == 1 && gif->page == 0 && !gif->has_transparency) {
++		IndexedFrame *frame = NULL;
++		size_t size;
++
++		/* Small frames can supply packed RGB directly. A large palette
++		 * raster retains only its index plane and expands requested strips. */
++		if ((uint64_t) gif->info->width * gif->info->height >= 2 * 1024 * 1024)
++			frame = g_try_new0(IndexedFrame, 1);
++		uint8_t *plane = nsgif_first_plane(gif->anim, &size,
++			frame ? frame->palette : NULL);
++		if (plane) {
++			if (frame) {
++				frame->stride = gif->info->width;
++				frame->indices = plane;
++                for (unsigned i = 0; i < NSGIF_MAX_COLOURS; i++)
++                    for (int x = 0; x < 8; x++)
++                        memcpy(frame->repeated[i] + 3 * x, frame->palette + i, 3);
++				t[0] = vips_image_new();
++				g_object_set_data_full(G_OBJECT(t[0]), "nsgif-index-plane", frame, indexed_frame_free);
++				if (vips_foreign_load_nsgif_set_header(gif, t[0]) ||
++					vips_image_generate(t[0], NULL, indexed_frame_generate, NULL, frame, NULL))
++					return -1;
++			} else {
++				t[0] = vips_image_new_from_memory(plane, size, gif->info->width,
++					gif->info->height, 3, VIPS_FORMAT_UCHAR);
++				if (!t[0]) {
++					free(plane);
++					return -1;
++				}
++				g_object_set_data_full(G_OBJECT(t[0]), "nsgif-rgb", plane, free);
++				if (vips_foreign_load_nsgif_set_header(gif, t[0]))
++					return -1;
++			}
++			return vips_image_write(t[0], load->real);
++		}
++		g_free(frame);
++	}
++
+ 	/* Make the output pipeline.
+ 	 */
  	t[0] = vips_image_new();
  	if (vips_foreign_load_nsgif_set_header(gif, t[0]))
  		return -1;
@@ -338,9 +786,174 @@ diff --git a/libvips/foreign/nsgifload.c b/libvips/foreign/nsgifload.c
  	/* Strips 8 pixels high to avoid too many tiny regions.
  	 */
 diff --git a/libvips/foreign/svgload.c b/libvips/foreign/svgload.c
+index e65fa1e..b5aba2b 100644
 --- a/libvips/foreign/svgload.c
 +++ b/libvips/foreign/svgload.c
-@@ -867,7 +867,7 @@
+@@ -20,12 +20,12 @@
+  * 11/9/19
+  * 	- rework as a sequential loader to reduce overcomputation
+  * 11/6/21
+- * 	- switch to rsvg_handle_render_document()
++ * 	- switch to RSVG(render_document)()
+  * 	- librsvg can no longer render very large images :(
+  * 14/10/21
+  * 	- allow utf-8 headers for svg detection
+  * 28/4/22
+- * 	- support rsvg_handle_get_intrinsic_size_in_pixels()
++ * 	- support RSVG(get_intrinsic_size_in_pixels)()
+  * 5/6/22
+  * 	- allow random access
+  * 20/5/25
+@@ -83,6 +83,58 @@
+ #include <cairo.h>
+ #include <librsvg/rsvg.h>
+ 
++#ifdef PIXSTRIDE_DEFER_RSVG
++#include <gmodule.h>
++
++static struct {
++	__typeof__(&rsvg_handle_get_geometry_for_element) get_geometry_for_element;
++	__typeof__(&rsvg_handle_get_intrinsic_dimensions) get_intrinsic_dimensions;
++	__typeof__(&rsvg_handle_get_intrinsic_size_in_pixels) get_intrinsic_size_in_pixels;
++	__typeof__(&rsvg_handle_new_from_gfile_sync) new_from_gfile_sync;
++	__typeof__(&rsvg_handle_new_from_stream_sync) new_from_stream_sync;
++	__typeof__(&rsvg_handle_render_document) render_document;
++	__typeof__(&rsvg_handle_set_dpi) set_dpi;
++	__typeof__(&rsvg_handle_set_stylesheet) set_stylesheet;
++} rsvg_backend;
++
++/* GOnce publishes all function pointers before any handle can be constructed.
++ * GObject types and handles from librsvg may outlive an individual operation.
++ */
++static gboolean
++vips_svg_backend_ready(void)
++{
++	static gsize state;
++
++	if (g_once_init_enter(&state)) {
++		GModule *module = g_module_open("librsvg-2.so.2", G_MODULE_BIND_LOCAL);
++#define RESOLVE(name) \
++	g_module_symbol(module, "rsvg_handle_" #name, (gpointer *) &rsvg_backend.name)
++		gboolean ready = module &&
++			RESOLVE(get_geometry_for_element) &&
++			RESOLVE(get_intrinsic_dimensions) &&
++			RESOLVE(get_intrinsic_size_in_pixels) &&
++			RESOLVE(new_from_gfile_sync) &&
++			RESOLVE(new_from_stream_sync) &&
++			RESOLVE(render_document) &&
++			RESOLVE(set_dpi) &&
++			RESOLVE(set_stylesheet);
++#undef RESOLVE
++		if (ready)
++			g_module_make_resident(module);
++		if (module)
++			g_module_close(module);
++		g_once_init_leave(&state, ready ? 1 : 2);
++	}
++	if (state != 1)
++		vips_error("svgload", "%s", _("unable to load the SVG renderer"));
++	return state == 1;
++}
++#define RSVG(name) rsvg_backend.name
++#else
++#define vips_svg_backend_ready() TRUE
++#define RSVG(name) rsvg_handle_ ## name
++#endif
++
+ /* Render SVGs with tiles this size. They need to be pretty big to limit
+  * overcomputation.
+  */
+@@ -449,7 +501,7 @@ vips_foreign_load_svg_get_natural_size(VipsForeignLoadSvg *svg,
+ 
+ #if LIBRSVG_CHECK_VERSION(2, 52, 0)
+ 
+-	if (!rsvg_handle_get_intrinsic_size_in_pixels(svg->page,
++	if (!RSVG(get_intrinsic_size_in_pixels)(svg->page,
+ 			&width, &height)) {
+ 		RsvgRectangle viewbox;
+ 
+@@ -459,7 +511,7 @@ vips_foreign_load_svg_get_natural_size(VipsForeignLoadSvg *svg,
+ 		RsvgLength iwidth, iheight;
+ 		gboolean has_viewbox;
+ 
+-		rsvg_handle_get_intrinsic_dimensions(svg->page,
++		RSVG(get_intrinsic_dimensions)(svg->page,
+ 			&has_width, &iwidth,
+ 			&has_height, &iheight,
+ 			&has_viewbox, &viewbox);
+@@ -516,7 +568,7 @@ vips_foreign_load_svg_get_natural_size(VipsForeignLoadSvg *svg,
+ 			/* We haven't found a usable set of sizes, so try
+ 			 * working out the visible area.
+ 			 */
+-			rsvg_handle_get_geometry_for_element(svg->page, NULL,
++			RSVG(get_geometry_for_element)(svg->page, NULL,
+ 				&viewbox, NULL, NULL);
+ 			width = viewbox.x + viewbox.width;
+ 			height = viewbox.y + viewbox.height;
+@@ -558,7 +610,7 @@ vips_foreign_load_svg_get_scaled_size(VipsForeignLoadSvg *svg,
+ 
+ 	/* Set target DPI to scale non-pixel units correctly.
+ 	 */
+-	rsvg_handle_set_dpi(svg->page, svg->dpi);
++	RSVG(set_dpi)(svg->page, svg->dpi);
+ 	if (vips_foreign_load_svg_get_natural_size(svg, &width, &height))
+ 		return -1;
+ 
+@@ -572,16 +624,13 @@ vips_foreign_load_svg_get_scaled_size(VipsForeignLoadSvg *svg,
+ }
+ 
+ static int
+-vips_foreign_load_svg_parse(VipsForeignLoadSvg *svg, VipsImage *out)
++vips_foreign_load_svg_fields(VipsForeignLoadSvg *svg, VipsImage *out,
++	int width, int height)
+ {
+ 	VipsObjectClass *class = VIPS_OBJECT_GET_CLASS(svg);
+ 
+-	int width;
+-	int height;
+ 	double res;
+ 
+-	if (vips_foreign_load_svg_get_scaled_size(svg, &width, &height))
+-		return -1;
+ 	if (width <= 0 ||
+ 		height <= 0) {
+ 		vips_error(class->nickname, "%s", _("zero-sized image"));
+@@ -608,6 +657,16 @@ vips_foreign_load_svg_parse(VipsForeignLoadSvg *svg, VipsImage *out)
+ 	return 0;
+ }
+ 
++static int
++vips_foreign_load_svg_parse(VipsForeignLoadSvg *svg, VipsImage *out)
++{
++	int width, height;
++
++	if (vips_foreign_load_svg_get_scaled_size(svg, &width, &height))
++		return -1;
++	return vips_foreign_load_svg_fields(svg, out, width, height);
++}
++
+ static int
+ vips_foreign_load_svg_header(VipsForeignLoad *load)
+ {
+@@ -658,7 +717,7 @@ vips_foreign_load_svg_generate(VipsRegion *out_region,
+ 	if (svg->stylesheet &&
+ 		g_utf8_validate(svg->stylesheet, -1, NULL)) {
+ 		GError *error = NULL;
+-		if (!rsvg_handle_set_stylesheet(svg->page,
++		if (!RSVG(set_stylesheet)(svg->page,
+ 				(const guint8 *) svg->stylesheet,
+ 				g_utf8_strlen(svg->stylesheet, -1), &error)) {
+ 			cairo_destroy(cr);
+@@ -689,7 +748,7 @@ vips_foreign_load_svg_generate(VipsRegion *out_region,
+ 		 */
+ 		cairo_translate(cr, -r->left, -r->top);
+ 
+-		if (!rsvg_handle_render_document(svg->page, cr, &viewport, &error)) {
++		if (!RSVG(render_document)(svg->page, cr, &viewport, &error)) {
+ 			cairo_destroy(cr);
+ 			vips_operation_invalidate(VIPS_OPERATION(svg));
+ 			vips_error(class->nickname,
+@@ -867,7 +926,7 @@ vips_foreign_load_svg_source_is_a_source(VipsSource *source)
  }
  
  static int
@@ -349,12 +962,16 @@ diff --git a/libvips/foreign/svgload.c b/libvips/foreign/svgload.c
  {
  	VipsForeignLoadSvg *svg = (VipsForeignLoadSvg *) load;
  	VipsForeignLoadSvgSource *source =
-@@ -878,10 +878,27 @@
+@@ -878,11 +937,31 @@ vips_foreign_load_svg_source_header(VipsForeignLoad *load)
  
  	GInputStream *gstream;
  
 -	if (vips_source_rewind(source->source))
--		return -1;
++	if (!vips_svg_backend_ready())
+ 		return -1;
+ 
+-	gstream = vips_g_input_stream_new_from_source(source->source);
+-	if (!(svg->page = rsvg_handle_new_from_stream_sync(
 +	/* A memory source is immutable for the lifetime of the graph. Take an
 +	 * exclusively owned, header-only handle when the same source is reopened
 +	 * at another DPI. A fresh memory stream has its own read position.
@@ -362,8 +979,7 @@ diff --git a/libvips/foreign/svgload.c b/libvips/foreign/svgload.c
 +	if (source->source->blob && !svg->unlimited) {
 +		size_t length;
 +		const void *data;
- 
--	gstream = vips_g_input_stream_new_from_source(source->source);
++
 +		svg->page = g_object_steal_data(G_OBJECT(source->source),
 +			"vips-svg-source-header-page");
 +		if (svg->page)
@@ -377,10 +993,11 @@ diff --git a/libvips/foreign/svgload.c b/libvips/foreign/svgload.c
 +			return -1;
 +		gstream = vips_g_input_stream_new_from_source(source->source);
 +	}
- 	if (!(svg->page = rsvg_handle_new_from_stream_sync(
++	if (!(svg->page = RSVG(new_from_stream_sync)(
  			  gstream, NULL, flags, NULL, &error))) {
  		g_object_unref(gstream);
-@@ -890,7 +907,29 @@
+ 		vips_g_error(&error);
+@@ -890,7 +969,46 @@ vips_foreign_load_svg_source_header(VipsForeignLoad *load)
  	}
  	g_object_unref(gstream);
  
@@ -393,6 +1010,23 @@ diff --git a/libvips/foreign/svgload.c b/libvips/foreign/svgload.c
 +{
 +	VipsForeignLoadSvg *svg = (VipsForeignLoadSvg *) load;
 +	VipsForeignLoadSvgSource *source = (VipsForeignLoadSvgSource *) load;
++
++	/* The owner of this immutable memory source has already parsed and
++	 * validated the document and resolved its integer CSS pixel dimensions.
++	 * Pixel evaluation still opens the source with librsvg on demand.
++	 */
++	if (source->source->blob && !svg->unlimited && !svg->stylesheet) {
++		int width = GPOINTER_TO_INT(g_object_get_data(G_OBJECT(source->source),
++			"pixstride-svg-width"));
++		int height = GPOINTER_TO_INT(g_object_get_data(G_OBJECT(source->source),
++			"pixstride-svg-height"));
++		if (width > 0 && height > 0 && svg->total_scale > 0 &&
++			width * svg->total_scale <= VIPS_MAX_COORD &&
++			height * svg->total_scale <= VIPS_MAX_COORD)
++			return vips_foreign_load_svg_fields(svg, load->out,
++				VIPS_ROUND_UINT(width * svg->total_scale),
++				VIPS_ROUND_UINT(height * svg->total_scale));
++	}
 +
 +	if (vips_foreign_load_svg_source_open(load) ||
 +		vips_foreign_load_svg_header(load))
@@ -411,7 +1045,7 @@ diff --git a/libvips/foreign/svgload.c b/libvips/foreign/svgload.c
  }
  
  static int
-@@ -898,7 +937,10 @@
+@@ -898,7 +1016,10 @@ vips_foreign_load_svg_source_load(VipsForeignLoad *load)
  {
  	VipsForeignLoadSvgSource *source = (VipsForeignLoadSvgSource *) load;
  
@@ -423,10 +1057,68 @@ diff --git a/libvips/foreign/svgload.c b/libvips/foreign/svgload.c
  		vips_foreign_load_svg_load(load) ||
  		vips_source_decode(source->source))
  		return -1;
+@@ -975,8 +1096,11 @@ vips_foreign_load_svg_file_header(VipsForeignLoad *load)
+ 
+ 	GFile *gfile;
+ 
++	if (!vips_svg_backend_ready())
++		return -1;
++
+ 	gfile = g_file_new_for_path(file->filename);
+-	if (!(svg->page = rsvg_handle_new_from_gfile_sync(
++	if (!(svg->page = RSVG(new_from_gfile_sync)(
+ 			  gfile, flags, NULL, &error))) {
+ 		g_object_unref(gfile);
+ 		vips_g_error(&error);
+@@ -1058,9 +1182,12 @@ vips_foreign_load_svg_buffer_header(VipsForeignLoad *load)
+ 
+ 	GInputStream *gstream;
+ 
++	if (!vips_svg_backend_ready())
++		return -1;
++
+ 	gstream = g_memory_input_stream_new_from_data(
+ 		buffer->buf->data, buffer->buf->length, NULL);
+-	if (!(svg->page = rsvg_handle_new_from_stream_sync(
++	if (!(svg->page = RSVG(new_from_stream_sync)(
+ 			  gstream, NULL, flags, NULL, &error))) {
+ 		g_object_unref(gstream);
+ 		vips_g_error(&error);
 diff --git a/libvips/foreign/heifload.c b/libvips/foreign/heifload.c
 --- a/libvips/foreign/heifload.c
 +++ b/libvips/foreign/heifload.c
-@@ -432,9 +432,10 @@
+@@ -101,6 +101,12 @@
+ };
+ 
+ #include <libheif/heif.h>
++#if LIBHEIF_HAVE_VERSION(1, 23, 7)
++#include <libheif/heif_properties.h>
++#if defined(__aarch64__)
++#include <arm_neon.h>
++#endif
++#endif
+ 
+ #define VIPS_TYPE_FOREIGN_LOAD_HEIF (vips_foreign_load_heif_get_type())
+ #define VIPS_FOREIGN_LOAD_HEIF(obj) \
+@@ -198,6 +204,9 @@
+ 	 */
+ 	int stride;
+ 	const uint8_t *data;
++	gboolean planar;
++	const uint8_t* plane[3];
++	size_t plane_stride[3];
+ 
+ 	/* Set from subclasses.
+ 	 */
+@@ -323,6 +332,7 @@
+ 	VipsForeignLoadHeif *heif = (VipsForeignLoadHeif *) gobject;
+ 
+ 	heif->data = NULL;
++	heif->planar = FALSE;
+ 	VIPS_FREEF(heif_image_release, heif->img);
+ 	VIPS_FREEF(heif_image_handle_release, heif->handle);
+ 	VIPS_FREEF(heif_context_free, heif->ctx);
+@@ -432,9 +442,10 @@
  static VipsForeignFlags
  vips_foreign_load_heif_get_flags(VipsForeignLoad *load)
  {
@@ -440,9 +1132,161 @@ diff --git a/libvips/foreign/heifload.c b/libvips/foreign/heifload.c
  }
  
  /* We've selected the page. Try to select the associated thumbnail instead,
-@@ -935,21 +936,9 @@
+@@ -934,22 +945,161 @@
+ 	return 0;
  }
  
++#if LIBHEIF_HAVE_VERSION(1, 23, 7)
++
++/* The regular RGB decoder targets sRGB. Other NCLX profiles can require a
++ * separate colour conversion even when their YCbCr coefficients coincide. */
++static gboolean
++vips_heif_full_range_601(const struct heif_color_profile_nclx *profile)
++{
++	return profile && profile->full_range_flag &&
++		profile->matrix_coefficients == heif_matrix_coefficients_ITU_R_BT_601_6 &&
++		profile->color_primaries == heif_color_primaries_ITU_R_BT_709_5 &&
++		profile->transfer_characteristics == heif_transfer_characteristic_IEC_61966_2_1;
++}
++
++/* Accept only a single untransformed opaque SDR image with native 4:2:0
++ * samples. The RGB path handles other colour profiles, layout and precision.
++ * Check the actual decoded planes before making them available to readers.
++ * Return 1 for planar, 0 for the normal loader, and -1 for a decode failure.
++ */
++static int vips_heif_load_planes(
++	VipsForeignLoadHeif* heif, struct heif_decoding_options* options)
++{
++	if (!options || heif->n != 1 || heif->bits_per_pixel != 8 || heif->has_alpha
++		|| heif->thumbnail
++		|| heif_image_handle_get_raw_color_profile_size(heif->handle)
++		|| heif_item_get_transformation_properties(
++			   heif->ctx, heif_image_handle_get_item_id(heif->handle), NULL, 0)
++			!= 0)
++		return 0;
++	enum heif_chroma chroma;
++	enum heif_colorspace space;
++	if (heif_image_handle_get_preferred_decoding_colorspace(
++			heif->handle, &space, &chroma)
++			.code
++		|| space != heif_colorspace_YCbCr || chroma != heif_chroma_420)
++		return 0;
++	struct heif_color_profile_nclx* p = NULL;
++	if (heif_image_handle_get_nclx_color_profile(heif->handle, &p).code)
++		return 0;
++	gboolean ok = vips_heif_full_range_601(p);
++	heif_nclx_color_profile_free(p);
++	if (!ok)
++		return 0;
++	struct heif_image* img = NULL;
++	/* Inspect the native stream signal before publishing any decoded planes. */
++	options->output_image_nclx_profile_passthrough = 1;
++	struct heif_error err = heif_decode_image(heif->handle, &img,
++		heif_colorspace_undefined, heif_chroma_undefined, options);
++	options->output_image_nclx_profile_passthrough = 0;
++	if (err.code) {
++		vips__heif_error(&err);
++		return -1;
++	}
++	p = NULL;
++	ok = !heif_image_get_nclx_color_profile(img, &p).code
++		&& vips_heif_full_range_601(p) && heif_image_get_colorspace(img) == space
++		&& heif_image_get_chroma_format(img) == chroma
++		&& !heif_image_has_channel(img, heif_channel_Alpha);
++	if (p)
++		heif_nclx_color_profile_free(p);
++	const enum heif_channel channels[]
++		= { heif_channel_Y, heif_channel_Cb, heif_channel_Cr };
++	for (int i = 0; ok && i < 3; ++i) {
++		const int w
++			= i ? heif->page_width / 2 + heif->page_width % 2 : heif->page_width;
++		const int h
++			= i ? heif->page_height / 2 + heif->page_height % 2 : heif->page_height;
++		ok = heif_image_get_width(img, channels[i]) == w
++			&& heif_image_get_height(img, channels[i]) == h
++			&& heif_image_get_bits_per_pixel_range(img, channels[i]) == 8
++			&& heif_image_get_bits_per_pixel(img, channels[i]) == 8;
++		if (ok) {
++			heif->plane[i] = heif_image_get_plane_readonly2(
++				img, channels[i], &heif->plane_stride[i]);
++			ok = heif->plane[i] && heif->plane_stride[i] >= (size_t)w;
++		}
++	}
++	if (!ok) {
++		heif_image_release(img);
++		return 0;
++	}
++	heif->img = img;
++	heif->planar = TRUE;
++	return 1;
++}
++#include "heif_rgb_amd64.h"
++
++static void vips_heif_420_row(VipsForeignLoadHeif* heif, VipsRegion* region, int y)
++{
++	VipsRect* r = &region->valid;
++	int x = r->left, end = x + r->width;
++	const uint8_t* luma_row = heif->plane[0] + (size_t)y * heif->plane_stride[0];
++	const uint8_t* cb = heif->plane[1] + (size_t)(y / 2) * heif->plane_stride[1];
++	const uint8_t* cr = heif->plane[2] + (size_t)(y / 2) * heif->plane_stride[2];
++	uint8_t* rgb = VIPS_REGION_ADDR(region, x, y);
++	/* Signed coefficients are the libheif BT.601 conversion rounded at 8
++	 * fractional bits. Chroma belongs to a pair in original image coordinates. */
++	while (x < end) {
++#if defined(__aarch64__)
++		if (!(x & 1) && x + 16 <= end) {
++			int16x8_t u
++				= vsubq_s16(vreinterpretq_s16_u16(vmovl_u8(vld1_u8(cb + x / 2))),
++					vdupq_n_s16(128));
++			int16x8_t v
++				= vsubq_s16(vreinterpretq_s16_u16(vmovl_u8(vld1_u8(cr + x / 2))),
++					vdupq_n_s16(128));
++			int32x4_t gl = vmlal_n_s16(
++				vmull_n_s16(vget_low_s16(u), -88), vget_low_s16(v), -183);
++			int32x4_t gh = vmlal_high_n_s16(vmull_high_n_s16(u, -88), v, -183);
++			int16x8_t d[3] = {
++				vrshrn_high_n_s32(vrshrn_n_s32(vmull_n_s16(vget_low_s16(v), 359), 8),
++					vmull_high_n_s16(v, 359), 8),
++				vrshrn_high_n_s32(vrshrn_n_s32(gl, 8), gh, 8),
++				vrshrn_high_n_s32(vrshrn_n_s32(vmull_n_s16(vget_low_s16(u), 454), 8),
++					vmull_high_n_s16(u, 454), 8)
++			};
++			uint8x16_t luma = vld1q_u8(luma_row + x);
++			int16x8_t lo = vreinterpretq_s16_u16(vmovl_u8(vget_low_u8(luma)));
++			int16x8_t hi = vreinterpretq_s16_u16(vmovl_high_u8(luma));
++			uint8x16x3_t out;
++			for (int k = 0; k < 3; k++)
++				out.val[k] = vqmovun_high_s16(
++					vqmovun_s16(vaddq_s16(lo, vzip1q_s16(d[k], d[k]))),
++					vaddq_s16(hi, vzip2q_s16(d[k], d[k])));
++			vst3q_u8(rgb, out);
++			x += 16;
++			rgb += 48;
++			continue;
++		}
++#endif
++#if defined(__linux__) && defined(__x86_64__) && defined(__GNUC__)
++		if (!(x & 1) && end - x >= 32 && vips_heif_420_blocks_available()) {
++			int n = vips_heif_420_blocks(x, end, luma_row, cb, cr, rgb);
++			x += n;
++			rgb += 3 * n;
++			if (x == end)
++				break;
++		}
++#endif
++		int u = (int)cb[x / 2] - 128, v = (int)cr[x / 2] - 128;
++		int dr = (359 * v + 128) >> 8, dg = (-88 * u - 183 * v + 128) >> 8,
++			db = (454 * u + 128) >> 8;
++		do {
++			*rgb++ = VIPS_CLIP(0, luma_row[x] + dr, 255);
++			*rgb++ = VIPS_CLIP(0, luma_row[x] + dg, 255);
++			*rgb++ = VIPS_CLIP(0, luma_row[x] + db, 255);
++			x++;
++		} while ((x & 1) && x < end);
++	}
++}
++#endif
++
  static int
 -vips_foreign_load_heif_generate(VipsRegion *out_region,
 -	void *seq, void *a, void *b, gboolean *stop)
@@ -464,7 +1308,31 @@ diff --git a/libvips/foreign/heifload.c b/libvips/foreign/heifload.c
  
  	if (vips_foreign_load_heif_set_page(heif, page, heif->thumbnail))
  		return -1;
-@@ -1002,9 +991,19 @@
+@@ -962,6 +1112,13 @@
+ 		struct heif_decoding_options *options;
+ 
+ 		options = heif_decoding_options_alloc();
++#if LIBHEIF_HAVE_VERSION(1, 23, 7)
++		const int planar = vips_heif_load_planes(heif, options);
++		if (planar != 0) {
++			heif_decoding_options_free(options);
++			return planar > 0 ? 0 : -1;
++		}
++#endif
+ 		error = heif_decode_image(heif->handle, &heif->img,
+ 			heif_colorspace_RGB,
+ 			chroma,
+@@ -976,6 +1133,9 @@
+ 		vips__heif_image_print(heif->img);
+ #endif /*DEBUG*/
+ 	}
++
++	if (heif->planar)
++		return 0;
+ 
+ 	if (!heif->data) {
+ 		int image_width = heif_image_get_width(heif->img,
+@@ -1002,9 +1162,19 @@
  		}
  	}
  
@@ -487,7 +1355,7 @@ diff --git a/libvips/foreign/heifload.c b/libvips/foreign/heifload.c
  
  	/* We may need to swap bytes and shift to fill 16 bits.
  	 */
-@@ -1013,9 +1012,7 @@
+@@ -1013,9 +1183,7 @@
  		int ne = VIPS_REGION_N_ELEMENTS(out_region);
  
  		int i;
@@ -498,7 +1366,7 @@ diff --git a/libvips/foreign/heifload.c b/libvips/foreign/heifload.c
  		for (i = 0; i < ne; i++) {
  			/* We've asked for big endian, we must write native.
  			 */
-@@ -1026,6 +1023,41 @@
+@@ -1026,6 +1194,48 @@
  		}
  	}
  
@@ -511,6 +1379,13 @@ diff --git a/libvips/foreign/heifload.c b/libvips/foreign/heifload.c
 +	VipsForeignLoadHeif *heif = (VipsForeignLoadHeif *) a;
 +	VipsRect *r = &out_region->valid;
 +
++#if LIBHEIF_HAVE_VERSION(1, 23, 7)
++	if (heif->planar) {
++		for (int y = r->top; y < VIPS_RECT_BOTTOM(r); y++)
++			vips_heif_420_row(heif, out_region, y);
++		return 0;
++	}
++#endif
 +	for (int y = r->top; y < VIPS_RECT_BOTTOM(r); y++)
 +		vips_foreign_load_heif_copy_line(heif, out_region, y, y);
 +	return 0;
@@ -540,7 +1415,7 @@ diff --git a/libvips/foreign/heifload.c b/libvips/foreign/heifload.c
  	return 0;
  }
  
-@@ -1056,7 +1088,17 @@
+@@ -1056,7 +1266,17 @@
  	g_signal_connect(t[0], "minimise",
  		G_CALLBACK(vips_foreign_load_heif_minimise), heif);
  
@@ -559,6 +1434,84 @@ diff --git a/libvips/foreign/heifload.c b/libvips/foreign/heifload.c
  			NULL, vips_foreign_load_heif_generate, NULL, heif, NULL) ||
  		vips_sequential(t[0], &t[1], NULL) ||
  		vips_image_write(t[1], load->real))
+diff --git a/libvips/foreign/heif_rgb_amd64.h b/libvips/foreign/heif_rgb_amd64.h
+new file mode 100644
+--- /dev/null
++++ b/libvips/foreign/heif_rgb_amd64.h
+@@ -0,0 +1,73 @@
++/* Full-range BT.601 planar 4:2:0 rows, with the same rounding as libheif. */
++#ifndef VIPS_HEIF_RGB_AMD64_H
++#define VIPS_HEIF_RGB_AMD64_H
++#if defined(__linux__) && defined(__x86_64__) && defined(__GNUC__)
++#include <immintrin.h>
++#include <stdint.h>
++
++__attribute__((target("avx512bw,avx512vbmi"))) static inline __m256i
++heif_420_channel(__m512i y, __m512i duplicate, __m256i delta) {
++    const __m512i paired = _mm512_permutexvar_epi16(duplicate, _mm512_castsi256_si512(delta));
++    const __m512i sample = _mm512_add_epi16(y, paired);
++    return _mm512_cvtusepi16_epi8(_mm512_max_epi16(_mm512_setzero_si512(), sample));
++}
++
++__attribute__((target("avx512bw,avx512vbmi"))) static int
++vips_heif_420_blocks(int x, int end, const uint8_t *luma, const uint8_t *cb, const uint8_t *cr,
++                     uint8_t *rgb) {
++    // Input chroma is horizontally subsampled. Start a block at an even luma column.
++    if (x & 1)
++        return 0;
++    static const uint16_t twins[32] = {0,  0,  1,  1,  2,  2,  3,  3,  4,  4,  5,
++                                       5,  6,  6,  7,  7,  8,  8,  9,  9,  10, 10,
++                                       11, 11, 12, 12, 13, 13, 14, 14, 15, 15};
++    // Each output pixel takes bytes i, 32+i and 64+i from the R/G and B vectors.
++    // The first permutation writes 64 bytes, the next writes the remaining 32.
++    static const uint8_t indices[2][64] = {
++        {0,  32, 64, 1,  33, 65, 2,  34, 66, 3,  35, 67, 4,  36, 68, 5,  37, 69, 6,  38, 70, 7,
++         39, 71, 8,  40, 72, 9,  41, 73, 10, 42, 74, 11, 43, 75, 12, 44, 76, 13, 45, 77, 14, 46,
++         78, 15, 47, 79, 16, 48, 80, 17, 49, 81, 18, 50, 82, 19, 51, 83, 20, 52, 84, 21},
++        {53, 85, 22, 54, 86, 23, 55, 87, 24, 56, 88, 25, 57, 89, 26, 58, 90, 27, 59, 91, 28, 60,
++         92, 29, 61, 93, 30, 62, 94, 31, 63, 95, 0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,
++         0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0}};
++    const __m512i duplicate = _mm512_loadu_si512(twins);
++    const __m512i first = _mm512_loadu_si512(indices[0]),
++                  second = _mm512_loadu_si512(indices[1]);
++    const __m256i center = _mm256_set1_epi16(128);
++    const int begin = x;
++    for (; end - x >= 32; x += 32, rgb += 96) {
++        __m256i u = _mm256_sub_epi16(
++            _mm256_cvtepu8_epi16(_mm_loadu_si128((const __m128i *)(cb + x / 2))), center);
++        __m256i v = _mm256_sub_epi16(
++            _mm256_cvtepu8_epi16(_mm_loadu_si128((const __m128i *)(cr + x / 2))), center);
++        // Split off the integral component of each coefficient before scaling.
++        // The remaining signed numerator, including the rounding bias, fits 16 bits.
++        __m256i dr = _mm256_add_epi16(
++            v, _mm256_srai_epi16(
++                   _mm256_add_epi16(center, _mm256_mullo_epi16(v, _mm256_set1_epi16(103))), 8));
++        __m256i gg = _mm256_add_epi16(_mm256_mullo_epi16(u, _mm256_set1_epi16(-88)),
++                                      _mm256_mullo_epi16(v, _mm256_set1_epi16(73)));
++        __m256i dg = _mm256_sub_epi16(_mm256_srai_epi16(_mm256_add_epi16(gg, center), 8), v);
++        __m256i db = _mm256_add_epi16(
++            _mm256_add_epi16(u, u),
++            _mm256_srai_epi16(
++                _mm256_add_epi16(center, _mm256_mullo_epi16(u, _mm256_set1_epi16(-58))), 8));
++        const __m512i y = _mm512_cvtepu8_epi16(_mm256_loadu_si256((const __m256i *)(luma + x)));
++        const __m256i r = heif_420_channel(y, duplicate, dr);
++        const __m256i g = heif_420_channel(y, duplicate, dg);
++        const __m256i b = heif_420_channel(y, duplicate, db);
++
++        __m512i rg = _mm512_inserti64x4(_mm512_castsi256_si512(r), g, 1);
++        __m512i bl = _mm512_castsi256_si512(b);
++        _mm512_storeu_si512(rgb, _mm512_permutex2var_epi8(rg, first, bl));
++        _mm256_storeu_si256((__m256i *)(rgb + 64),
++                            _mm512_castsi512_si256(_mm512_permutex2var_epi8(rg, second, bl)));
++    }
++    return x - begin;
++}
++
++static inline int vips_heif_420_blocks_available(void) {
++    return __builtin_cpu_supports("avx512vbmi") && __builtin_cpu_supports("avx512bw");
++}
++#endif
++#endif
 diff --git a/libvips/foreign/webp2vips.c b/libvips/foreign/webp2vips.c
 --- a/libvips/foreign/webp2vips.c
 +++ b/libvips/foreign/webp2vips.c
@@ -704,3 +1657,1826 @@ diff --git a/libvips/foreign/webp2vips.c b/libvips/foreign/webp2vips.c
  	if (vips_image_generate(t[0],
  			NULL, read_webp_generate, NULL, read, NULL) ||
  		vips_sequential(t[0], &t[1], NULL) ||
+diff --git a/libvips/foreign/foreign.c b/libvips/foreign/foreign.c
+index a9d6bc9..53aba1f 100644
+--- a/libvips/foreign/foreign.c
++++ b/libvips/foreign/foreign.c
+@@ -503,6 +503,91 @@ vips_foreign_map(const char *base, VipsSListMap2Fn fn, void *a, void *b)
+ 	return result;
+ }
+ 
++/* Source and target discovery run for every in-memory transcode. Keep only
++ * class descriptors here. Never retain a source, options, pixels or a result.
++ * libvips keeps classes loaded for the process lifetime. A new GType may
++ * introduce a higher-priority codec, and block flags can change at any time.
++ */
++typedef struct {
++	VipsForeignClass *class;
++	int priority;
++} ForeignEntry;
++
++typedef struct {
++	GArray *entries;
++	guint serial;
++	const char *suffix;
++} ForeignLookup;
++
++static void
++foreign_lookup_free(void *data)
++{
++	ForeignLookup *lookup = data;
++	g_array_unref(lookup->entries);
++	g_free(lookup);
++}
++
++static void *
++foreign_lookup_add(VipsForeignClass *class, ForeignLookup *lookup)
++{
++	const char *name = VIPS_OBJECT_CLASS(class)->nickname;
++	if (!vips_isprefix("rawload", name) && g_str_has_suffix(name, lookup->suffix)) {
++		ForeignEntry entry = { class, class->priority };
++		g_array_append_val(lookup->entries, entry);
++	}
++	return NULL;
++}
++
++static int
++foreign_entry_compare(const void *a, const void *b)
++{
++	const ForeignEntry *left = a;
++	const ForeignEntry *right = b;
++	return (left->priority < right->priority) - (left->priority > right->priority);
++}
++
++static gboolean
++foreign_lookup_current(ForeignLookup *lookup, guint serial)
++{
++	if (!lookup || lookup->serial != serial)
++		return FALSE;
++	for (guint i = 0; i < lookup->entries->len; i++) {
++		ForeignEntry *entry = &g_array_index(lookup->entries, ForeignEntry, i);
++		if (entry->priority != entry->class->priority)
++			return FALSE;
++	}
++	return TRUE;
++}
++
++static void *
++foreign_lookup_map(GPrivate *key, GType base, const char *suffix,
++	VipsSListMap2Fn test, void *arg)
++{
++	guint serial = g_type_get_type_registration_serial();
++	ForeignLookup *lookup = g_private_get(key);
++	if (!foreign_lookup_current(lookup, serial)) {
++		lookup = g_new0(ForeignLookup, 1);
++		lookup->serial = serial;
++		lookup->suffix = suffix;
++		lookup->entries = g_array_new(FALSE, FALSE, sizeof(ForeignEntry));
++		vips_class_map_all(base, (VipsClassMapFn) foreign_lookup_add, lookup);
++		/* GLib's stable sort retains registration order for equal priority. */
++		g_array_sort(lookup->entries, foreign_entry_compare);
++		g_private_replace(key, lookup);
++	}
++
++	/* A plug-in sniffer may re-enter discovery and register more classes. */
++	GArray *entries = g_array_ref(lookup->entries);
++	void *result = NULL;
++	for (guint i = 0; !result && i < entries->len; i++) {
++		VipsForeignClass *class = g_array_index(entries, ForeignEntry, i).class;
++		if (!(VIPS_OPERATION_CLASS(class)->flags & VIPS_OPERATION_BLOCKED))
++			result = test(class, arg, NULL);
++	}
++	g_array_unref(entries);
++	return result;
++}
++
+ /* Abstract base class for image load.
+  */
+ 
+@@ -772,12 +857,12 @@ vips_foreign_find_load_source_sub(void *item, void *a, void *b)
+ const char *
+ vips_foreign_find_load_source(VipsSource *source)
+ {
++	static GPrivate lookup = G_PRIVATE_INIT(foreign_lookup_free);
+ 	VipsForeignLoadClass *load_class;
+ 
+-	if (!(load_class = (VipsForeignLoadClass *) vips_foreign_map(
+-			  "VipsForeignLoad",
+-			  vips_foreign_find_load_source_sub,
+-			  source, NULL))) {
++	if (!(load_class = (VipsForeignLoadClass *) foreign_lookup_map(
++			  &lookup, VIPS_TYPE_FOREIGN_LOAD, "_source",
++			  vips_foreign_find_load_source_sub, source))) {
+ 		vips_error("VipsForeignLoad",
+ 			"%s", _("source is not in a known format"));
+ 		return NULL;
+@@ -1576,6 +1661,18 @@ vips__foreign_convert_saveable(VipsImage *in, VipsImage **ready,
+ 		return 0;
+ 	}
+ 
++	/* An ordinary UCHAR sRGB frame already has the requested coding,
++	 * colourspace, band count and numeric type. The saver still receives
++	 * its private metadata copy in vips_foreign_save_build().
++	 */
++	if (in->Coding == VIPS_CODING_NONE && (coding & VIPS_FOREIGN_CODING_NONE) &&
++		in->BandFmt == VIPS_FORMAT_UCHAR && format[VIPS_FORMAT_UCHAR] == VIPS_FORMAT_UCHAR &&
++		in->Type == VIPS_INTERPRETATION_sRGB && (saveable & VIPS_FOREIGN_SAVEABLE_RGB) &&
++		(in->Bands == 3 || (in->Bands == 4 && (saveable & VIPS_FOREIGN_SAVEABLE_ALPHA)))) {
++		*ready = in;
++		return 0;
++	}
++
+ 	/* Otherwise ... we need to decode and then (possibly) recode at the
+ 	 * end.
+ 	 */
+@@ -2148,16 +2245,16 @@ vips_foreign_find_save_target_sub(VipsForeignSaveClass *save_class,
+ const char *
+ vips_foreign_find_save_target(const char *name)
+ {
++	static GPrivate lookup = G_PRIVATE_INIT(foreign_lookup_free);
+ 	char suffix[VIPS_PATH_MAX];
+ 	char option_string[VIPS_PATH_MAX];
+ 	VipsForeignSaveClass *save_class;
+ 
+ 	vips__filename_split8(name, suffix, option_string);
+ 
+-	if (!(save_class = (VipsForeignSaveClass *) vips_foreign_map(
+-			  "VipsForeignSave",
+-			  (VipsSListMap2Fn) vips_foreign_find_save_target_sub,
+-			  (void *) suffix, NULL))) {
++	if (!(save_class = (VipsForeignSaveClass *) foreign_lookup_map(
++			  &lookup, VIPS_TYPE_FOREIGN_SAVE, "_target",
++			  (VipsSListMap2Fn) vips_foreign_find_save_target_sub, (void *) suffix))) {
+ 		vips_error("VipsForeignSave",
+ 			_("\"%s\" is not a known target format"), name);
+ 
+diff --git a/libvips/foreign/heifsave.c b/libvips/foreign/heifsave.c
+--- a/libvips/foreign/heifsave.c
++++ b/libvips/foreign/heifsave.c
+@@ -292,6 +292,10 @@
+ 	options->save_alpha_channel = save->ready->Bands > 3;
+ 
+ #ifdef HAVE_HEIF_ENCODING_OPTIONS_OUTPUT_NCLX_PROFILE
++	/* The RGB conversion signals default sRGB in the AV1 stream only. */
++	if (heif_image_get_colorspace(heif->img) == heif_colorspace_YCbCr)
++		options->macOS_compatibility_workaround_no_nclx_profile = 1;
++
+ 	/* Matrix coefficients have to be identity (CICP x/y/0) in lossless
+ 	 * mode.
+ 	 */
+@@ -440,6 +444,26 @@
+ 	return 0;
+ }
+ 
++/* Write a prepared still-image tile directly into libheif's interleaved
++ * page. Each worker owns a disjoint rectangle of the plane.
++ */
++static int
++vips_foreign_save_heif_copy_tile(VipsRegion *region,
++	void *seq, void *a, void *b, gboolean *stop)
++{
++	VipsForeignSaveHeif *heif = (VipsForeignSaveHeif *) a;
++	VipsRect *r = &region->valid;
++	int bands = region->im->Bands;
++	int bytes = heif->bitdepth > 8 ? 2 : 1;
++	for (int y = r->top; y < VIPS_RECT_BOTTOM(r); y++) {
++		VipsPel *row = heif->data + (size_t) heif->stride * y;
++		if (vips_foreign_save_heif_pack(heif, row + (size_t) r->left * bands * bytes,
++				VIPS_REGION_ADDR(region, r->left, y), r->width * bands))
++			return -1;
++	}
++	return 0;
++}
++
+ static int
+ vips_foreign_save_heif_write_block(VipsRegion *region, VipsRect *area,
+ 	void *a)
+@@ -499,6 +523,42 @@
+ 	}
+ 
+ 	return error;
++}
++
++/* A stripped, unsigned 8-bit B_W image needs one full-range luma plane.
++ * Match the chroma sampling and the AV1 colour signal of the normal RGB path. */
++static int
++vips_foreign_save_heif_gray_chroma(VipsForeignSaveHeif *heif, gboolean subsample)
++{
++	const enum heif_channel channels[] = { heif_channel_Cb, heif_channel_Cr };
++	const int width = subsample ? (heif->page_width + 1) / 2 : heif->page_width;
++	const int height = subsample ? (heif->page_height + 1) / 2 : heif->page_height;
++	struct heif_color_profile_nclx *profile = heif_nclx_color_profile_alloc();
++	struct heif_error error;
++
++	if (!profile) {
++		vips_error("heifsave", "%s", _("unable to allocate colour profile"));
++		return -1;
++	}
++	error = heif_image_set_nclx_color_profile(heif->img, profile);
++	heif_nclx_color_profile_free(profile);
++	if (error.code) {
++		vips__heif_error(&error);
++		return -1;
++	}
++
++	for (int i = 0; i < 2; i++) {
++		int stride;
++		error = heif_image_add_plane(heif->img, channels[i], width, height, 8);
++		if (error.code) {
++			vips__heif_error(&error);
++			return -1;
++		}
++		uint8_t *plane = heif_image_get_plane(heif->img, channels[i], &stride);
++		for (int y = 0; y < height; y++)
++			memset(plane + (size_t) y * stride, 128, width);
++	}
++	return 0;
+ }
+ 
+ static int
+@@ -701,16 +761,26 @@
+ 	printf("\theight = %d\n", heif->page_height);
+ 	printf("\talpha = %d\n", has_alpha);
+ #endif /*DEBUG*/
++	const gboolean gray = heif->compression == VIPS_FOREIGN_HEIF_COMPRESSION_AV1 &&
++		heif->bitdepth == 8 && !heif->lossless && heif->n_pages == 1 &&
++		save->keep == VIPS_FOREIGN_KEEP_NONE && !save->profile &&
++		save->in->Type == VIPS_INTERPRETATION_B_W && save->in->Bands == 1 &&
++		save->in->BandFmt == VIPS_FORMAT_UCHAR && save->in->Coding == VIPS_CODING_NONE &&
++		!vips_image_get_typeof(save->in, VIPS_META_ICC_NAME) &&
++		save->in->Xsize == heif->page_width && save->in->Ysize == heif->page_height;
++	const gboolean subsample = strcmp(chroma, "420") == 0;
++	const enum heif_channel channel = gray ? heif_channel_Y : heif_channel_interleaved;
+ 	error = heif_image_create(heif->page_width, heif->page_height,
+-		heif_colorspace_RGB,
+-		vips__heif_chroma(heif->bitdepth, has_alpha),
++		gray ? heif_colorspace_YCbCr : heif_colorspace_RGB,
++		gray ? (subsample ? heif_chroma_420 : heif_chroma_444)
++			 : vips__heif_chroma(heif->bitdepth, has_alpha),
+ 		&heif->img);
+ 	if (error.code) {
+ 		vips__heif_error(&error);
+ 		return -1;
+ 	}
+ 
+-	error = heif_image_add_plane(heif->img, heif_channel_interleaved,
++	error = heif_image_add_plane(heif->img, channel,
+ 		heif->page_width, heif->page_height,
+ 		heif->bitdepth);
+ 	if (error.code) {
+@@ -723,11 +793,25 @@
+ #endif /*DEBUG*/
+ 
+ 	heif->data = heif_image_get_plane(heif->img,
+-		heif_channel_interleaved, &heif->stride);
++		channel, &heif->stride);
+ 
+ 	/* Write data.
+ 	 */
+-	if (vips_sink_disc(save->ready, vips_foreign_save_heif_write_block, heif))
++	if (gray) {
++		if (vips_foreign_save_heif_gray_chroma(heif, subsample) ||
++			vips_sink_tile(save->in, heif->page_width, VIPS_MIN(heif->page_height, 32),
++				NULL, vips_foreign_save_heif_copy_tile, NULL, heif, NULL) ||
++			vips_foreign_save_heif_write_page(heif, 0))
++			return -1;
++	}
++	else if (save->ready->Ysize == heif->page_height &&
++		heif->page_width <= 80 && heif->page_height <= 80) {
++		if (vips_sink_tile(save->ready, heif->page_width, heif->page_height,
++				NULL, vips_foreign_save_heif_copy_tile, NULL, heif, NULL) ||
++			vips_foreign_save_heif_write_page(heif, 0))
++			return -1;
++	}
++	else if (vips_sink_disc(save->ready, vips_foreign_save_heif_write_block, heif))
+ 		return -1;
+ 
+ 	/* This has to come right at the end :-( so there's no support for
+diff --git a/libvips/foreign/webpsave.c b/libvips/foreign/webpsave.c
+--- a/libvips/foreign/webpsave.c
++++ b/libvips/foreign/webpsave.c
+@@ -271,7 +271,7 @@
+  */
+ static int
+ vips_foreign_save_webp_write_webp_image(VipsForeignSaveWebp *webp,
+-	const VipsPel *imagedata, WebPPicture *pic)
++	const VipsPel *imagedata, int stride, WebPPicture *pic)
+ {
+ 	VipsForeignSave *save = (VipsForeignSave *) webp;
+ 	int page_height = vips_image_get_page_height(save->ready);
+@@ -289,7 +289,7 @@
+ 	else
+ 		import = WebPPictureImportRGB;
+ 
+-	if (!import(pic, imagedata, save->ready->Xsize * save->ready->Bands)) {
++	if (!import(pic, imagedata, stride)) {
+ 		WebPPictureFree(pic);
+ 		vips_error("webpsave", "%s", _("picture memory error"));
+ 		return -1;
+@@ -319,13 +319,14 @@
+ /* We have a complete frame -- write!
+  */
+ static int
+-vips_foreign_save_webp_write_frame(VipsForeignSaveWebp *webp)
++vips_foreign_save_webp_write_frame(VipsForeignSaveWebp *webp,
++	const VipsPel *pixels, int stride)
+ {
+ 	VipsObjectClass *class = VIPS_OBJECT_GET_CLASS(webp);
+ 
+ 	WebPPicture pic;
+ 
+-	if (vips_foreign_save_webp_write_webp_image(webp, webp->frame_bytes, &pic))
++	if (vips_foreign_save_webp_write_webp_image(webp, pixels, stride, &pic))
+ 		return -1;
+ 
+ 	/* Animated write
+@@ -368,6 +369,24 @@
+ 	VipsForeignSaveWebp *webp = (VipsForeignSaveWebp *) a;
+ 	int page_height = vips_image_get_page_height(save->ready);
+ 
++	/* A complete still already has a row stride accepted by libwebp.
++	 * The encoder imports these pixels before returning from this callback.
++	 */
++	if (webp->mode == VIPS_FOREIGN_SAVE_WEBP_MODE_SINGLE &&
++		area->left == 0 && area->top == 0 &&
++		area->width == save->ready->Xsize && area->height == page_height &&
++		VIPS_REGION_LSKIP(region) <= G_MAXINT)
++		return vips_foreign_save_webp_write_frame(webp,
++			VIPS_REGION_ADDR(region, 0, 0), VIPS_REGION_LSKIP(region));
++
++	if (!webp->frame_bytes) {
++		size_t length = (size_t) save->ready->Bands * save->ready->Xsize * page_height;
++		if (!(webp->frame_bytes = g_try_malloc(length))) {
++			vips_error("webpsave", _("failed to allocate %zu bytes"), length);
++			return -1;
++		}
++	}
++
+ 	/* Write the new pixels into the frame.
+ 	 */
+ 	for (int i = 0; i < area->height; i++) {
+@@ -381,7 +400,8 @@
+ 		/* If we've filled the frame, write and move it down.
+ 		 */
+ 		if (webp->write_y == page_height) {
+-			if (vips_foreign_save_webp_write_frame(webp))
++			if (vips_foreign_save_webp_write_frame(webp, webp->frame_bytes,
++					save->ready->Xsize * save->ready->Bands))
+ 				return -1;
+ 
+ 			webp->write_y = 0;
+@@ -547,6 +567,22 @@
+ 	data.bytes = webp->memory_writer.mem;
+ 	data.size = webp->memory_writer.size;
+ 
++	/* The encoder already produced a complete RIFF for a still. Preserve the
++	 * mux path whenever there is a metadata chunk, profile, or loop to handle.
++	 */
++	if (webp->mode == VIPS_FOREIGN_SAVE_WEBP_MODE_SINGLE && !save->profile &&
++		!vips_image_get_typeof(save->ready, "loop") &&
++		!vips_image_get_typeof(save->ready, "gif-loop")) {
++		gboolean has_metadata = FALSE;
++		for (int i = 0; i < vips__n_webp_names; i++)
++			if (vips_image_get_typeof(save->ready, vips__webp_names[i].vips)) {
++				has_metadata = TRUE;
++				break;
++			}
++		if (!has_metadata)
++			return 0;
++	}
++
+ 	/* Parse what we have.
+ 	 */
+ 	if (!(webp->mux = WebPMuxCreate(&data, 1))) {
+@@ -725,6 +761,50 @@
+ 	return 0;
+ }
+ 
++/* The fixed-point transfer is libwebp's VP8RGBToY for R == G == B. */
++static int
++vips_foreign_save_webp_gray_tile(VipsRegion *region,
++	void *seq, void *a, void *b, gboolean *stop)
++{
++	WebPPicture *pic = a;
++	VipsRect *r = &region->valid;
++	for (int y = r->top; y < VIPS_RECT_BOTTOM(r); ++y) {
++		const uint8_t *src = VIPS_REGION_ADDR(region, r->left, y);
++		uint8_t *dst = pic->y + (size_t) y * pic->y_stride + r->left;
++		for (int x = 0; x < r->width; ++x)
++			dst[x] = (56318 * src[x] + (1 << 15) + (16 << 16)) >> 16;
++	}
++	return 0;
++}
++
++static int
++vips_foreign_save_webp_gray(VipsForeignSaveWebp *webp)
++{
++	VipsForeignSave *save = (VipsForeignSave *) webp;
++	WebPPicture pic;
++	if (!vips_foreign_save_webp_pic_init(webp, &pic))
++		return -1;
++	pic.width = save->in->Xsize;
++	pic.height = save->in->Ysize;
++	pic.colorspace = WEBP_YUV420;
++	if (!WebPPictureAlloc(&pic)) {
++		vips_error("webpsave", "%s", _("picture memory error"));
++		return -1;
++	}
++	for (int y = 0; y < (pic.height + 1) / 2; ++y) {
++		memset(pic.u + (size_t) y * pic.uv_stride, 128, (pic.width + 1) / 2);
++		memset(pic.v + (size_t) y * pic.uv_stride, 128, (pic.width + 1) / 2);
++	}
++	int status = vips_sink_tile(save->in, pic.width, VIPS_MIN(pic.height, 32),
++		NULL, vips_foreign_save_webp_gray_tile, NULL, &pic, NULL);
++	if (!status && !WebPEncode(&webp->config, &pic)) {
++		vips_error("webpsave", "%s", _("unable to encode"));
++		status = -1;
++	}
++	WebPPictureFree(&pic);
++	return status;
++}
++
+ static int
+ vips_foreign_save_webp_build(VipsObject *object)
+ {
+@@ -742,16 +822,6 @@
+ 		return -1;
+ 	}
+ 
+-	/* RGB(A) frame as a contiguous buffer.
+-	 */
+-	size_t frame_size =
+-		(size_t) save->ready->Bands * save->ready->Xsize * page_height;
+-	webp->frame_bytes = g_try_malloc(frame_size);
+-	if (webp->frame_bytes == NULL) {
+-		vips_error("webpsave", _("failed to allocate %zu bytes"), frame_size);
+-		return -1;
+-	}
+-
+ 	if (!vips_object_argument_isset(object, "passes") &&
+ 		vips_object_argument_isset(object, "target_size"))
+ 		webp->passes = 3;
+@@ -773,7 +843,17 @@
+ 		if (vips_foreign_save_webp_init_anim_enc(webp))
+ 			return -1;
+ 
+-	if (vips_sink_disc(save->ready, vips_foreign_save_webp_sink_disc, webp))
++	if (webp->mode == VIPS_FOREIGN_SAVE_WEBP_MODE_SINGLE &&
++		!webp->config.lossless && !webp->smart_subsample && !save->profile &&
++		save->keep == VIPS_FOREIGN_KEEP_NONE &&
++		save->in->Type == VIPS_INTERPRETATION_B_W && save->in->Bands == 1 &&
++		save->in->BandFmt == VIPS_FORMAT_UCHAR && save->in->Coding == VIPS_CODING_NONE &&
++		!vips_image_get_typeof(save->in, VIPS_META_ICC_NAME) &&
++		save->ready->Xsize == save->in->Xsize && page_height == save->in->Ysize) {
++		if (vips_foreign_save_webp_gray(webp))
++			return -1;
++	}
++	else if (vips_sink_disc(save->ready, vips_foreign_save_webp_sink_disc, webp))
+ 		return -1;
+ 
+ 	/* Finish animated write
+diff --git a/libvips/foreign/libnsgif/lzw.c b/libvips/foreign/libnsgif/lzw.c
+--- a/libvips/foreign/libnsgif/lzw.c
++++ b/libvips/foreign/libnsgif/lzw.c
+@@ -9,6 +9,7 @@
+ 
+ #include <assert.h>
+ #include <stdint.h>
++#include <string.h>
+ #include <stdlib.h>
+ #include <stdbool.h>
+ 
+@@ -60,6 +61,13 @@
+ 	uint8_t  first;   /**< First value in entry's entire record. */
+ 	uint16_t count;   /**< Count of values in this entry's record. */
+ 	uint16_t extends; /**< Offset in table to previous entry. */
++	bool uniform; /**< All indices in the phrase are identical. */
++};
++
++/* Offset and length in a complete first-frame output plane. */
++struct lzw_span {
++	uint32_t offset;
++	uint16_t length;
+ };
+ 
+ /**
+@@ -90,7 +98,15 @@
+ 	const uint32_t *restrict colour_map; /**< Index to colour mapping. */
+ 
+ 	/** LZW code table. Generated during decode. */
+-	struct lzw_table_entry table[LZW_TABLE_ENTRY_MAX];
++	union {
++		struct lzw_table_entry table[LZW_TABLE_ENTRY_MAX];
++		struct lzw_span spans[LZW_TABLE_ENTRY_MAX];
++	};
++
++	/* Source offsets for prefixes already emitted in the first opaque
++	 * mapping call. No caller-owned pointer survives that call. */
++	uint32_t prefix_offset[LZW_TABLE_ENTRY_MAX];
++	bool first_map;
+ 
+ 	/** Output value stack. */
+ 	uint8_t stack_base[LZW_TABLE_ENTRY_MAX];
+@@ -286,9 +302,11 @@
+ 	ctx->eoi_code   = (1 << minimum_code_size) + 1;
+ 
+ 	ctx->output_left = 0;
++	ctx->first_map = true;
+ 
+ 	/* Initialise the standard table entries */
+ 	for (uint16_t i = 0; i < ctx->clear_code; i++) {
++		table[i].uniform = true;
+ 		table[i].first = i;
+ 		table[i].value = i;
+ 		table[i].count = 1;
+@@ -360,6 +378,7 @@
+ 	entry->first = ctx->prev_code_first;
+ 	entry->count = ctx->prev_code_count + 1;
+ 	entry->extends = ctx->prev_code;
++	entry->uniform = ctx->table[ctx->prev_code].uniform && code == entry->first;
+ 
+ 	ctx->table_size++;
+ }
+@@ -372,6 +391,35 @@
+ 		uint16_t code,
+ 		uint16_t left);
+ 
++/* Each added phrase is the previous phrase plus a single index. Its
++ * prefix therefore already exists in this contiguous opaque output.
++ * Transparent overlays and subsequent buffers use index-chain expansion. */
++static inline uint32_t lzw__opaque_write(struct lzw_ctx *ctx,
++		void *restrict output_data, uint32_t capacity, uint32_t used,
++		uint16_t code, uint16_t length)
++{
++	uint32_t *pixels = output_data;
++	const struct lzw_table_entry *entry = &ctx->table[code];
++	uint32_t take = capacity - used;
++	if (take > length)
++		take = length;
++	ctx->output_code = code;
++	ctx->output_left = length - take;
++	if (entry->uniform) {
++		uint32_t colour = ctx->colour_map[entry->first];
++		for (uint32_t i = 0; i < take; i++)
++			pixels[used + i] = colour;
++	} else {
++		uint32_t prefix = length - 1;
++		uint32_t copied = take < prefix ? take : prefix;
++		memcpy(pixels + used, pixels + ctx->prefix_offset[code],
++				copied * sizeof(*pixels));
++		if (take > prefix)
++			pixels[used + prefix] = ctx->colour_map[entry->value];
++	}
++	return take;
++}
++
+ /**
+  * Get the next LZW code and write its value(s) to output buffer.
+  *
+@@ -415,6 +463,8 @@
+ 
+ 	} else if (ctx->table_size < LZW_TABLE_ENTRY_MAX) {
+ 		uint16_t size = ctx->table_size;
++		if (write_fn == lzw__opaque_write)
++			ctx->prefix_offset[size] = *output_written - ctx->prev_code_count;
+ 		lzw__table_add_entry(ctx, (code < size) ?
+ 				ctx->table[code].first :
+ 				ctx->prev_code_first);
+@@ -476,6 +526,11 @@
+ 	ctx->output_code = code;
+ 	ctx->output_left = left;
+ 
++	if (table[code].uniform) {
++		memset(output_pos, table[code].first, count);
++		return count;
++	}
++
+ 	/* Skip over any values we don't have space for. */
+ 	for (unsigned i = left; i != 0; i--) {
+ 		const struct lzw_table_entry *entry = table + code;
+@@ -499,6 +554,7 @@
+ {
+ 	const uint32_t output_length = sizeof(ctx->stack_base);
+ 
++	ctx->first_map = false;
+ 	*output_written = 0;
+ 	*output_data = ctx->stack_base;
+ 
+@@ -556,6 +612,16 @@
+ 
+ 	ctx->output_code = code;
+ 	ctx->output_left = left;
++
++	if (table[code].uniform) {
++		unsigned index = table[code].first;
++		if (!ctx->has_transparency || index != ctx->transparency_idx) {
++			uint32_t colour = ctx->colour_map[index];
++			for (unsigned i = 0; i < count; i++)
++				output_pos[i] = colour;
++		}
++		return count;
++	}
+ 
+ 	for (unsigned i = left; i != 0; i--) {
+ 		const struct lzw_table_entry *entry = table + code;
+@@ -601,6 +667,19 @@
+ 				ctx->output_code, ctx->output_left);
+ 	}
+ 
++	if (ctx->first_map) {
++		ctx->first_map = false;
++		if (!ctx->has_transparency) {
++			while (*output_written != output_length) {
++				lzw_result res = lzw__decode(ctx, lzw__opaque_write,
++						output_data, output_length, output_written);
++				if (res != LZW_OK)
++					return res;
++			}
++			return LZW_OK;
++		}
++	}
++
+ 	while (*output_written != output_length) {
+ 		lzw_result res = lzw__decode(ctx, lzw__map_write_fn,
+ 				output_data, output_length, output_written);
+@@ -611,3 +690,74 @@
+ 
+ 	return LZW_OK;
+ }
++
++/* Each new dictionary entry is the previous phrase and its successor's
++ * first pixel. Both lie next to each other in this full-frame buffer. */
++static inline lzw_result lzw__decode_spans(struct lzw_ctx *ctx,
++		uint8_t *out, uint32_t pixels, uint32_t bands)
++{
++	uint16_t code = ctx->output_code;
++	uint32_t used = 0;
++
++	for (;;) {
++		uint32_t start = used;
++		uint32_t count = 1;
++		uint8_t *dst = out + (size_t) used * bands;
++
++		if (code < ctx->clear_code) {
++			if (bands == 1)
++				*dst = (uint8_t) code;
++			else
++				memcpy(dst, &ctx->colour_map[code], 3);
++		} else {
++			const struct lzw_span span = ctx->spans[code];
++			const uint8_t *src = out + (size_t) span.offset * bands;
++			const uint32_t available = used - span.offset;
++			count = span.length < pixels - used ? span.length : pixels - used;
++			const uint32_t copy = count < available ? count : available;
++
++			memcpy(dst, src, (size_t) copy * bands);
++			/* For the one forward-reference code, the final pixel
++			 * is the first pixel of the phrase we just copied. */
++			if (copy < count)
++				memcpy(dst + (size_t) copy * bands, src, bands);
++		}
++
++		used += count;
++		if (used == pixels)
++			return LZW_OK;
++
++		lzw_result status = lzw__read_code(&ctx->input, ctx->code_size, &code);
++		if (status != LZW_OK)
++			return status;
++		if (code == ctx->clear_code) {
++			status = lzw__handle_clear(ctx, &code);
++			if (status != LZW_OK)
++				return status;
++			continue;
++		}
++		if (code == ctx->eoi_code)
++			return LZW_EOI_CODE;
++
++		const uint16_t next = ctx->table_size;
++		if (code > next)
++			return LZW_BAD_CODE;
++		if (next < LZW_TABLE_ENTRY_MAX) {
++			ctx->spans[next] = (struct lzw_span) { start, (uint16_t) (count + 1) };
++			ctx->table_size++;
++			if (next == ctx->code_max && ctx->code_size < LZW_CODE_MAX) {
++				ctx->code_size++;
++				ctx->code_max = (1 << ctx->code_size) - 1;
++			}
++		}
++	}
++}
++
++lzw_result lzw_decode_plane(struct lzw_ctx *ctx, uint8_t *out, uint32_t pixels, bool indexed)
++{
++	if (!ctx->first_map || ctx->has_transparency || ctx->output_left != 1 || !pixels)
++		return LZW_BAD_PARAM;
++	ctx->first_map = false;
++	return indexed ? lzw__decode_spans(ctx, out, pixels, 1)
++		       : lzw__decode_spans(ctx, out, pixels, 3);
++}
+diff --git a/libvips/iofuncs/object.c b/libvips/iofuncs/object.c
+--- a/libvips/iofuncs/object.c
++++ b/libvips/iofuncs/object.c
+@@ -225,7 +225,17 @@
+  */
+ static GHashTable *vips__object_nickname_table = NULL;
+ 
+-G_DEFINE_ABSTRACT_TYPE(VipsObject, vips_object, G_TYPE_OBJECT);
++/* Keep stable, contiguous instance arguments in the class traversal order.
++ * The public argument table still maps every GParamSpec to its live instance. */
++typedef struct {
++	VipsArgumentInstance *slots;
++	guint length;
++} VipsObjectPrivate;
++
++G_DEFINE_ABSTRACT_TYPE_WITH_PRIVATE(VipsObject, vips_object, G_TYPE_OBJECT);
++
++static void vips_argument_init(VipsObject *object);
++static GMutex vips_instance_init_lock;
+ 
+ /**
+  * vips_argument_get_id: (skip)
+@@ -540,15 +550,6 @@
+ 	}
+ }
+ 
+-/* Free a VipsArgumentInstance ... VipsArgumentClass can just be g_free()d.
+- */
+-static void
+-vips_argument_instance_free(VipsArgumentInstance *argument_instance)
+-{
+-	vips_argument_instance_detach(argument_instance);
+-	g_free(argument_instance);
+-}
+-
+ VipsArgument *
+ vips__argument_table_lookup(VipsArgumentTable *table, GParamSpec *pspec)
+ {
+@@ -595,22 +596,22 @@
+ 	 */
+ 	g_object_ref(object);
+ 
+-	VIPS_ARGUMENT_FOR_ALL(object,
+-		pspec, argument_class, argument_instance)
+-	{
+-		void *result;
+-
+-		/* argument_instance should not be NULL.
+-		 */
+-		g_assert(argument_instance);
+-
+-		if ((result = fn(object, pspec,
+-				 argument_class, argument_instance, a, b))) {
++	VipsObjectPrivate *priv = vips_object_get_instance_private(object);
++	GSList *p = VIPS_OBJECT_GET_CLASS(object)->argument_table_traverse;
++	for (guint i = 0; p; i++, p = p->next) {
++		vips_argument_init(object);
++		VipsArgumentClass *arg = p->data;
++		VipsArgumentInstance *instance = i < priv->length ? &priv->slots[i] : NULL;
++		/* Preserve lookup semantics if a callback changes class metadata. */
++		if (!instance || instance->argument_class != arg)
++			instance = vips__argument_get_instance(arg, object);
++		g_assert(instance);
++		void *result = fn(object, arg->parent.pspec, arg, instance, a, b);
++		if (result) {
+ 			g_object_unref(object);
+ 			return result;
+ 		}
+ 	}
+-	VIPS_ARGUMENT_FOR_ALL_END
+ 
+ 	g_object_unref(object);
+ 
+@@ -686,53 +687,29 @@
+ static void
+ vips_argument_init(VipsObject *object)
+ {
++	if (g_atomic_pointer_get(&object->argument_table))
++		return;
++	g_mutex_lock(&vips_instance_init_lock);
+ 	if (!object->argument_table) {
+-#ifdef DEBUG
+-		printf("vips_argument_init: ");
+-		vips_object_print_name(object);
+-		printf("\n");
+-#endif /*DEBUG*/
+-
+-		object->argument_table = g_hash_table_new_full(g_direct_hash,
+-			g_direct_equal, NULL,
+-			(GDestroyNotify) vips_argument_instance_free);
+-
+-		/* Make a VipsArgumentInstance for each installed argument
+-		 * property. We can't use vips_argument_map() since that does
+-		 * some sanity checks that won't pass until all arg instance
+-		 * are built.
+-		 */
+-		VIPS_ARGUMENT_FOR_ALL(object,
+-			pspec, argument_class, argument_instance)
+-		{
+-#ifdef DEBUG
+-			printf("vips_argument_init: adding instance argument for %s\n",
+-				g_param_spec_get_name(pspec));
+-#endif /*DEBUG*/
+-
+-			/* argument_instance should be NULL since we've not
+-			 * set it yet.
+-			 */
+-			g_assert(argument_instance == NULL);
+-
+-			argument_instance = g_new(VipsArgumentInstance, 1);
+-
+-			((VipsArgument *) argument_instance)->pspec = pspec;
+-			argument_instance->argument_class = argument_class;
+-			argument_instance->object = object;
+-			/* SET_ALWAYS args default to assigned.
+-			 */
+-			argument_instance->assigned =
+-				argument_class->flags &
+-				VIPS_ARGUMENT_SET_ALWAYS;
+-			argument_instance->close_id = 0;
+-			argument_instance->invalidate_id = 0;
+-
+-			vips_argument_table_replace(object->argument_table,
+-				(VipsArgument *) argument_instance);
++		VipsObjectPrivate *priv = vips_object_get_instance_private(object);
++		GSList *args = VIPS_OBJECT_GET_CLASS(object)->argument_table_traverse;
++		priv->length = g_slist_length(args);
++		priv->slots = g_new0(VipsArgumentInstance, priv->length);
++		VipsArgumentTable *table = g_hash_table_new_full(g_direct_hash,
++			g_direct_equal, NULL, (GDestroyNotify) vips_argument_instance_detach);
++		guint i = 0;
++		for (GSList *p = args; p; p = p->next, i++) {
++			VipsArgumentClass *arg = p->data;
++			VipsArgumentInstance *instance = &priv->slots[i];
++			instance->parent.pspec = arg->parent.pspec;
++			instance->argument_class = arg;
++			instance->object = object;
++			instance->assigned = arg->flags & VIPS_ARGUMENT_SET_ALWAYS;
++			vips_argument_table_replace(table, (VipsArgument *) instance);
+ 		}
+-		VIPS_ARGUMENT_FOR_ALL_END
++		g_atomic_pointer_set(&object->argument_table, table);
+ 	}
++	g_mutex_unlock(&vips_instance_init_lock);
+ }
+ 
+ /**
+@@ -1022,7 +999,11 @@
+ 
+ 	vips_argument_free_all(object);
+ 
++	VipsObjectPrivate *priv = vips_object_get_instance_private(object);
++	VipsArgumentInstance *old = g_steal_pointer(&priv->slots);
++	priv->length = 0;
+ 	VIPS_FREEF(vips_argument_table_destroy, object->argument_table);
++	g_free(old);
+ 
+ 	G_OBJECT_CLASS(vips_object_parent_class)->dispose(gobject);
+ }
+diff --git a/libvips/foreign/libnsgif/gif.c b/libvips/foreign/libnsgif/gif.c
+--- a/libvips/foreign/libnsgif/gif.c
++++ b/libvips/foreign/libnsgif/gif.c
+@@ -33,6 +33,7 @@
+ 
+ 	/** offset (in bytes) to the GIF frame data */
+ 	size_t frame_offset;
++	size_t image_data_offset;
+ 	/** whether the frame has previously been decoded. */
+ 	bool decoded;
+ 	/** whether the frame is totally opaque */
+@@ -1221,7 +1222,10 @@
+ 		case 0: return NSGIF_ERR_END_OF_DATA;
+ 	}
+ 
+-	minimum_code_size = data[0];
++	if (!decode) {
++        frame->image_data_offset = (size_t)(data - gif->buf);
++    }
++    minimum_code_size = data[0];
+ 	if (minimum_code_size >= LZW_CODE_MAX) {
+ 		return NSGIF_ERR_DATA_FRAME;
+ 	}
+@@ -1980,6 +1984,44 @@
+ 	return ret;
+ }
+ 
++/* The scanned source belongs to this decoder. A partial/overlaid frame
++ * needs the ordinary compositing path, as does an incomplete LZW stream. */
++uint8_t *nsgif_first_plane(const nsgif_t *gif, size_t *size, uint32_t *palette)
++{
++    if (!gif->data_complete || gif->info.frame_count == 0 ||
++            gif->colour_layout.r != 0 || gif->colour_layout.g != 1 || gif->colour_layout.b != 2)
++        return NULL;
++    const nsgif_frame *f = &gif->frames[0];
++    const nsgif_rect_t r = f->info.rect;
++    const uint64_t pixels = (uint64_t)gif->info.width * gif->info.height;
++    if (!f->info.display || f->info.transparency || f->info.interlaced ||
++            r.x0 || r.y0 || r.x1 != gif->info.width || r.y1 != gif->info.height ||
++            pixels == 0 || pixels > UINT32_MAX || pixels > SIZE_MAX / 3 ||
++            f->image_data_offset == 0 || f->image_data_offset >= gif->buf_len)
++        return NULL;
++    uint32_t local[NSGIF_MAX_COLOURS] = {0};
++    uint32_t *table = palette ? palette : local;
++    size_t entries;
++    if (!nsgif_local_palette(gif, 0, table, &entries))
++        nsgif_global_palette(gif, table, &entries);
++    struct lzw_ctx *ctx;
++    if (lzw_context_create(&ctx) != LZW_OK)
++        return NULL;
++    uint8_t *plane = NULL;
++    size_t pos = f->image_data_offset;
++    if (lzw_decode_init_map(ctx, gif->buf[pos], UINT32_MAX, table,
++            gif->buf, gif->buf_len, pos + 1) == LZW_OK) {
++        *size = (palette ? 1 : 3) * (size_t)pixels;
++        plane = malloc(*size);
++        if (plane && lzw_decode_plane(ctx, plane, (uint32_t)pixels, palette != NULL) != LZW_OK) {
++            free(plane);
++            plane = NULL;
++        }
++    }
++    lzw_context_destroy(ctx);
++    return plane;
++}
++
+ /* exported function documented in nsgif.h */
+ const nsgif_info_t *nsgif_get_info(const nsgif_t *gif)
+ {
+diff --git a/libvips/foreign/libnsgif/lzw.h b/libvips/foreign/libnsgif/lzw.h
+--- a/libvips/foreign/libnsgif/lzw.h
++++ b/libvips/foreign/libnsgif/lzw.h
+@@ -134,4 +134,6 @@
+ 		uint32_t           output_length,
+ 		uint32_t *restrict output_written);
+ 
++lzw_result lzw_decode_plane(struct lzw_ctx *ctx, uint8_t *out, uint32_t pixels, bool indexed);
++
+ #endif
+diff --git a/libvips/foreign/libnsgif/nsgif.h b/libvips/foreign/libnsgif/nsgif.h
+--- a/libvips/foreign/libnsgif/nsgif.h
++++ b/libvips/foreign/libnsgif/nsgif.h
+@@ -524,4 +524,6 @@
+ 		uint16_t delay_min,
+ 		uint16_t delay_default);
+ 
++uint8_t *nsgif_first_plane(const nsgif_t *gif, size_t *size, uint32_t *palette);
++
+ #endif
+diff --git a/meson.build b/meson.build
+index 1400f85..38e32f6 100644
+--- a/meson.build
++++ b/meson.build
+@@ -413,7 +413,14 @@ librsvg_dep = dependency('librsvg-2.0', version: '>=2.40.3', required: get_optio
+ cairo_dep = dependency('cairo', version: '>=1.2', required: get_option('rsvg'))
+ librsvg_found = librsvg_dep.found() and cairo_dep.found()
+ if librsvg_found
+-    external_deps += librsvg_dep
++    # Keep SVG entry points registered without mapping librsvg and its image
++    # loaders in processes that only use raster formats or validated geometry.
++    if host_machine.system() == 'linux' and modules_enabled and librsvg_dep.version().version_compare('>=2.54')
++        external_deps += librsvg_dep.partial_dependency(compile_args: true, includes: true)
++        cfg_var.set('PIXSTRIDE_DEFER_RSVG', true)
++    else
++        external_deps += librsvg_dep
++    endif
+     external_deps += cairo_dep
+     cfg_var.set('HAVE_RSVG', true)
+     # CAIRO_FORMAT_RGBA128F added in cairo 1.17.2
+--- a/libvips/conversion/rot.c
++++ b/libvips/conversion/rot.c
+@@ -95,6 +95,34 @@
+ 
+ G_DEFINE_TYPE(VipsRot, vips_rot, VIPS_TYPE_CONVERSION);
+ 
++/* Copy packed pixels in small rectangles. Source runs for quarter turns
++ * are contiguous along output columns. Literal pixel sizes expose short
++ * copies without making any alignment assumptions. */
++static inline void
++rot_packed_quarter(const VipsPel *restrict src, VipsPel *restrict dst,
++    int w, int h, ptrdiff_t src_x, ptrdiff_t src_y, ptrdiff_t dst_y, int ps)
++{
++    for (int top = 0; top < h; top += 16) {
++        int bh = VIPS_MIN(16, h - top);
++        for (int left = 0; left < w; left += 16) {
++            int bw = VIPS_MIN(16, w - left);
++            for (int x = left; x < left + bw; ++x) {
++                const VipsPel *in = src + x * src_x + top * src_y;
++                VipsPel *out = dst + x * ps + top * dst_y;
++                for (int y = 0; y < bh; ++y)
++                    memcpy(out + y * dst_y, in + y * src_y, ps);
++            }
++        }
++    }
++}
++
++static inline void
++rot_packed_half(const VipsPel *restrict src, VipsPel *restrict dst, int w, int ps)
++{
++    for (int x = 0; x < w; ++x)
++        memcpy(dst + x * ps, src + (w - 1 - x) * ps, ps);
++}
++
+ static int
+ vips_rot90_gen(VipsRegion *out_region,
+ 	void *seq, void *a, void *b, gboolean *stop)
+@@ -132,6 +160,19 @@
+ 	ps = VIPS_IMAGE_SIZEOF_PEL(in);
+ 	ls = VIPS_REGION_LSKIP(ir);
+ 
++	if (ps == 1 || ps == 3 || ps == 4) {
++		const VipsPel *src = VIPS_REGION_ADDR(ir, need.left, need.top + need.height - 1);
++		VipsPel *dst = VIPS_REGION_ADDR(out_region, le, to);
++		const ptrdiff_t stride = VIPS_REGION_LSKIP(out_region);
++		if (ps == 1)
++			rot_packed_quarter(src, dst, r->width, r->height, -(ptrdiff_t)ls, ps, stride, 1);
++		else if (ps == 3)
++			rot_packed_quarter(src, dst, r->width, r->height, -(ptrdiff_t)ls, ps, stride, 3);
++		else
++			rot_packed_quarter(src, dst, r->width, r->height, -(ptrdiff_t)ls, ps, stride, 4);
++		return 0;
++	}
++
+ 	/* Rotate the bit we now have.
+ 	 */
+ 	for (y = to; y < bo; y++) {
+@@ -206,6 +247,13 @@
+ 			need.left + need.width - 1,
+ 			need.top + need.height - (y - to) - 1);
+ 
++		if (ps == 1 || ps == 3 || ps == 4) {
++			const VipsPel *first = p - (ptrdiff_t)(r->width - 1) * ps;
++			if (ps == 1) rot_packed_half(first, q, r->width, 1);
++			else if (ps == 3) rot_packed_half(first, q, r->width, 3);
++			else rot_packed_half(first, q, r->width, 4);
++			continue;
++		}
+ 		/* Blap across!
+ 		 */
+ 		for (x = le; x < ri; x++) {
+@@ -256,6 +304,19 @@
+ 	 */
+ 	ps = VIPS_IMAGE_SIZEOF_PEL(in);
+ 	ls = VIPS_REGION_LSKIP(ir);
++
++	if (ps == 1 || ps == 3 || ps == 4) {
++		const VipsPel *src = VIPS_REGION_ADDR(ir, need.left + need.width - 1, need.top);
++		VipsPel *dst = VIPS_REGION_ADDR(out_region, le, to);
++		const ptrdiff_t stride = VIPS_REGION_LSKIP(out_region);
++		if (ps == 1)
++			rot_packed_quarter(src, dst, r->width, r->height, (ptrdiff_t)ls, -ps, stride, 1);
++		else if (ps == 3)
++			rot_packed_quarter(src, dst, r->width, r->height, (ptrdiff_t)ls, -ps, stride, 3);
++		else
++			rot_packed_quarter(src, dst, r->width, r->height, (ptrdiff_t)ls, -ps, stride, 4);
++		return 0;
++	}
+ 
+ 	/* Rotate the bit we now have.
+ 	 */
+--- a/libvips/conversion/bandjoin.c
++++ b/libvips/conversion/bandjoin.c
+@@ -101,6 +101,40 @@
+ 
+ 	int i;
+ 
++	/* Packed image plus a plane, e.g. reattaching Lab chroma or alpha.
++	 * Copy both inputs in a single pass with constant-size pixel lanes. */
++	if (bandary->n == 2) {
++		const size_t left = VIPS_IMAGE_SIZEOF_PEL(in[0]);
++		const size_t right = VIPS_IMAGE_SIZEOF_PEL(in[1]);
++		const VipsPel *left_row = p[0];
++		const VipsPel *right_row = p[1];
++#define JOIN_PAIR(A, B) \
++		if (left == (A) && right == (B)) { \
++			for (int x = 0; x < width; x++) { \
++				VipsPel *dst = q + (size_t) x * ((A) + (B)); \
++				memcpy(dst, left_row + (size_t) x * (A), (A)); \
++				memcpy(dst + (A), right_row + (size_t) x * (B), (B)); \
++			} \
++			return; \
++		}
++		JOIN_PAIR(1, 1)
++		JOIN_PAIR(1, 2)
++		JOIN_PAIR(2, 1)
++		JOIN_PAIR(1, 3)
++		JOIN_PAIR(3, 1)
++		JOIN_PAIR(2, 2)
++		JOIN_PAIR(2, 4)
++		JOIN_PAIR(4, 2)
++		JOIN_PAIR(2, 6)
++		JOIN_PAIR(6, 2)
++		JOIN_PAIR(4, 4)
++		JOIN_PAIR(4, 8)
++		JOIN_PAIR(8, 4)
++		JOIN_PAIR(4, 12)
++		JOIN_PAIR(12, 4)
++#undef JOIN_PAIR
++	}
++
+ 	/* Loop for each input image. Scattered write is faster than
+ 	 * scattered read.
+ 	 */
+--- a/libvips/conversion/extract.c
++++ b/libvips/conversion/extract.c
+@@ -366,6 +366,33 @@
+ 
+ 	p = in[0] + extract->band * es;
+ 	q = out;
++	/* The starting band is already included in p. Constant strides
++	 * let the compiler deinterleave common byte, short and float layouts. */
++#define EXTRACT_PACKED(IN, OUT) \
++	if (ips == (IN) && ops == (OUT)) { \
++		for (int i = 0; i < width; i++) { \
++			memcpy(q + (size_t) i * (OUT), p + (size_t) i * (IN), (OUT)); \
++		} \
++		return; \
++	}
++	EXTRACT_PACKED(2, 1)
++	EXTRACT_PACKED(3, 1)
++	EXTRACT_PACKED(3, 2)
++	EXTRACT_PACKED(4, 1)
++	EXTRACT_PACKED(4, 2)
++	EXTRACT_PACKED(4, 3)
++	EXTRACT_PACKED(6, 2)
++	EXTRACT_PACKED(6, 4)
++	EXTRACT_PACKED(8, 2)
++	EXTRACT_PACKED(8, 4)
++	EXTRACT_PACKED(8, 6)
++	EXTRACT_PACKED(12, 4)
++	EXTRACT_PACKED(12, 8)
++	EXTRACT_PACKED(16, 4)
++	EXTRACT_PACKED(16, 8)
++	EXTRACT_PACKED(16, 12)
++#undef EXTRACT_PACKED
++
+ 	if (ops == 1) {
+ 		for (x = 0; x < width; x++) {
+ 			q[x] = p[0];
+diff --git a/libvips/convolution/convi.c b/libvips/convolution/convi.c
+--- a/libvips/convolution/convi.c
++++ b/libvips/convolution/convi.c
+@@ -746,8 +746,158 @@
+ #define CLIP_SHORT(X) VIPS_CLIP(SHRT_MIN, (X), SHRT_MAX)
+ #define CLIP_NONE(X) (X)
+ 
+-/* Convolve!
+- */
++/* Process adjacent signed-short samples together when the kernel is a
++ * normalized weighted average. Bounds on the weights prove that every
++ * partial sum including the rounding bias fits in a signed 32-bit lane. */
++static void
++vips_convi_short_average(const int16_t *restrict in, int16_t *restrict out,
++	int width, const int *weights, const int *offsets, int taps,
++	int scale, uint64_t reciprocal)
++{
++	enum { block = 32 };
++	for (int start = 0; start < width;) {
++		const int count = VIPS_MIN(block, width - start);
++		int32_t sums[block] = { 0 };
++		for (int t = 0; t < taps; t++) {
++			const int16_t *p = in + start + offsets[t];
++			for (int i = 0; i < count; i++)
++				sums[i] += weights[t] * p[i];
++		}
++		for (int i = 0; i < count; i++) {
++			const int value = sums[i] + scale / 2;
++			const uint32_t mag = value < 0 ? (uint32_t)-value : (uint32_t)value;
++			/* floor(2^32 / scale) underestimates by at most one.
++			 * Correct that quotient before restoring truncation toward zero. */
++			uint32_t q = ((uint64_t)mag * reciprocal) >> 32;
++			q += (mag - q * (uint32_t)scale >= (uint32_t)scale);
++			out[start + i] = value < 0 ? -(int) q : (int) q;
++		}
++		start += count;
++	}
++}
++
++#if (defined(__aarch64__) && defined(__ARM_NEON)) || defined(__SSE2__)
++/* For normalized positive weights, the biased magnitude is below 32768 *
++ * scale. Rounding the reciprocal up at 31 + ceil(log2(scale)) bits
++ * introduces less than 1/scale of quotient error, so division is exact. */
++static unsigned short_average_shift(unsigned scale)
++{
++	unsigned s = 31;
++	for (unsigned v = scale - 1; v; v >>= 1)
++		++s;
++	return s;
++}
++
++static uint32_t short_average_factor(unsigned scale, unsigned shift)
++{
++	return (uint32_t)(((UINT64_C(1) << shift) + scale - 1) / scale);
++}
++
++#if (defined(__aarch64__) && defined(__ARM_NEON))
++#include <arm_neon.h>
++
++static inline int16x4_t normalize_short(int32x4_t sum, int32_t multiplier, int shift)
++{
++	const int32x4_t mag = vabsq_s32(sum);
++	// Add back the high bit of the unsigned multiplier after the signed high
++	// multiply. The sum fits in an unsigned lane for all normalized weights.
++	const uint32x4_t high = vaddq_u32(
++		vreinterpretq_u32_s32(mag), vreinterpretq_u32_s32(vqdmulhq_n_s32(mag, multiplier)));
++	const int32x4_t div = vreinterpretq_s32_u32(vshlq_u32(high, vdupq_n_s32(shift)));
++	return vmovn_s32(vbslq_s32(vcltq_s32(sum, vdupq_n_s32(0)), vnegq_s32(div), div));
++}
++
++static inline void short_tiles(const int16_t *restrict in, int16_t *restrict out, int count,
++							   const int *weights, const int *offsets, int taps, int scale,
++							   uint32_t factor, unsigned shift)
++{
++	const int32x4_t bias = vdupq_n_s32(scale / 2);
++	const int32_t m = (int32_t)((int64_t)factor - INT64_C(2147483648));
++	for (int x = 0; x < count; x += 16) {
++		int32x4_t a = bias, b = bias, c = bias, d = bias;
++		for (int t = 0; t < taps; ++t) {
++			const int16_t *p = in + x + offsets[t];
++			const int16x8_t v = vld1q_s16(p), u = vld1q_s16(p + 8);
++			a = vmlal_n_s16(a, vget_low_s16(v), (int16_t)weights[t]);
++			b = vmlal_high_n_s16(b, v, (int16_t)weights[t]);
++			c = vmlal_n_s16(c, vget_low_s16(u), (int16_t)weights[t]);
++			d = vmlal_high_n_s16(d, u, (int16_t)weights[t]);
++		}
++		const int k = 31 - (int)shift;
++		vst1q_s16(out + x, vcombine_s16(normalize_short(a, m, k), normalize_short(b, m, k)));
++		vst1q_s16(out + x + 8,
++				  vcombine_s16(normalize_short(c, m, k), normalize_short(d, m, k)));
++	}
++}
++
++static void short_lanes(const int16_t *restrict in, int16_t *restrict out, int width,
++						const int *weights, const int *offsets, int taps, int scale,
++						uint32_t factor, unsigned shift)
++{
++	const int count = width & ~15;
++	// The caller has checked that every weight is nonnegative and fits in a
++	// signed short. Retain the generic operation for a partial vector.
++	short_tiles(in, out, count, weights, offsets, taps, scale, factor, shift);
++	if (count != width)
++		vips_convi_short_average(in + count, out + count, width - count, weights, offsets,
++								 taps, scale, (UINT64_C(1) << 32) / scale);
++}
++#else
++#include <emmintrin.h>
++
++static inline __m128i short_quotients(__m128i x, __m128i multiplier, __m128i shift)
++{
++	const __m128i sign = _mm_srai_epi32(x, 31);
++	const __m128i mag = _mm_sub_epi32(_mm_xor_si128(x, sign), sign);
++	const __m128i even = _mm_srl_epi64(_mm_mul_epu32(mag, multiplier), shift);
++	const __m128i odd =
++		_mm_srl_epi64(_mm_mul_epu32(_mm_srli_si128(mag, 4), multiplier), shift);
++	const __m128i q = _mm_or_si128(even, _mm_slli_epi64(odd, 32));
++	return _mm_sub_epi32(_mm_xor_si128(q, sign), sign);
++}
++
++static void short_lanes(const int16_t *restrict in, int16_t *restrict out, int width,
++						const int *weights, const int *offsets, int taps, int scale,
++						uint32_t factor, unsigned shift)
++{
++	const __m128i mult = _mm_set1_epi32((int32_t)factor);
++	const __m128i count = _mm_cvtsi32_si128((int)shift);
++	const __m128i bias = _mm_set1_epi32(scale / 2);
++	int x = 0;
++	for (; x <= width - 16; x += 16) {
++		__m128i a = bias, b = bias, c = bias, d = bias;
++		for (int t = 0; t < taps; t += 2) {
++			const int16_t *p = in + x + offsets[t];
++			const __m128i u = _mm_loadu_si128((const __m128i *)p);
++			const __m128i uu = _mm_loadu_si128((const __m128i *)(p + 8));
++			__m128i v = _mm_setzero_si128(), vv = v;
++			int packed = weights[t];
++			if (t + 1 < taps) {
++				p = in + x + offsets[t + 1];
++				v = _mm_loadu_si128((const __m128i *)p);
++				vv = _mm_loadu_si128((const __m128i *)(p + 8));
++				packed |= weights[t + 1] << 16;
++			}
++			const __m128i w = _mm_set1_epi32(packed);
++			a = _mm_add_epi32(a, _mm_madd_epi16(_mm_unpacklo_epi16(u, v), w));
++			b = _mm_add_epi32(b, _mm_madd_epi16(_mm_unpackhi_epi16(u, v), w));
++			c = _mm_add_epi32(c, _mm_madd_epi16(_mm_unpacklo_epi16(uu, vv), w));
++			d = _mm_add_epi32(d, _mm_madd_epi16(_mm_unpackhi_epi16(uu, vv), w));
++		}
++		_mm_storeu_si128((__m128i *)(out + x),
++						 _mm_packs_epi32(short_quotients(a, mult, count),
++										 short_quotients(b, mult, count)));
++		_mm_storeu_si128((__m128i *)(out + x + 8),
++						 _mm_packs_epi32(short_quotients(c, mult, count),
++										 short_quotients(d, mult, count)));
++	}
++	if (x != width)
++		vips_convi_short_average(in + x, out + x, width - x, weights, offsets, taps, scale,
++								 (UINT64_C(1) << 32) / scale);
++}
++#endif
++#endif
++
+ static int
+ vips_convi_gen(VipsRegion *out_region,
+ 	void *vseq, void *a, void *b, gboolean *stop)
+@@ -800,6 +950,32 @@
+ 		}
+ 	}
+ 
++	uint64_t reciprocal = 0;
++#if (defined(__aarch64__) && defined(__ARM_NEON)) || defined(__SSE2__)
++	int max_weight = 0;
++	unsigned shift = 0;
++	uint32_t factor = 0;
++#endif
++	if (in->BandFmt == VIPS_FORMAT_SHORT && offset == 0 &&
++		scale >= 1 && scale <= 65534 && sz >= 32) {
++		int sum = 0;
++		for (i = 0; i < nnz; i++) {
++			if (t[i] < 0 || t[i] > scale - sum)
++				break;
++#if (defined(__aarch64__) && defined(__ARM_NEON)) || defined(__SSE2__)
++			max_weight = VIPS_MAX(max_weight, t[i]);
++#endif
++			sum += t[i];
++		}
++		if (i == nnz && sum == scale)
++			reciprocal = (UINT64_C(1) << 32) / scale;
++	}
++#if (defined(__aarch64__) && defined(__ARM_NEON)) || defined(__SSE2__)
++	if (reciprocal && max_weight <= INT16_MAX) {
++		shift = short_average_shift(scale);
++		factor = short_average_factor(scale, shift);
++	}
++#endif
+ 	VIPS_GATE_START("vips_convi_gen: work");
+ 
+ 	for (y = to; y < bo; y++) {
+@@ -817,7 +993,20 @@
+ 			break;
+ 
+ 		case VIPS_FORMAT_SHORT:
+-			CONV_INT(signed short, CLIP_SHORT);
++#if (defined(__aarch64__) && defined(__ARM_NEON)) || defined(__SSE2__)
++			if (factor) {
++				short_lanes((const int16_t *)VIPS_REGION_ADDR(ir, le, y),
++							(int16_t *)VIPS_REGION_ADDR(out_region, le, y), sz, t,
++							seq->offsets, nnz, scale, factor, shift);
++				break;
++			}
++#endif
++			if (reciprocal)
++				vips_convi_short_average((const int16_t *) VIPS_REGION_ADDR(ir, le, y),
++					(int16_t *) VIPS_REGION_ADDR(out_region, le, y),
++					sz, t, seq->offsets, nnz, scale, reciprocal);
++			else
++				CONV_INT(signed short, CLIP_SHORT);
+ 			break;
+ 
+ 		case VIPS_FORMAT_UINT:
+diff --git a/libvips/resample/reducev_hwy.cpp b/libvips/resample/reducev_hwy.cpp
+--- a/libvips/resample/reducev_hwy.cpp
++++ b/libvips/resample/reducev_hwy.cpp
+@@ -54,6 +54,46 @@
+ 
+ #ifdef HAVE_HWY
+ 
++#if defined(__aarch64__) && !defined(PIXSTRIDE_REDUCEV_NEON_DEFINED)
++#define PIXSTRIDE_REDUCEV_NEON_DEFINED
++#include <arm_neon.h>
++
++/* A sample multiplies the same coefficient across the row. Widen the bytes
++ * once per tap and round and saturate once all taps have been accumulated.
++ */
++static inline void
++pixstride_reducev_neon(uint8_t *__restrict__ dst, const uint8_t *src,
++	int taps, int width, int stride, const int16_t *weights)
++{
++	int x = 0;
++	for (; width - x >= 16; x += 16) {
++		int32x4_t a = vdupq_n_s32(0), b = a, c = a, d = a;
++		for (int t = 0; t < taps; ++t) {
++			const uint8x16_t row = vld1q_u8(src + (size_t) t * stride + x);
++			const int16x8_t lo = vreinterpretq_s16_u16(vmovl_u8(vget_low_u8(row)));
++			const int16x8_t hi = vreinterpretq_s16_u16(vmovl_high_u8(row));
++			a = vmlal_n_s16(a, vget_low_s16(lo), weights[t]);
++			b = vmlal_high_n_s16(b, lo, weights[t]);
++			c = vmlal_n_s16(c, vget_low_s16(hi), weights[t]);
++			d = vmlal_high_n_s16(d, hi, weights[t]);
++		}
++		const uint16x8_t lo = vcombine_u16(
++			vqrshrun_n_s32(a, VIPS_INTERPOLATE_SHIFT),
++			vqrshrun_n_s32(b, VIPS_INTERPOLATE_SHIFT));
++		const uint16x8_t hi = vcombine_u16(
++			vqrshrun_n_s32(c, VIPS_INTERPOLATE_SHIFT),
++			vqrshrun_n_s32(d, VIPS_INTERPOLATE_SHIFT));
++		vst1q_u8(dst + x, vcombine_u8(vqmovn_u16(lo), vqmovn_u16(hi)));
++	}
++	for (; x < width; ++x) {
++		int sum = VIPS_INTERPOLATE_SCALE / 2;
++		for (int t = 0; t < taps; ++t)
++			sum += src[(size_t) t * stride + x] * weights[t];
++		dst[x] = VIPS_CLIP(0, sum >> VIPS_INTERPOLATE_SHIFT, 255);
++	}
++}
++#endif
++
+ #undef HWY_TARGET_INCLUDE
+ #define HWY_TARGET_INCLUDE "libvips/resample/reducev_hwy.cpp"
+ #include <hwy/foreach_target.h>
+@@ -94,5 +134,11 @@
+ vips_reducev_uchar_hwy(VipsPel *pout, VipsPel *pin,
+ 	int32_t n, int32_t ne, int32_t lskip, const int16_t *HWY_RESTRICT k)
+ {
++#if HWY_ARCH_ARM_A64 && HWY_TARGET != HWY_SCALAR
++	if (Lanes(du8) == 16 && ne >= 16) {
++		pixstride_reducev_neon(pout, pin, n, ne, lskip, k);
++		return;
++	}
++#endif
+ #if HWY_TARGET != HWY_SCALAR
+ 	const auto l1 = lskip / sizeof(uint8_t);
+diff --git a/libvips/colour/LabQ2sRGB.c b/libvips/colour/LabQ2sRGB.c
+--- a/libvips/colour/LabQ2sRGB.c
++++ b/libvips/colour/LabQ2sRGB.c
+@@ -368,6 +368,19 @@
+ 	return vips_col_scRGB2sRGB(256, vips_Y2v_8, R, G, B, r, g, b, og);
+ }
+ 
++void
++vips__scRGB2sRGB_8_line(const float *p, unsigned char *q, int width)
++{
++	vips_col_make_tables_RGB_8();
++	for (int i = 0; i < width; ++i, p += 3, q += 3) {
++		int r, g, b;
++		vips_col_scRGB2sRGB(256, vips_Y2v_8, p[0], p[1], p[2], &r, &g, &b, NULL);
++		q[0] = r;
++		q[1] = g;
++		q[2] = b;
++	}
++}
++
+ int
+ vips_col_scRGB2sRGB_16(float R, float G, float B,
+ 	int *r, int *g, int *b, int *og)
+diff --git a/libvips/colour/scRGB2sRGB.c b/libvips/colour/scRGB2sRGB.c
+--- a/libvips/colour/scRGB2sRGB.c
++++ b/libvips/colour/scRGB2sRGB.c
+@@ -107,28 +107,8 @@
+ 			q += 3;
+ 		}
+ 	}
+-	else {
+-		unsigned char *restrict q;
+-	   	float *restrict p;
+-
+-		q = (unsigned char *) out;
+-	   	p = (float *) in[0];
+-		for (int i = 0; i < width; i++) {
+-			const float R = p[0];
+-			const float G = p[1];
+-			const float B = p[2];
+-
+-			int r, g, b;
+-			vips_col_scRGB2sRGB_8(R, G, B, &r, &g, &b, NULL);
+-
+-			q[0] = r;
+-			q[1] = g;
+-			q[2] = b;
+-
+-			p += 3;
+-			q += 3;
+-		}
+-	}
++	else
++		vips__scRGB2sRGB_8_line((const float *)in[0], (unsigned char *)out, width);
+ }
+ 
+ static int
+diff --git a/libvips/colour/XYZ2Lab.c b/libvips/colour/XYZ2Lab.c
+--- a/libvips/colour/XYZ2Lab.c
++++ b/libvips/colour/XYZ2Lab.c
+@@ -52,6 +52,8 @@
+ #include <config.h>
+ #endif /*HAVE_CONFIG_H*/
+ #include <glib/gi18n-lib.h>
++#include <fenv.h>
++#include <float.h>
+ 
+ #include <stdio.h>
+ #include <math.h>
+@@ -105,18 +107,11 @@
+ 	return NULL;
+ }
+ 
+-static void
+-vips_col_XYZ2Lab_helper(VipsXYZ2Lab *XYZ2Lab,
+-	float X, float Y, float Z, float *L, float *a, float *b)
+-{
+-	float nX, nY, nZ;
++static inline void
++vips_normalized_Lab(float nX, float nY, float nZ, float *L, float *a, float *b)
++{
+ 	int i;
+-	float f;
+-	float cbx, cby, cbz;
+-
+-	nX = QUANT_ELEMENTS * X / XYZ2Lab->X0;
+-	nY = QUANT_ELEMENTS * Y / XYZ2Lab->Y0;
+-	nZ = QUANT_ELEMENTS * Z / XYZ2Lab->Z0;
++	float f, cbx, cby, cbz;
+ 
+ 	/* CLIP is much faster than FCLIP, and we want an int result.
+ 	 */
+@@ -137,6 +132,19 @@
+ 	*b = 200.0F * (cby - cbz);
+ }
+ 
++static void
++vips_col_XYZ2Lab_helper(VipsXYZ2Lab *XYZ2Lab,
++	float X, float Y, float Z, float *L, float *a, float *b)
++{
++	float nX, nY, nZ;
++
++	nX = QUANT_ELEMENTS * X / XYZ2Lab->X0;
++	nY = QUANT_ELEMENTS * Y / XYZ2Lab->Y0;
++	nZ = QUANT_ELEMENTS * Z / XYZ2Lab->Z0;
++
++	vips_normalized_Lab(nX, nY, nZ, L, a, b);
++}
++
+ /* Process a buffer of data.
+  */
+ VIPS_TARGET_CLONES("default,avx")
+@@ -151,6 +159,20 @@
+ 
+ 	VIPS_ONCE(&table_init_once, table_init, NULL);
+ 
++#if FLT_RADIX == 2 && FLT_MANT_DIG == 24 && DBL_MANT_DIG == 53 && FLT_EVAL_METHOD == 0
++	/* Fixed D65 reciprocals round to the same binary32 result as division.
++	 * Other illuminants and rounding modes retain the original divisions. */
++	if (XYZ2Lab->X0 == VIPS_D65_X0 && XYZ2Lab->Y0 == VIPS_D65_Y0 &&
++		XYZ2Lab->Z0 == VIPS_D65_Z0 && fegetround() == FE_TONEAREST) {
++		for (x = 0; x < width; ++x, p += 3, q += 3) {
++			const float nX = (QUANT_ELEMENTS * p[0]) * (1.0 / VIPS_D65_X0);
++			const float nY = (QUANT_ELEMENTS * p[1]) * (1.0 / VIPS_D65_Y0);
++			const float nZ = (QUANT_ELEMENTS * p[2]) * (1.0 / VIPS_D65_Z0);
++			vips_normalized_Lab(nX, nY, nZ, &q[0], &q[1], &q[2]);
++		}
++		return;
++	}
++#endif
+ 	for (x = 0; x < width; x++) {
+ 		float X, Y, Z;
+ 		float L, a, b;
+diff --git a/libvips/colour/pcolour.h b/libvips/colour/pcolour.h
+--- a/libvips/colour/pcolour.h
++++ b/libvips/colour/pcolour.h
+@@ -211,6 +211,7 @@
+ extern float vips_v2Y_8[256];
+ 
+ void vips_col_make_tables_RGB_8(void);
++void vips__scRGB2sRGB_8_line(const float *p, unsigned char *q, int width);
+ 
+ /* A colour-transforming function.
+  */
+diff --git a/libvips/convolution/sharpen.c b/libvips/convolution/sharpen.c
+--- a/libvips/convolution/sharpen.c
++++ b/libvips/convolution/sharpen.c
+@@ -82,6 +82,7 @@
+ #include <stdio.h>
+ #include <stdlib.h>
+ #include <math.h>
++#include <fenv.h>
+ 
+ #include <vips/vips.h>
+ 
+@@ -172,7 +173,7 @@
+ {
+ 	VipsObjectClass *class = VIPS_OBJECT_GET_CLASS(object);
+ 	VipsSharpen *sharpen = (VipsSharpen *) object;
+-	VipsImage **t = (VipsImage **) vips_object_local_array(object, 8);
++	VipsImage **t = (VipsImage **) vips_object_local_array(object, 9);
+ 	VipsImage **args = (VipsImage **) vips_object_local_array(object, 2);
+ 
+ 	VipsImage *in;
+@@ -197,6 +198,18 @@
+ 	if (vips_colourspace(in, &t[0], VIPS_INTERPRETATION_LABS, NULL))
+ 		return -1;
+ 	in = t[0];
++
++	if (in->Xsize >= 256 && in->Ysize >= 64 && (in->Bands == 3 || in->Bands == 4) &&
++		in->BandFmt == VIPS_FORMAT_SHORT && in->Coding == VIPS_CODING_NONE) {
++		/* The original and blurred luminance branches consume the same LabS
++		 * strip, as does the chroma branch. Share a bounded working window. */
++		if (vips_tilecache(in, &t[8],
++				"tile_width", 256, "tile_height", 8,
++				"max_tiles", VIPS_CLIP(4, 2 * ((in->Xsize - 1) / 256 + 1), 32),
++				NULL))
++			return -1;
++		in = t[8];
++	}
+ 
+ 	if (vips_check_uncoded(class->nickname, in) ||
+ 		vips_check_bands_atleast(class->nickname, in, 3))
+@@ -224,36 +237,50 @@
+ 
+ 	/* Index with the signed difference between two 0 - 32767 images.
+ 	 */
+-	if (!(sharpen->lut = VIPS_ARRAY(object, 65536, int)))
+-		return -1;
+-
+-	for (i = 0; i < 65536; i++) {
+-		/* Rescale to +/- 100.
+-		 */
+-		double v = (i - 32767) / 327.67;
+-		double y;
+-
+-		if (v < -sharpen->x1)
+-			/* Left of -x1.
++	/* The default curve is independent of the image and sigma. A caller
++	 * with custom coefficients or a different rounding mode gets a private
++	 * table evaluated with the same arithmetic as before. */
++	static int default_lut[65536];
++	static gsize default_ready;
++	const gboolean shared = sharpen->x1 == 2.0 && sharpen->y2 == 10.0 &&
++		sharpen->y3 == 20.0 && sharpen->m1 == 0.0 && sharpen->m2 == 3.0 &&
++		fegetround() == FE_TONEAREST;
++	if (shared)
++		sharpen->lut = default_lut;
++	else if (!(sharpen->lut = VIPS_ARRAY(object, 65536, int)))
++		return -1;
++
++	if (!shared || g_once_init_enter(&default_ready)) {
++		for (i = 0; i < 65536; i++) {
++			/* Rescale to +/- 100.
+ 			 */
+-			y = (v + sharpen->x1) * sharpen->m2 +
+-				-sharpen->x1 * sharpen->m1;
+-		else if (v < sharpen->x1)
+-			/* Centre section.
+-			 */
+-			y = v * sharpen->m1;
+-		else
+-			/* Right of x1.
+-			 */
+-			y = (v - sharpen->x1) * sharpen->m2 +
+-				sharpen->x1 * sharpen->m1;
+-
+-		if (y < -sharpen->y3)
+-			y = -sharpen->y3;
+-		if (y > sharpen->y2)
+-			y = sharpen->y2;
+-
+-		sharpen->lut[i] = rint(y * 327.67);
++			double v = (i - 32767) / 327.67;
++			double y;
++
++			if (v < -sharpen->x1)
++				/* Left of -x1.
++				 */
++				y = (v + sharpen->x1) * sharpen->m2 +
++					-sharpen->x1 * sharpen->m1;
++			else if (v < sharpen->x1)
++				/* Centre section.
++				 */
++				y = v * sharpen->m1;
++			else
++				/* Right of x1.
++				 */
++				y = (v - sharpen->x1) * sharpen->m2 +
++					sharpen->x1 * sharpen->m1;
++
++			if (y < -sharpen->y3)
++				y = -sharpen->y3;
++			if (y > sharpen->y2)
++				y = sharpen->y2;
++
++			sharpen->lut[i] = rint(y * 327.67);
++		}
++		if (shared)
++			g_once_init_leave(&default_ready, 1);
+ 	}
+ 
+ #ifdef DEBUG
+diff --git a/libvips/resample/bicubic.cpp b/libvips/resample/bicubic.cpp
+--- a/libvips/resample/bicubic.cpp
++++ b/libvips/resample/bicubic.cpp
+@@ -52,6 +52,7 @@
+ #include <vips/vips.h>
+ #include <vips/internal.h>
+ 
++#include <vips/transform.h>
+ #include "templates.h"
+ 
+ #define VIPS_TYPE_INTERPOLATE_BICUBIC \
+@@ -618,6 +619,113 @@
+ 	}
+ }
+ 
++static const int *phase_weights(double coordinate)
++{
++	const int scaled = (int)(coordinate * VIPS_TRANSFORM_SCALE * 2);
++	return vips_bicubic_matrixi[((scaled & (VIPS_TRANSFORM_SCALE * 2 - 1)) + 1) >> 1];
++}
++
++template <int bands>
++static gboolean bicubic_axis_region(VipsRegion *ir, VipsRegion *out,
++									const VipsTransformation *tr, const VipsPel *ink)
++{
++	const VipsRect &r = out->valid;
++	const int left = tr->iarea.left + 1, top = tr->iarea.top + 1;
++	const int right = left + tr->iarea.width, bottom = top + tr->iarea.height;
++	double x = tr->ia * (r.left + tr->oarea.left - tr->odx) - tr->idx + 1;
++	const int block_width = 96;
++	for (int block = 0; block < r.width; block += block_width) {
++		const int width = VIPS_MIN(block_width, r.width - block);
++		int columns[block_width];
++		const int *weights[block_width];
++		for (int i = 0; i < width; ++i, x += tr->ia) {
++			if (x < left || x >= (double)right + 1) {
++				columns[i] = -1;
++				continue;
++			}
++			if (!(x >= 1 && x < INT_MAX / (2 * VIPS_TRANSFORM_SCALE)))
++				return FALSE;
++			const int from = (int)x - 1;
++			if (from < ir->valid.left || from + 3 >= VIPS_RECT_RIGHT(&ir->valid))
++				return FALSE;
++			columns[i] = from - ir->valid.left;
++			weights[i] = phase_weights(x);
++		}
++		// Four horizontal filter rows suffice for an entire output tile.
++		// The fixed-point horizontal pass rounds before the vertical pass.
++		short rows[4][block_width * bands];
++		int keys[4] = {-1, -1, -1, -1};
++		for (int row = 0; row < r.height; ++row) {
++			const int oy = r.top + row;
++			const double y = tr->id * (oy + tr->oarea.top - tr->ody) - tr->idy + 1;
++			VipsPel *dst = VIPS_REGION_ADDR(out, r.left + block, oy);
++			if (y < top || y >= (double)bottom + 1) {
++				for (int i = 0; i < width; ++i)
++					memcpy(dst + i * bands, ink, bands);
++				continue;
++			}
++			if (!(y >= 1 && y < INT_MAX / (2 * VIPS_TRANSFORM_SCALE)))
++				return FALSE;
++			const int first = (int)y - 1;
++			if (first < ir->valid.top || first + 3 >= VIPS_RECT_BOTTOM(&ir->valid))
++				return FALSE;
++			for (int k = 0; k < 4; ++k) {
++				const int source_y = first + k, slot = source_y & 3;
++				if (keys[slot] == source_y)
++					continue;
++				keys[slot] = source_y;
++				const VipsPel *line = VIPS_REGION_ADDR(ir, ir->valid.left, source_y);
++				for (int i = 0; i < width; ++i) {
++					if (columns[i] < 0)
++						continue;
++					const VipsPel *p = line + (size_t)columns[i] * bands;
++					const int *c = weights[i];
++					for (int ch = 0; ch < bands; ++ch)
++						rows[slot][i * bands + ch] = unsigned_fixed_round(
++							c[0] * p[ch] + c[1] * p[bands + ch] + c[2] * p[2 * bands + ch] +
++							c[3] * p[3 * bands + ch]);
++				}
++			}
++			const int *c = phase_weights(y);
++			for (int i = 0; i < width; ++i) {
++				if (columns[i] < 0) {
++					memcpy(dst + i * bands, ink, bands);
++					continue;
++				}
++				for (int ch = 0; ch < bands; ++ch) {
++					const int j = i * bands + ch;
++					const int value = unsigned_fixed_round(
++						c[0] * rows[first & 3][j] + c[1] * rows[(first + 1) & 3][j] +
++						c[2] * rows[(first + 2) & 3][j] + c[3] * rows[(first + 3) & 3][j]);
++					dst[j] = VIPS_CLIP(0, value, UCHAR_MAX);
++				}
++			}
++		}
++	}
++	return TRUE;
++}
++
++extern "C" gboolean vips__bicubic_axis_region(VipsRegion *ir, VipsRegion *out,
++											  const VipsTransformation *tr,
++											  VipsInterpolateMethod method,
++											  const VipsPel *ink)
++{
++	if (method != vips_interpolate_bicubic_interpolate)
++		return FALSE;
++	switch (ir->im->Bands) {
++	case 1:
++		return bicubic_axis_region<1>(ir, out, tr, ink);
++	case 2:
++		return bicubic_axis_region<2>(ir, out, tr, ink);
++	case 3:
++		return bicubic_axis_region<3>(ir, out, tr, ink);
++	case 4:
++		return bicubic_axis_region<4>(ir, out, tr, ink);
++	default:
++		return FALSE;
++	}
++}
++
+ static void
+ vips_interpolate_bicubic_class_init(VipsInterpolateBicubicClass *iclass)
+ {

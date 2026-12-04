@@ -95,7 +95,12 @@ pub(super) fn read_exact(
     Ok(())
 }
 
-pub(super) fn frame(
+pub(super) const RESPONSE_ACK: &[u8; 1] = b"R";
+pub(super) const RESPONSE_PAGES: u64 = 1 << 63;
+pub(super) const MIN_PAGE_BODY: usize = 128 * 1024;
+
+fn response_frame(
+    input: &mut (impl Write + AsRawFd),
     pipe: &mut (impl Read + AsRawFd),
     limit: usize,
     deadline: Instant,
@@ -103,6 +108,11 @@ pub(super) fn frame(
     let mut size = [0; 8];
     read_exact(pipe, &mut size, deadline)?;
     let size = u64::from_le_bytes(size);
+    let borrowed = size & RESPONSE_PAGES != 0;
+    let size = size & !RESPONSE_PAGES;
+    if borrowed && (!cfg!(target_os = "linux") || size < (37 + MIN_PAGE_BODY) as u64) {
+        return Err("invalid native page response");
+    }
     if size > limit as u64 {
         return Err("native frame exceeds limit");
     }
@@ -112,6 +122,9 @@ pub(super) fn frame(
         .map_err(|_| "native frame allocation failed")?;
     bytes.resize(size as usize, 0);
     read_exact(pipe, &mut bytes, deadline)?;
+    if borrowed {
+        write_all(input, &mut [IoSlice::new(RESPONSE_ACK)], deadline)?;
+    }
     Ok(bytes)
 }
 
@@ -239,7 +252,7 @@ pub(super) fn exchange(
             )?;
         }
     }
-    frame(output, super::worker::OUTPUT_LIMIT, deadline)
+    response_frame(input, output, super::worker::OUTPUT_LIMIT, deadline)
 }
 
 #[cfg(test)]
@@ -380,6 +393,34 @@ mod tests {
         } else {
             assert!(size <= original.max(1024 * 1024));
         }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn borrowed_response_is_acknowledged_only_after_its_complete_body() {
+        let (mut reader, mut writer) = std::io::pipe().unwrap();
+        let (mut ack_in, mut ack_out) = std::io::pipe().unwrap();
+        nonblocking(&reader).unwrap();
+        nonblocking(&ack_out).unwrap();
+        let body = vec![0xb4; MIN_PAGE_BODY + 37];
+        let size = ((body.len() as u64) | RESPONSE_PAGES).to_le_bytes();
+        let producer = std::thread::spawn(move || {
+            writer.write_all(&size).unwrap();
+            writer.write_all(&body[..body.len() - 1]).unwrap();
+            drop(writer);
+            let mut ack = Vec::new();
+            ack_in.read_to_end(&mut ack).unwrap();
+            assert!(ack.is_empty());
+        });
+        assert!(response_frame(
+            &mut ack_out,
+            &mut reader,
+            super::super::worker::OUTPUT_LIMIT,
+            Instant::now() + Duration::from_secs(3)
+        )
+        .is_err());
+        drop(ack_out);
+        producer.join().unwrap();
     }
 
     #[test]

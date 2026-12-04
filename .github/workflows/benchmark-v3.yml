@@ -149,10 +149,10 @@ jobs:
           MODE: ${{ needs.corpus.outputs.mode }}
           CANDIDATE: ${{ needs.corpus.outputs.candidate }}
         run: |
-          args=()
+          args=(--minimum-pass-percent 95)
           case "$MODE" in
-            pilot) args=(--pilot);;
-            preflight) args=(--preflight);;
+            pilot) args+=(--pilot);;
+            preflight) args+=(--preflight);;
           esac
           if [[ "$CANDIDATE" == true ]]; then
             args+=(--versions "$RUNNER_TEMP/pins/candidate-pins.json" --candidate-revision "$GITHUB_SHA")

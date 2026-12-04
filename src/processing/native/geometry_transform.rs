@@ -82,18 +82,16 @@ pub(super) fn apply(
         let source = [image.get_width(), image.get_height()];
         let oriented = oriented_axes(source, o.rotation);
         let plan = Plan::new(oriented[0], oriented[1], r, vector)?;
-        if plan.scale.iter().all(|s| *s <= 1.0) {
-            let target = scaled_dimensions(oriented, plan.scale)?;
-            // The separable convolution budget depends on row order. Keep both
-            // the original admission decision and the actual source-order cap.
-            if target != oriented
-                && resize_work_fits(oriented, target)
-                && resize_work_fits(source, oriented_axes(target, o.rotation))
-            {
-                let scale = oriented_axes(plan.scale, o.rotation);
-                let resized = resample(image, scale, e.encoding.linear)?;
-                return Ok((orient(resized, o)?, plan));
-            }
+        let target = scaled_dimensions(oriented, plan.scale)?;
+        // The separable convolution budget depends on row order. Keep both
+        // the original admission decision and the actual source-order cap.
+        if target != oriented
+            && resize_work_fits(oriented, target)
+            && resize_work_fits(source, oriented_axes(target, o.rotation))
+        {
+            let scale = oriented_axes(plan.scale, o.rotation);
+            let resized = resample(image, scale, e.encoding.linear)?;
+            return Ok((orient(resized, o)?, plan));
         }
         decoded_plan = Some(plan);
     }

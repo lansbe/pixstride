@@ -1,0 +1,116 @@
+{
+  "baseline_revision": "b3fa591b8251c92b2ebb0401996b857a3e27aa85",
+  "candidate_revision": "3238436d782fac8240fd73dd7494fb2c1567f053",
+  "arm64_images": [
+    "sha256:f1690bc778cfeea6c90426e56bdd82f9e8766aac524f3a84d75e7ec39fbde4d7",
+    "sha256:581e7fb1734f524b12bb9d954c763a84ae83184d661e3ccc3c48a1b46225371a"
+  ],
+  "catalog_sha256": "8af20ebd9bf58d50ade8876ee214e81b19405dbab6a4d6fbeebe7df47d0490ca",
+  "timing_protocol": "Signed HTTP through forced-native routing on Linux ARM64. Every case starts two fresh services on the same two VM cores. After two warmups per service, a separate client core records six alternating blocks of four requests. CPU and latency savings are medians of paired per-case reductions. Memory is the lifetime cgroup peak.",
+  "timing": [
+    {
+      "group": "svg",
+      "count": 14,
+      "raw": {
+        "file": "svg-timing.json.gz",
+        "uncompressed_sha256": "7789e49be03088bdff8028e3a6bfb3e5f0ed0f660a9b9eb5296aaaf86d7cea70"
+      },
+      "median_paired_reduction_percent_cpu_us": 71.32280961549192,
+      "median_paired_reduction_percent_latency_ns": 69.94512168274622,
+      "median_peak_ram_reduction_mib": -0.80078125
+    },
+    {
+      "group": "gray16",
+      "count": 40,
+      "raw": {
+        "file": "gray16-timing.json.gz",
+        "uncompressed_sha256": "054ffe6522d38e6ec03e3f962e257eb3c482d584d6c17ea804b6dcb176a5845d"
+      },
+      "median_paired_reduction_percent_cpu_us": 1.2291047682352896,
+      "median_paired_reduction_percent_latency_ns": 1.904553204358811,
+      "median_peak_ram_reduction_mib": 0.080078125
+    }
+  ],
+  "full_catalog_pixel_checks": {
+    "file": "r22-pixels.json.gz",
+    "uncompressed_sha256": "8488d12e77dba3f05456a8089085359e228593dfc7e20466612b634059018844"
+  },
+  "previous_pixel_checks": "../diagnostic-b3fa591/r21-pixels.json.gz",
+  "both_routing_modes": {
+    "file": "both-routes.json.gz",
+    "uncompressed_sha256": "a6b174e689e8c21e8a7370766026f9c3c64df12e7bf3d00b68cb0ea9c50068c5"
+  },
+  "hash_order": [
+    "r21_default",
+    "r22_default",
+    "r21_native",
+    "r22_native"
+  ],
+  "changed_response_ids": [
+    "v3-s1-vector-curves-dpr-1",
+    "v3-s1-vector-curves-force-1",
+    "v3-s2-vector-curves-anisotropic-zoom-4",
+    "v3-s3-vector-curves-anisotropic-zoom-3",
+    "v3-s3-vector-curves-dpr-4",
+    "v3-s3-vector-curves-force-4",
+    "v3-s4-vector-curves-anisotropic-zoom-2",
+    "v3-s4-vector-curves-dpr-3",
+    "v3-s4-vector-curves-force-3",
+    "v3-s5-vector-curves-anisotropic-zoom-1",
+    "v3-s5-vector-curves-dpr-2",
+    "v3-s5-vector-curves-force-2",
+    "v3-s6-vector-curves-dpr-1",
+    "v3-s6-vector-curves-force-1"
+  ],
+  "new_pixel_failures": [],
+  "recovered_pixel_ids": [
+    "v3-s1-vector-curves-dpr-1",
+    "v3-s1-vector-curves-force-1",
+    "v3-s2-vector-curves-anisotropic-zoom-4",
+    "v3-s3-vector-curves-force-4",
+    "v3-s6-vector-curves-dpr-1"
+  ],
+  "remaining_pixel_failures": [
+    "v3-s1-animated-gif-webp-quality-4",
+    "v3-s1-diagram-rgb-webp-quality-4",
+    "v3-s1-indexed-palette-webp-quality-4",
+    "v3-s1-poster-bmp-webp-quality-4",
+    "v3-s1-texture-lossless-webp-quality-4",
+    "v3-s1-vector-curves-avif-quality-1",
+    "v3-s1-vector-curves-webp-quality-4",
+    "v3-s2-animated-gif-webp-quality-4",
+    "v3-s2-diagram-rgb-webp-quality-4",
+    "v3-s2-indexed-palette-webp-quality-4",
+    "v3-s2-poster-bmp-webp-quality-4",
+    "v3-s2-texture-lossless-webp-quality-4",
+    "v3-s2-vector-curves-avif-quality-2",
+    "v3-s2-vector-curves-sharpen-1",
+    "v3-s2-vector-curves-webp-quality-4",
+    "v3-s3-animated-gif-webp-quality-4",
+    "v3-s3-diagram-rgb-webp-quality-4",
+    "v3-s3-indexed-palette-webp-quality-4",
+    "v3-s3-poster-bmp-webp-quality-4",
+    "v3-s3-texture-lossless-webp-quality-4",
+    "v3-s3-vector-curves-avif-quality-1",
+    "v3-s3-vector-curves-webp-quality-4",
+    "v3-s4-animated-gif-webp-quality-4",
+    "v3-s4-diagram-rgb-webp-quality-4",
+    "v3-s4-indexed-palette-webp-quality-4",
+    "v3-s4-poster-bmp-webp-quality-4",
+    "v3-s4-texture-lossless-webp-quality-4",
+    "v3-s4-vector-curves-avif-quality-1",
+    "v3-s5-animated-gif-webp-quality-4",
+    "v3-s5-diagram-rgb-webp-quality-4",
+    "v3-s5-indexed-palette-webp-quality-4",
+    "v3-s5-oriented-jpeg-sharpen-4",
+    "v3-s5-poster-bmp-webp-quality-4",
+    "v3-s5-texture-lossless-webp-quality-4",
+    "v3-s6-animated-gif-webp-quality-4",
+    "v3-s6-diagram-rgb-webp-quality-4",
+    "v3-s6-indexed-palette-webp-quality-4",
+    "v3-s6-poster-bmp-webp-quality-4",
+    "v3-s6-texture-lossless-webp-quality-4",
+    "v3-thin-panorama"
+  ],
+  "pixel_qualified_cases": 9960
+}

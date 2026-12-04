@@ -20,8 +20,7 @@ struct Worker {
 
 impl Worker {
     fn spawn(timeout: u64) -> Result<Self, Error> {
-        let mut command =
-            Command::new(std::env::current_exe().map_err(|_| "cannot locate native worker")?);
+        let mut command = Command::new(crate::config::native_executable()?);
         command
             .arg("native-worker-pool")
             .stdin(Stdio::piped())
@@ -53,6 +52,8 @@ impl Worker {
         command
             .env("MALLOC_ARENA_MAX", crate::allocator::WORKER_ARENAS)
             .env("GLIBC_TUNABLES", crate::allocator::WORKER_TUNABLES);
+        #[cfg(target_os = "linux")]
+        command.env("PIXSTRIDE_WORKER_RESPONSE_PAGES", "1");
         let mut child = command.spawn().map_err(|_| "cannot start native worker")?;
         let (Some(input), Some(output)) = (child.stdin.take(), child.stdout.take()) else {
             let _ = child.kill();

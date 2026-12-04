@@ -55,6 +55,29 @@ fn png_depth(image: &VipsImage, r: &Request) -> Option<i32> {
     }
 }
 
+pub(super) fn webp_preset(value: &str) -> i32 {
+    match value {
+        "picture" => 1,
+        "photo" => 2,
+        "drawing" => 3,
+        "icon" => 4,
+        "text" => 5,
+        _ => 0,
+    }
+}
+
+fn omit_still_metadata(r: &Request, format: OutputFormat, height: i32, page_height: i32) -> bool {
+    r.strip_metadata
+        && r.strip_color_profile
+        && !r.extra.keep_copyright
+        && !r.extra.preserve_hdr
+        && height == page_height
+        && matches!(
+            format,
+            OutputFormat::Jpeg | OutputFormat::Webp | OutputFormat::Avif
+        )
+}
+
 fn attempt(
     image: &VipsImage,
     r: &Request,
@@ -74,7 +97,11 @@ fn attempt(
         return Ok(b.as_slice().to_vec());
     }
     let encoding = &r.extra.encoding;
-    let keep = 31;
+    let keep = if omit_still_metadata(r, format, image.get_height(), page_height) {
+        0
+    } else {
+        31
+    };
     let mut options = VOption::new()
         .set("keep", keep)
         .set("page_height", page_height);
@@ -111,18 +138,10 @@ fn attempt(
             .set("lossless", quality == 100);
     }
     if format == OutputFormat::Webp {
-        let preset = match encoding.webp_preset.as_str() {
-            "picture" => 1,
-            "photo" => 2,
-            "drawing" => 3,
-            "icon" => 4,
-            "text" => 5,
-            _ => 0,
-        };
         options = options
             .set("lossless", quality == 100)
             .set("effort", i32::from(encoding.webp_effort))
-            .set("preset", preset);
+            .set("preset", webp_preset(&encoding.webp_preset));
     }
     if format == OutputFormat::Avif {
         options = options
@@ -259,7 +278,33 @@ pub(super) fn save(
     if format == OutputFormat::Bmp && r.extra.max_bytes == 0 {
         return super::bmp_encode::save(&image);
     }
-    let stripped = super::metadata::strip(&image, r)?;
+    let quality = r
+        .quality
+        .filter(|&q| q > 0)
+        .or_else(|| {
+            r.extra
+                .format_quality
+                .iter()
+                .find(|(f, _)| *f == format)
+                .map(|(_, q)| *q)
+                .filter(|q| *q > 0)
+        })
+        .unwrap_or(match format {
+            OutputFormat::Webp => 79,
+            OutputFormat::Avif => 63,
+            OutputFormat::Jxl => 77,
+            _ => 80,
+        });
+    let stripped = if omit_still_metadata(r, format, image.get_height(), page_height)
+        && matches!(format, OutputFormat::Webp | OutputFormat::Avif)
+        && ["orientation", "gif-loop", "loop"]
+            .iter()
+            .all(|field| image.get_typeof(field).unwrap_or(0) == 0)
+    {
+        image.clone()
+    } else {
+        super::metadata::strip(&image, r)?
+    };
     drop(image);
     let image = if format == OutputFormat::Jpeg
         && (r.effects.blur_sigma > 0.0 || r.effects.sharpen_sigma > 0.0)
@@ -284,23 +329,6 @@ pub(super) fn save(
         stripped
     };
     let image = &image;
-    let quality = r
-        .quality
-        .filter(|&q| q > 0)
-        .or_else(|| {
-            r.extra
-                .format_quality
-                .iter()
-                .find(|(f, _)| *f == format)
-                .map(|(_, q)| *q)
-                .filter(|q| *q > 0)
-        })
-        .unwrap_or(match format {
-            OutputFormat::Webp => 79,
-            OutputFormat::Avif => 63,
-            OutputFormat::Jxl => 77,
-            _ => 80,
-        });
     let mut bytes = attempt(image, r, format, quality, page_height)?;
     let limit = r.extra.max_bytes;
     if limit > 0 && bytes.len() > limit {
