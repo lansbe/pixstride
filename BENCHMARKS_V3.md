@@ -150,6 +150,8 @@ Across 242 paired ARM64 workloads, the median change from R29 was 2.56% less CPU
 
 One ARM64 repetition on both routes passed all criteria on 49 of the same 60 former CPU-only failures, compared with 47 on R29. Five missed the RAM margin, three missed the CPU margin and three missed p95. [Case measurements and response hashes](benchmarks/results/v3/diagnostic-d18cbd6/measurements.json) · [Native pilot](https://github.com/lansbe/pixstride/actions/runs/47305541923) · [Full native campaign](https://github.com/lansbe/pixstride/actions/runs/47306653579)
 
+The eight-case R30 native pilot recorded six joint wins. CPU met the 25% threshold in six cases and RAM in seven. All eight passed p50, p95, swap, disk reads and disk writes. Independent replay of 1,152 timed responses reproduced the hosted result. [Native pilot measurements](benchmarks/results/v3/diagnostic-d18cbd6/native-pilot)
+
 ## Historical resource qualification in protocol 3.1
 
 Each of the 10,000 cases gets one vote. Pixstride must return a valid image within the frozen pixel budgets in all 12 comparisons (two architectures, two routing modes, three repetitions). The target is more than 90%, or at least 9,001 cases, **for every metric and for the same cases across all metrics**.
