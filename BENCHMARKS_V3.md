@@ -114,6 +114,10 @@ Across 32 signed lossless WebP workloads on ARM64, median CPU per request fell 7
 
 On ARM64, relative to `466e3f8`, median CPU per request fell 7.76% across 48 sequential JPEG inputs and 7.56% across 32 lossless WebP outputs. Median HTTP latency fell 7.45% and 8.50% respectively. The full signed catalog produced two changed responses, both pixel-exact against imgproxy, bringing the pixel pass count to 9,961. Both routing modes agreed on all 3,490 workloads with JPEG inputs or WebP outputs. A separate direct comparison with pinned imgproxy passed all seven metrics in 51 of the 60 tracked CPU-blocked workloads on one ARM64 repetition (4,320 timed responses). [Raw timings and hashes](benchmarks/results/v3/diagnostic-baebd92/measurements.json) · [Native V3 campaign](https://github.com/lansbe/pixstride/actions/runs/47278961745)
 
+### Native measurements for candidate `baebd92`
+
+The 166 retained shards contain 1,195,200 timed responses. Among 2,700 workloads with all twelve comparisons, 2,219 passed jointly. Of 752 former CPU-only failures with complete observations, 605 passed jointly. Across 2,900 workloads observed, 511 distinct cases missed a criterion, setting the maximum possible full-catalog score at 9,489/10,000. [Loss witnesses and raw observations](benchmarks/results/v3/interim-baebd92) · [Native campaign](https://github.com/lansbe/pixstride/actions/runs/47278961745)
+
 ### Grayscale and indexed-color measurements for candidate `d629b8a`
 
 On ARM64, relative to `baebd92`, median CPU per request fell 2.29% on 88 grayscale workloads and 4.03% on 60 palette-quantization workloads. Median HTTP latency fell 2.57% and 3.74% respectively. All 10,000 signed responses matched R25 byte for byte and 9,961 met their pixel budgets. Both routing modes agreed on all 2,120 affected workloads. The separate direct ARM64 comparison passed jointly in 45 of the 60 previously CPU-blocked workloads, versus 51 for R25. Each total covers one repetition of both modes. [Raw measurements](benchmarks/results/v3/diagnostic-d629b8a/measurements.json) · [Native pilot](https://github.com/lansbe/pixstride/actions/runs/47280069955)
