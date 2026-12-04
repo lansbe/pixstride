@@ -67,6 +67,12 @@ The latest published gif remains 0.14.2 and requires color_quant 1.1.0 for its o
 
 ## Configuration and migration
 
+### Upgrading from 0.8.0
+
+Deploy `ghcr.io/lansbe/pixstride:0.9.0` with your existing signing keys and URL options. If you cache transformed images in a CDN or reverse proxy, change the signed cachebuster or invalidate the affected derivatives when you deploy. New sampling and encoding paths can change image bytes and ETags for the same URL.
+
+Check representative crops with fractional dimensions, EXIF-oriented JPEGs, and requests that combine rotation or mirroring with resizing. Native blur, sharpen and pixelation now run before canvas extension, which can change pixels along the edge of padded images. For deployments that compare encoded bytes, regenerate golden files after reviewing the decoded output. [Detailed changes](CHANGELOG.md)
+
 ### Upgrading from 0.7.0
 
 If you enable scoped source-cookie forwarding, review origins that issue cookies with a `Domain` attribute. The updated list includes `shipstatic.com` and `*.host.cloud`, so the jar discards cookies scoped to `shipstatic.com` or, for example, `tenant.host.cloud`. The list also removes rules including `leapcell.app` and `mircloud.host`. A cookie explicitly scoped to one of those parents can now match sibling hosts during the same redirect chain. To keep a cookie on the origin that set it, omit `Domain` in its `Set-Cookie` header. [Full list of rule changes](https://github.com/addr-rs/psl/compare/v2.1.258...v2.1.264).
