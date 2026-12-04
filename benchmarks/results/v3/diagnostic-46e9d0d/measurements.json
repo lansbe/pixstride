@@ -1,0 +1,102 @@
+{
+  "candidate_revision": "46e9d0d606ed433f803eb36b9f4a9307cfe8d628",
+  "baseline_revision": "6fd5488977883fd56709ba1a43733d2c5187829b",
+  "candidate_arm64": "sha256:605d39d55d71ce1845b2b1f0c733b0d2bc0b225e6df1fe90d7e9b913948a9abb",
+  "baseline_arm64": "sha256:9fe4f6a534e15a41ccff4ed3ab8d79af0f816007aee7f711d2feb0428a72bcb5",
+  "imgproxy": "darthsim/imgproxy:v4.0.25@sha256:cad8bfc8031d75efaeab622454f62a3e10dd1fe3a21056d40ab67aed812388cb",
+  "catalog_sha256": "8af20ebd9bf58d50ade8876ee214e81b19405dbab6a4d6fbeebe7df47d0490ca",
+  "protocol": "3.2",
+  "catalog_responses": 10000,
+  "pixel_qualified_cases": 9961,
+  "prior_catalog": "../diagnostic-6fd5488/measurements.json",
+  "route_hash_order": [
+    "r37_default",
+    "r37_native"
+  ],
+  "both_routes": {
+    "file": "both-routes.json.gz",
+    "uncompressed_sha256": "08415e740d8e8da98d0815315ba3e0504bfb7eb76bbaf9756322beb16392f0c6"
+  },
+  "paired": {
+    "file": "paired-timing.json.gz",
+    "uncompressed_sha256": "05ee06dbc99e437efd60085055203a5f91681d84ff34f71ab90f63f90eaa8afe"
+  },
+  "paired_groups": {
+    "r37-production-sample": {
+      "cases": 240,
+      "cpu_reduction_percent": 2.0484687876116734,
+      "latency_reduction_percent": 1.9618422952800474,
+      "peak_reduction_mib": 0.048828125
+    },
+    "r37-dot-timing": {
+      "cases": 109,
+      "cpu_reduction_percent": 1.2156578854438882,
+      "latency_reduction_percent": 1.192730782068585,
+      "peak_reduction_mib": -0.03515625
+    },
+    "quant-mapping-timing": {
+      "cases": 60,
+      "cpu_reduction_percent": 2.5520608987126936,
+      "latency_reduction_percent": 2.3302157849217577,
+      "peak_reduction_mib": -0.12109375
+    },
+    "r37-sharpen-timing": {
+      "cases": 66,
+      "cpu_reduction_percent": 3.8890997770621105,
+      "latency_reduction_percent": 3.7194904935024864,
+      "peak_reduction_mib": 0.794921875
+    }
+  },
+  "imgproxy_diagnostic": {
+    "raw": {
+      "file": "direct-imgproxy.json.gz",
+      "uncompressed_sha256": "aa97f3af5d410ea54eaf64649c0820ae3b311818d58274bad87c3c15a6e3028d"
+    },
+    "cases": 60,
+    "joint_passes": 44,
+    "failed_metrics": {
+      "disk_read_bytes": 1,
+      "disk_write_bytes": 1,
+      "resource_unavailable": 1,
+      "peak_memory": 10,
+      "latency_p95": 2,
+      "cpu_per_request": 3
+    },
+    "timed_requests": 4320
+  },
+  "recent_native_losses": {
+    "r37": {
+      "raw": {
+        "file": "recent-r35-losses-r37.json.gz",
+        "uncompressed_sha256": "814ef113b53adbf016ac916c661d09295a5b9d55fcc727a7bb87dee87bcae93c"
+      },
+      "cases": 17,
+      "joint_passes": 8,
+      "failed_metrics": {
+        "cpu_per_request": 8,
+        "latency_p50": 5,
+        "latency_p95": 4,
+        "peak_memory": 1
+      },
+      "timed_requests": 1224
+    },
+    "r36": {
+      "raw": {
+        "file": "recent-r35-losses-r36.json.gz",
+        "uncompressed_sha256": "12474fcd74cd95baf9896ba092c5a5b460cdc8cf4903ce321e8dd1390268df41"
+      },
+      "cases": 17,
+      "joint_passes": 8,
+      "failed_metrics": {
+        "cpu_per_request": 8,
+        "latency_p50": 4,
+        "latency_p95": 4,
+        "peak_memory": 1
+      },
+      "timed_requests": 1224
+    }
+  },
+  "native_pilot": "https://github.com/lansbe/pixstride/actions/runs/47352231137",
+  "native_campaign": "https://github.com/lansbe/pixstride/actions/runs/47354689724",
+  "scope": "Local timings use ARM64. Paired measurements use two warmups and six alternating four-request batches per build. Direct imgproxy diagnostics use one ARM64 repetition on both signed routes. Full V3 qualification requires observations on both architectures."
+}
