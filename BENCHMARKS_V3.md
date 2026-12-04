@@ -52,6 +52,10 @@ Candidate `7e19a55` was stopped after 149 native shards. They cover 2,600 distin
 
 The 181 completed native shards cover 3,100 distinct cases and 1,303,200 timed responses. Of the 3,000 cases with all twelve comparisons, 2,001 passed. This includes 382 of the 840 fully measured cases that previously missed CPU alone on `3a2f4cd`. The 1,024 distinct witnessed failures cap this candidate at 8,976 wins across the frozen catalog. [Raw observations and per-case witnesses](benchmarks/results/v3/interim-f6a8e9c) · [Native campaign](https://github.com/lansbe/pixstride/actions/runs/47200209728)
 
+### Intermediate candidate `c984c8b`
+
+The campaign was replaced by `594fda4` after 30 of 600 native shards. Of the 400 cases with all twelve comparisons, 304 qualified. Across the 600 distinct cases observed, 147 had a confirmed loss on at least one comparison. Full-catalog qualification remains undetermined. The archive contains 216,000 timed responses and the image pins. [Partial measurements](benchmarks/results/v3/interim-c984c8b/upper-bound.json) · [Native campaign](https://github.com/lansbe/pixstride/actions/runs/47234790296)
+
 ## Historical resource qualification in protocol 3.1
 
 Each of the 10,000 cases gets one vote. Pixstride must return a valid image within the frozen pixel budgets in all 12 comparisons (two architectures, two routing modes, three repetitions). The target is more than 90%, or at least 9,001 cases, **for every metric and for the same cases across all metrics**.
