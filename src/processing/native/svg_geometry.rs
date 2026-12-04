@@ -116,6 +116,111 @@ pub(super) fn intrinsic_pixels(root: roxmltree::Node<'_, '_>) -> Option<[i32; 2]
         .then_some(dimensions)
 }
 
+/// The geometry subset only supports source-over painting. On the x86
+/// renderer an opaque backdrop stays opaque under every later shape.
+/// ARM's span blender can round alpha down even on an opaque destination.
+#[cfg(any(target_arch = "x86_64", test))]
+fn opaque_background(root: roxmltree::Node<'_, '_>, width: i32, height: i32) -> bool {
+    fn plain(node: roxmltree::Node<'_, '_>) -> bool {
+        ["opacity", "fill-opacity", "transform"]
+            .iter()
+            .all(|key| node.attribute(*key).is_none())
+    }
+    fn opaque_color(value: &str) -> bool {
+        value
+            .strip_prefix('#')
+            .is_some_and(|s| matches!(s.len(), 3 | 6) && s.bytes().all(|b| b.is_ascii_hexdigit()))
+    }
+    let integer = |value: &str| {
+        value
+            .strip_suffix("px")
+            .unwrap_or(value)
+            .parse::<i32>()
+            .ok()
+    };
+    let dimensions = integer(root.attribute("width").unwrap_or_default())
+        .zip(integer(root.attribute("height").unwrap_or_default()));
+    let Some((sw, sh)) = dimensions.filter(|&(w, h)| w > 0 && h > 0) else {
+        return false;
+    };
+    // The C renderer uses uniform f32 scaling with centered letterboxing.
+    let scale = (width as f32 / sw as f32).min(height as f32 / sh as f32);
+    if i64::from(width) * i64::from(sh) != i64::from(height) * i64::from(sw)
+        || sw as f32 * scale != width as f32
+        || sh as f32 * scale != height as f32
+        || !plain(root)
+        || root.attribute("fill").is_some()
+    {
+        return false;
+    }
+    let first_shape = root
+        .children()
+        .filter(|n| n.is_element())
+        .find(|n| !matches!(n.tag_name().name(), "defs" | "title" | "desc"));
+    let Some(rect) = first_shape.filter(|n| n.has_tag_name("rect") && plain(*n)) else {
+        return false;
+    };
+    if rect.children().any(|n| n.is_element())
+        || ["x", "y", "rx", "ry"]
+            .iter()
+            .any(|key| rect.attribute(*key).is_some_and(|s| s != "0"))
+        || [("width", sw), ("height", sh)].iter().any(|&(key, dim)| {
+            !rect
+                .attribute(key)
+                .is_some_and(|s| s == "100%" || integer(s) == Some(dim))
+        })
+    {
+        return false;
+    }
+    let Some(fill) = rect.attribute("fill") else {
+        return true;
+    };
+    if opaque_color(fill) {
+        return true;
+    }
+    let Some(id) = fill
+        .strip_prefix("url(#")
+        .and_then(|s| s.strip_suffix(')'))
+        .filter(|s| !s.is_empty())
+    else {
+        return false;
+    };
+    let mut matches = root
+        .descendants()
+        .filter(|n| n.is_element() && n.attribute("id") == Some(id));
+    let Some(gradient) = matches.next() else {
+        return false;
+    };
+    if matches.next().is_some()
+        || !gradient.has_tag_name("linearGradient")
+        || !plain(gradient)
+        || !gradient
+            .parent()
+            .is_some_and(|p| p.has_tag_name("defs") && p.parent() == Some(root) && plain(p))
+    {
+        return false;
+    }
+    // Restrict gradients to their default coordinates and plain, opaque stops.
+    if gradient.attributes().any(|a| a.name() != "id") {
+        return false;
+    }
+    let mut stops = gradient.children().filter(|n| n.is_element()).peekable();
+    stops.peek().is_some()
+        && stops.all(|n| {
+            n.has_tag_name("stop")
+                && !n.children().any(|child| child.is_element())
+                && n.attributes().all(|a| match a.name() {
+                    "stop-color" => opaque_color(a.value()),
+                    "stop-opacity" => a.value() == "1",
+                    "offset" => a
+                        .value()
+                        .parse::<f32>()
+                        .is_ok_and(|f| (0.0..=1.0).contains(&f)),
+                    _ => false,
+                })
+        })
+}
+
 pub(super) fn image(
     data: &[u8],
     original: &VipsImage,
@@ -203,6 +308,10 @@ pub(super) fn image(
         if !opaque || rect == full {
             break (pixels, opaque);
         }
+        #[cfg(target_arch = "x86_64")]
+        if opaque_background(doc.root_element(), w, h) {
+            break (pixels, true);
+        }
         // An opaque window alone cannot establish the opacity of the entire
         // raster. Preserve its original band selection by inspecting all pixels.
         rect = full;
@@ -258,6 +367,43 @@ mod tests {
         }
         assert!(!check("<rect/>", "viewBox='0 0 4 3'"));
         assert!(!check("<rect/>", "preserveAspectRatio='none'"));
+    }
+
+    #[test]
+    fn crop_requires_an_opaque_background_over_the_entire_scaled_viewport() {
+        let check = |content: &str, extra: &str, w, h| {
+            let svg = format!("<svg width='8' height='6' {extra}>{content}</svg>");
+            let doc = roxmltree::Document::parse(&svg).unwrap();
+            supported(doc.root_element()) && opaque_background(doc.root_element(), w, h)
+        };
+        let rect = "<rect width='100%' height='6px'/>";
+        assert!(check(rect, "", 12, 9));
+        assert!(!check(rect, "", 12, 10));
+        assert!(!check(rect, "opacity='.5'", 8, 6));
+        for attributes in [
+            "x='1'",
+            "ry='2'",
+            "transform='scale(.9)'",
+            "fill='#ffffff00'",
+            "fill='none'",
+        ] {
+            assert!(!check(
+                &format!("<rect width='8' height='6' {attributes}/>"),
+                "",
+                8,
+                6
+            ));
+        }
+        let gradient = "<defs><linearGradient id='g'><stop stop-color='#abc'/><stop offset='1' stop-color='#ffffff'/></linearGradient></defs><rect width='8' height='6' fill='url(#g)'/>";
+        assert!(check(gradient, "", 8, 6));
+        for unsafe_gradient in [
+            gradient.replace("offset='1'", "stop-opacity='.5'"),
+            gradient.replace("#abc", "#abcd"),
+            gradient.replace("id='g'", "id='other'"),
+            gradient.replace("<defs>", "<defs><path id='g'/>"),
+        ] {
+            assert!(!check(&unsafe_gradient, "", 8, 6));
+        }
     }
 
     #[test]

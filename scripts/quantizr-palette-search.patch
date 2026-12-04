@@ -9,7 +9,44 @@ diff --git a/src/colormap.rs b/src/colormap.rs
      pub(crate) error: f32,
  }
  
-@@ -48,6 +49,7 @@
+@@ -30,14 +31,34 @@
+         });
+ 
+         let entries_sl = &mut entries[..size];
++        let histogram_len: usize = clusters.iter().map(|c| c.entries.len()).sum();
++        let mut assignments = if histogram_len >= size * NEIGHBOR_COUNT {
++            vec![0u8; histogram_len]
++        } else {
++            Vec::new()
++        };
+         let mut error;
+ 
+         let mut tree = vpsearch::SearchTree::new(entries_sl, &weights);
+-        (error, weights) = kmeans(clusters, entries_sl, &tree, total_weight);
++        (error, weights) = kmeans(
++            clusters,
++            entries_sl,
++            &tree,
++            total_weight,
++            &mut assignments,
++            false,
++        );
+ 
+         if error > 0.001 {
+             tree = vpsearch::SearchTree::new(entries_sl, &weights);
+-            (error, weights) = kmeans(clusters, entries_sl, &tree, total_weight);
++            (error, weights) = kmeans(
++                clusters,
++                entries_sl,
++                &tree,
++                total_weight,
++                &mut assignments,
++                true,
++            );
+         }
+ 
+         round_and_clamp_colors(entries_sl);
+@@ -48,6 +69,7 @@
          Self {
              palette: entries[..size].into(),
              tree,
@@ -17,7 +54,7 @@ diff --git a/src/colormap.rs b/src/colormap.rs
              error,
          }
      }
-@@ -78,8 +80,39 @@
+@@ -78,8 +100,39 @@
          Self {
              palette: entries[..size].into(),
              tree,
@@ -57,6 +94,161 @@ diff --git a/src/colormap.rs b/src/colormap.rs
      }
  
      pub(crate) fn get_palette(&self) -> &Palette {
+@@ -90,6 +143,63 @@
+     pub(crate) fn nearest_ind(&self, color: &[f32; 4]) -> (u8, [f32; 4], f32) {
+         self.tree.find_nearest(color)
+     }
++}
++
++// If a query is closer to its center than half the separation to another
++// center, that other center cannot win (triangle inequality). The small margin
++// accounts for rounding in the squared four-channel distance.
++const NEIGHBOR_COUNT: usize = 12;
++type Neighbor = (f32, usize);
++
++fn nearest_neighbors(entries: &[[f32; 4]]) -> Vec<Vec<Neighbor>> {
++    entries
++        .iter()
++        .enumerate()
++        .map(|(i, center)| {
++            let mut nearby: Vec<_> = entries
++                .iter()
++                .enumerate()
++                .filter(|(j, _)| i != *j)
++                .map(|(j, other)| (vpsearch::dist(center, other) * 0.24999, j))
++                .collect();
++            if nearby.len() > NEIGHBOR_COUNT {
++                nearby.select_nth_unstable_by(NEIGHBOR_COUNT - 1, |a, b| a.0.total_cmp(&b.0));
++                nearby.truncate(NEIGHBOR_COUNT);
++            }
++            nearby.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
++            nearby
++        })
++        .collect()
++}
++
++fn nearest_from_center(
++    entries: &[[f32; 4]],
++    neighbors: &[Neighbor],
++    center: usize,
++    query: &[f32; 4],
++) -> Option<(u8, f32)> {
++    let distance = vpsearch::dist(query, &entries[center]);
++    if neighbors.len() == NEIGHBOR_COUNT && distance >= neighbors.last()?.0 {
++        return None;
++    }
++    let mut best = center;
++    let mut minimum = distance;
++    let mut tie = false;
++    for &(bound, rival) in neighbors {
++        if distance < bound {
++            break;
++        }
++        let d = vpsearch::dist(query, &entries[rival]);
++        if d < minimum {
++            best = rival;
++            minimum = d;
++            tie = false;
++        } else if d == minimum {
++            tie = true;
++        }
++    }
++    // The original tree determines the first match on equidistant colors.
++    (!tie).then(|| (best as u8, minimum.sqrt()))
+ }
+ 
+ fn kmeans(
+@@ -97,13 +207,21 @@
+     entries: &mut [[f32; 4]],
+     tree: &vpsearch::SearchTree,
+     total_weight: f32,
++    saved: &mut [u8],
++    reuse: bool,
+ ) -> (f32, [f32; 256]) {
+     let mut colors = [[0f32; 4]; 256];
+     let mut weights = [0f32; 256];
+ 
+     let mut total_err = 0f32;
+ 
+-    for cluster in clusters.iter() {
++    let mut position = 0;
++    let neighbors = if saved.is_empty() {
++        Vec::new()
++    } else {
++        nearest_neighbors(entries)
++    };
++    for (cluster_id, cluster) in clusters.iter().enumerate() {
+         for entry in cluster.entries.iter() {
+             let hist_color = [
+                 entry.color[0] as f32,
+@@ -113,8 +231,22 @@
+             ];
+             let weight = entry.weight as f32;
+ 
+-            let (ind, _, err) = tree.find_nearest(&hist_color);
+-
++            let predicted = saved.get(position).and_then(|previous| {
++                let center = if reuse {
++                    usize::from(*previous)
++                } else {
++                    cluster_id
++                };
++                nearest_from_center(entries, &neighbors[center], center, &hist_color)
++            });
++            let (ind, err) = predicted.unwrap_or_else(|| {
++                let (index, _, distance) = tree.find_nearest(&hist_color);
++                (index, distance)
++            });
++            if let Some(slot) = saved.get_mut(position) {
++                *slot = ind;
++                position += 1;
++            }
+             let color = &mut colors[usize::from(ind)];
+             add_color(color, &hist_color, weight);
+ 
+@@ -221,3 +353,42 @@
+     dst[2] += src[2] * weight;
+     dst[3] += src[3] * weight;
+ }
++
++#[cfg(test)]
++mod centroid_tests {
++    use super::*;
++
++    #[test]
++    fn accepted_centers_match_tree_indices_and_distances() {
++        let mut seed = 0x6193_ab85u32;
++        let mut sample = || {
++            seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
++            ((seed >> 16) % 16385) as f32 / 64.0
++        };
++        for n in [1usize, 2, 12, 13, 19, 128, 256] {
++            let mut entries: Vec<_> = (0..n).map(|_| std::array::from_fn(|_| sample())).collect();
++            if n > 1 {
++                entries[1] = entries[0];
++            }
++            let tree = vpsearch::SearchTree::new(&entries, &[1.; 256]);
++            let nearby = nearest_neighbors(&entries);
++            let mut accepted = 0;
++            for i in 0..n * 24 {
++                let c = i % n;
++                let query = match i % 3 {
++                    0 => entries[c],
++                    1 => std::array::from_fn(|k| (entries[c][k] + entries[(c + 1) % n][k]) * 0.5),
++                    _ => std::array::from_fn(|k| {
++                        (entries[c][k] + sample() * 0.025 - 3.).clamp(0., 255.)
++                    }),
++                };
++                if let Some((id, d)) = nearest_from_center(&entries, &nearby[c], c, &query) {
++                    let (expected, _, distance) = tree.find_nearest(&query);
++                    assert_eq!((id, d.to_bits()), (expected, distance.to_bits()));
++                    accepted += 1;
++                }
++            }
++            assert!(n == 2 || accepted > 0);
++        }
++    }
++}
 diff --git a/src/quantize.rs b/src/quantize.rs
 --- a/src/quantize.rs
 +++ b/src/quantize.rs

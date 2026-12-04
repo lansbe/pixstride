@@ -34,6 +34,10 @@ COPY scripts/libvips-operation-work.patch scripts/quantizr-palette-search.patch 
 RUN sh /usr/local/bin/build-native-vips /opt/pixstride-codecs
 ENV VIPS_PLUGIN_PATH=/opt/pixstride-codecs/lib/vips-modules-8.18
 
+COPY .github/checks/abi/gray_reduce.c /tmp/gray_reduce.c
+RUN --network=none cc -std=c11 -Wall -Wextra -Werror /tmp/gray_reduce.c $(pkg-config --cflags --libs vips) -o /tmp/gray_reduce \
+    && /tmp/gray_reduce && rm /tmp/gray_reduce /tmp/gray_reduce.c
+
 COPY .github/checks/abi/heif_regions.c /tmp/heif_regions.c
 RUN --network=none cc -std=c11 -Wall -Wextra -Werror /tmp/heif_regions.c $(pkg-config --cflags --libs vips libheif) -o /tmp/heif_regions \
     && /tmp/heif_regions /tmp/region-probe.avif && rm /tmp/heif_regions /tmp/region-probe.avif /tmp/heif_regions.c

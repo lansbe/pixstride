@@ -6,6 +6,8 @@ Notable changes are recorded here for users, following [Keep a Changelog](https:
 
 ### Added
 
+- Reduce repeated work in grayscale resampling and indexed PNG palette selection. On AMD64, eligible crops of static SVGs with an opaque background can skip the full-size render used to determine transparency.
+
 - Decode pairs of short sequential JPEG coefficients and reuse histogram work in lossless WebP encoding.
 - For eligible full-resolution JPEGs that enlarge one axis and reduce the other, resample the stored pixels before applying orientation. Pixels and ETags can change for these requests.
 

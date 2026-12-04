@@ -64,7 +64,67 @@ diff --git a/libvips/resample/affine.c b/libvips/resample/affine.c
 diff --git a/libvips/resample/reduceh.cpp b/libvips/resample/reduceh.cpp
 --- a/libvips/resample/reduceh.cpp
 +++ b/libvips/resample/reduceh.cpp
-@@ -480,14 +480,19 @@
+@@ -212,6 +212,45 @@
+ 		out[z] = reduce_sum<T>(in + z, bands, cx, n);
+ }
+ 
++/* Plan each column once, then reuse its source offset and kernel phase
++ * for every row in the output region. Single-band taps are contiguous.
++ */
++static void
++reduceh_gray_rows(VipsReduceh *reduceh, VipsRegion *ir, VipsRegion *out)
++{
++	const VipsRect *r = &out->valid;
++	double x = (r->left + 0.5) * reduceh->residual_hshrink - 0.5 -
++		reduceh->hoffset;
++	const int n = reduceh->n_point;
++	struct Tap {
++		int offset;
++		const short *weights;
++	} taps[128];
++
++	for (int start = 0; start < r->width; start += 128) {
++		const int count = VIPS_MIN(128, r->width - start);
++		for (int i = 0; i < count; i++) {
++			const int phase = (int) (x * VIPS_TRANSFORM_SCALE * 2);
++			const int index = ((phase & (VIPS_TRANSFORM_SCALE * 2 - 1)) + 1) >> 1;
++			taps[i] = { (int) x - ir->valid.left, reduceh->matrixs[index] };
++			x += reduceh->residual_hshrink;
++		}
++
++		for (int y = 0; y < r->height; y++) {
++			const VipsPel *row = VIPS_REGION_ADDR(ir, ir->valid.left, r->top + y);
++			VipsPel *dest = VIPS_REGION_ADDR(out, r->left + start, r->top + y);
++			for (int i = 0; i < count; i++) {
++				const VipsPel *src = row + taps[i].offset;
++				const short *weights = taps[i].weights;
++				int sum = 0;
++				for (int k = 0; k < n; k++)
++					sum += src[k] * weights[k];
++				dest[i] = VIPS_CLIP(0, unsigned_fixed_round(sum), UCHAR_MAX);
++			}
++		}
++	}
++}
++
+ static int
+ vips_reduceh_gen(VipsRegion *out_region, void *seq,
+ 	void *a, void *b, gboolean *stop)
+@@ -242,6 +281,13 @@
+ 		return -1;
+ 
+ 	VIPS_GATE_START("vips_reduceh_gen: work");
++
++	if (bands == 1 && in->BandFmt == VIPS_FORMAT_UCHAR) {
++		reduceh_gray_rows(reduceh, ir, out_region);
++		VIPS_GATE_STOP("vips_reduceh_gen: work");
++		VIPS_COUNT_PIXELS(out_region, "vips_reduceh_gen");
++		return 0;
++	}
+ 
+ 	for (int y = 0; y < r->height; y++) {
+ 		VipsPel *p0;
+@@ -480,14 +526,19 @@
  
  	/* Build the tables of pre-computed coefficients.
  	 */
@@ -91,7 +151,7 @@ diff --git a/libvips/resample/reduceh.cpp b/libvips/resample/reduceh.cpp
  
  		vips_reduce_make_mask(reduceh->matrixf[x], reduceh->kernel,
  			reduceh->n_point, reduceh->residual_hshrink,
-@@ -506,9 +511,11 @@
+@@ -506,9 +557,11 @@
  
  	/* Unpack for processing.
  	 */
