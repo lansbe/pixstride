@@ -1,0 +1,33 @@
+name: Compare AVIF coefficient readers on the native ARM64 runner
+on:
+  push:
+    branches: [codex/v32-avif-arm64-readers]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  avif:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: v3-corpus
+          path: ${{ runner.temp }}/corpus
+          run-id: 47338168108
+          github-token: ${{ github.token }}
+      - name: Compare paired decoder CPU and all output planes
+        run: |
+          mkdir -p "$RUNNER_TEMP/avif-results"
+          docker run --rm -v "$GITHUB_WORKSPACE/.github/checks/avif-profile:/probe:ro" \
+            -v "$RUNNER_TEMP/corpus:/corpus:ro" -v "$RUNNER_TEMP/avif-results:/results" \
+            ubuntu:26.04@sha256:d66b366dac61b575bee2aef07e9c26e8070096fbe84a3d4d3eb0da069b5d76db sh /probe/bench.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: avif-native-arm64
+          path: ${{ runner.temp }}/avif-results
+          if-no-files-found: error
+          retention-days: 30
