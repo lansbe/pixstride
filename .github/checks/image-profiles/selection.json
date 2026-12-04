@@ -1,0 +1,42 @@
+{
+  "photo-tiff": [
+    "v3-s6-photo-tiff-rotated-crop-2",
+    "v3-s6-photo-tiff-literal-crop-3",
+    "v3-s5-photo-tiff-literal-crop-3",
+    "v3-s6-photo-tiff-blur-sharpen-3"
+  ],
+  "photo-avif": [
+    "v3-s5-photo-avif-sharpen-3",
+    "v3-s6-photo-avif-blur-sharpen-3",
+    "v3-s6-photo-avif-mirror-resize-1",
+    "v3-s5-photo-avif-blur-1"
+  ],
+  "poster-bmp": [
+    "v3-s5-poster-bmp-long-chain-4"
+  ],
+  "photo-jpeg": [
+    "v3-s5-photo-jpeg-literal-crop-3",
+    "v3-s5-photo-jpeg-rotated-crop-2",
+    "v3-s6-photo-jpeg-rotated-crop-2",
+    "v3-s5-photo-jpeg-framed-crop-3"
+  ],
+  "diagram-rgb": [
+    "v3-s6-diagram-rgb-literal-crop-3",
+    "v3-s5-diagram-rgb-blur-sharpen-3",
+    "v3-s5-diagram-rgb-canvas-1",
+    "v3-s6-diagram-rgb-blur-sharpen-4"
+  ],
+  "indexed-palette": [
+    "v3-s6-indexed-palette-blur-sharpen-3",
+    "v3-s5-indexed-palette-pixelate-3",
+    "v3-s6-indexed-palette-sharpen-4",
+    "v3-s6-indexed-palette-long-chain-4"
+  ],
+  "avif-encode": [
+    "v3-s5-gradient-alpha-focus-fill-4",
+    "v3-s5-diagram-rgb-pixelate-3",
+    "v3-s5-gradient-alpha-framed-crop-1",
+    "v3-s5-photo-jpeg-avif-quality-4",
+    "v3-s6-photo-jpeg-long-chain-4"
+  ]
+}
