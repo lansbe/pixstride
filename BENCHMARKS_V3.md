@@ -14,6 +14,10 @@ A case passes when Pixstride satisfies every condition across all twelve paired 
 
 An unavailable counter or a positive tie fails its resource check. The report counts accepted zero pairs separately from strict savings. Input bytes, workload options, quality budgets, reference image, service limits and sampling are identical to 3.1. Replaying all 600 archived shards from candidate `666f80b` gives **1,899 joint passes (18.99%)** under 3.2. CPU qualified in 2,100 cases and RAM in 8,389. Of the failures, 4,748 missed CPU alone. Use the existing replay command for that campaign with the additional argument `--rescore-as 3.2`. [Original measurements](benchmarks/results/v3/resource-candidate-666f80b) · [Protocol 3.2 replay](benchmarks/results/v3/resource-candidate-666f80b/summary-v3.2.json.gz)
 
+### Native campaign for candidate `e12f3ce`
+
+Across 50 native shards, 742 of 800 workloads passed all twelve comparisons. The shards contain 360,000 timed HTTP responses. The [successor campaign](https://github.com/lansbe/pixstride/actions/runs/47370089175) took priority before collection finished. [Raw evidence](benchmarks/results/v3/interim-e12f3ce) · [Workflow](https://github.com/lansbe/pixstride/actions/runs/47358606784)
+
 ### Complete candidate campaign `3a2f4cd`
 
 Unreleased Pixstride `3a2f4cd` met every requirement in **5,329 of 10,000 workloads (53.29%)** against imgproxy 4.0.25. The target for that campaign was 9,001. All 600 native shards passed validation. They contain 4,320,000 timed HTTP responses. Independent replay of the raw shards reproduced the collection report. [Raw observations, native image pins, fixture manifest and summary](benchmarks/results/v3/resource-candidate-3a2f4cd) · [Collection run](https://github.com/lansbe/pixstride/actions/runs/47002385949)
