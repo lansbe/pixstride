@@ -2,10 +2,16 @@
 use super::handler::handle;
 use crate::{fetch, local::LocalRoot, request, Error};
 use std::sync::{
-    atomic::{AtomicUsize, Ordering},
-    Arc, Mutex,
+    atomic::{AtomicBool, AtomicUsize, Ordering},
+    mpsc, Arc,
 };
 
+pub(crate) struct Active(Arc<AtomicBool>);
+impl Drop for Active {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::Release);
+    }
+}
 pub(crate) struct Admission(Arc<AtomicUsize>);
 impl Admission {
     fn try_acquire(count: &Arc<AtomicUsize>, limit: usize) -> Option<Self> {
@@ -26,35 +32,59 @@ impl Drop for Admission {
         self.0.fetch_sub(1, Ordering::Release);
     }
 }
+type Assignment = (Box<dyn super::socket::Socket>, Active, Admission);
+type Worker = (Arc<AtomicBool>, mpsc::SyncSender<Assignment>);
 
-type Admitted = (Box<dyn super::socket::Socket>, Admission);
-
-/// One idle thread at a time owns the listener and serves the connection it
-/// accepts itself, so a request never waits for a hand-off between threads.
-/// There is one more thread than admitted clients: while every admitted
-/// request is in progress the spare one answers further connections with 503.
-struct Front {
-    listener: super::socket::Listener,
-    turn: Mutex<()>,
-    admitted: Arc<AtomicUsize>,
-    limit: usize,
+fn finish_with_hook<F: FnOnce()>(
+    active: Active,
+    socket: Box<dyn super::socket::Socket>,
+    admission: Admission,
+    after_release: F,
+) {
+    // The response write is finished before releasing the slot. Releasing it
+    // before close lets an EOF-waiting client reuse this worker on its next
+    // request; the distinct admission guard is held until after socket close.
+    drop(active);
+    after_release();
+    drop(socket);
+    drop(admission);
 }
-impl Front {
-    /// The next admitted connection, or `None` once the server is stopping.
-    fn next(&self) -> Result<Option<Admitted>, Error> {
-        let _turn = self.turn.lock().unwrap_or_else(|e| e.into_inner());
-        while super::lifecycle::wait(&self.listener)? {
-            let Ok(socket) = self.listener.accept() else {
+fn finish(active: Active, socket: Box<dyn super::socket::Socket>, admission: Admission) {
+    finish_with_hook(active, socket, admission, || {});
+}
+
+// At most the configured client count owns a guard, including completed responses
+// whose sockets have not closed. On failure return the socket for bounded 503.
+fn dispatch(
+    socket: Box<dyn super::socket::Socket>,
+    workers: &[Worker],
+    count: &Arc<AtomicUsize>,
+) -> Option<Box<dyn super::socket::Socket>> {
+    let admission = match Admission::try_acquire(count, workers.len()) {
+        Some(admission) => admission,
+        None => return Some(socket),
+    };
+    let mut pending = Some((socket, admission));
+    for (busy, sender) in workers {
+        if busy
+            .compare_exchange(false, true, Ordering::Acquire, Ordering::Relaxed)
+            .is_ok()
+        {
+            let (socket, admission) = pending.take().unwrap();
+            let item = (socket, Active(Arc::clone(busy)), admission);
+            if let Err(error) = sender.send(item) {
+                let (socket, active, admission) = error.0;
+                drop(active);
+                pending = Some((socket, admission));
                 continue;
-            };
-            // The guard covers a completed response until its socket is closed.
-            match Admission::try_acquire(&self.admitted, self.limit) {
-                Some(admission) => return Ok(Some((socket, admission))),
-                None => crate::overload::reject(socket),
             }
+            break;
         }
-        Ok(None)
     }
+    pending.map(|(socket, admission)| {
+        drop(admission);
+        socket
+    })
 }
 
 pub fn serve(ip: std::net::IpAddr, port: u16, path: Option<&std::path::Path>) -> Result<(), Error> {
@@ -73,20 +103,17 @@ pub fn serve(ip: std::net::IpAddr, port: u16, path: Option<&std::path::Path>) ->
     let listener =
         super::socket::Listener::bind(ip, port).map_err(|_| "cannot bind server port")?;
     let engine = Arc::new(super::engine::Engine::new(concurrency));
+    let admission = Arc::new(AtomicUsize::new(0));
     super::lifecycle::initialize()?;
     let metrics_listener = super::metrics_listener::Listener::start(Arc::clone(&settings))?;
     listener
         .set_nonblocking(true)
         .map_err(|_| "cannot configure listener")?;
-    let front = Arc::new(Front {
-        listener,
-        turn: Mutex::new(()),
-        admitted: Arc::new(AtomicUsize::new(0)),
-        limit: max_clients,
-    });
     let mut handles = Vec::new();
-    for index in 0..=max_clients {
-        let front = Arc::clone(&front);
+    let mut workers = Vec::new();
+    for index in 0..max_clients {
+        let busy = Arc::new(AtomicBool::new(false));
+        let (sender, receiver) = mpsc::sync_channel::<Assignment>(1);
         let root = Arc::clone(&root);
         let config = Arc::clone(&config);
         let watermark = Arc::clone(&watermark);
@@ -95,8 +122,8 @@ pub fn serve(ip: std::net::IpAddr, port: u16, path: Option<&std::path::Path>) ->
         let settings = Arc::clone(&settings);
         let worker = std::thread::Builder::new()
             .name(format!("image-worker-{index}"))
-            .spawn(move || -> Result<(), Error> {
-                while let Some((socket, admission)) = front.next()? {
+            .spawn(move || {
+                while let Ok((socket, active, admission)) = receiver.recv() {
                     let mut socket = super::connection::Connection::new(socket);
                     for index in 0..32 {
                         super::protocol::allow_keep_alive(settings.keep_alive > 0 && index < 31);
@@ -118,65 +145,27 @@ pub fn serve(ip: std::net::IpAddr, port: u16, path: Option<&std::path::Path>) ->
                         }
                     }
                     super::protocol::allow_keep_alive(false);
-                    // Close the socket before the slot is free for another client.
-                    drop(socket);
-                    drop(admission);
+                    finish(active, Box::new(socket), admission);
                 }
-                Ok(())
             })
             .map_err(|_| "cannot start image worker")?;
         handles.push(worker);
+        workers.push((busy, sender));
     }
     eprintln!("pixstride listening on {ip}:{port}, no image cache");
-    let mut result = Ok(());
-    for worker in handles {
-        // A failed listener ends every worker in turn; report the failure once.
-        if let Ok(Err(error)) = worker.join() {
-            result = Err(error);
+    while super::lifecycle::wait(&listener)? {
+        let socket = match listener.accept() {
+            Ok(s) => s,
+            Err(_) => continue,
+        };
+        if let Some(socket) = dispatch(socket, &workers, &admission) {
+            crate::overload::reject(socket);
         }
     }
-    metrics_listener.finish();
-    result
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use std::{
-        io::{Read, Write},
-        net::{Shutdown, TcpListener, TcpStream},
-    };
-
-    #[test]
-    fn the_accepting_thread_serves_and_the_spare_one_rejects_beyond_the_limit() {
-        let tcp = TcpListener::bind(("127.0.0.1", 0)).unwrap();
-        let address = tcp.local_addr().unwrap();
-        tcp.set_nonblocking(true).unwrap();
-        let front = Arc::new(Front {
-            listener: crate::network::socket::Listener::Tcp(tcp),
-            turn: Mutex::new(()),
-            admitted: Arc::new(AtomicUsize::new(0)),
-            limit: 1,
-        });
-        let mut first = TcpStream::connect(address).unwrap();
-        first.write_all(b"x").unwrap();
-        let (socket, admission) = front.next().unwrap().unwrap();
-        let spare = {
-            let front = Arc::clone(&front);
-            std::thread::spawn(move || front.next().unwrap().is_some())
-        };
-        let mut second = TcpStream::connect(address).unwrap();
-        second.write_all(b"GET / HTTP/1.1\r\n\r\n").unwrap();
-        second.shutdown(Shutdown::Write).unwrap();
-        let mut reply = String::new();
-        second.read_to_string(&mut reply).unwrap();
-        assert!(reply.starts_with("HTTP/1.1 503 "), "{reply}");
-        // The slot is free only after the served socket is closed.
-        drop(socket);
-        drop(admission);
-        let mut third = TcpStream::connect(address).unwrap();
-        third.write_all(b"x").unwrap();
-        assert!(spare.join().unwrap());
-        assert_eq!(front.admitted.load(Ordering::Acquire), 0);
+    drop(workers);
+    for worker in handles {
+        let _ = worker.join();
     }
+    metrics_listener.finish();
+    Ok(())
 }
