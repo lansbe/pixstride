@@ -152,6 +152,25 @@ def main():
                     lines = [l.rstrip() for l in report.splitlines() if l.strip() and not l.startswith('#')]
                     (out / f'{case_id}.{label}.perf.txt').write_text('\n'.join(lines[:a.perf_top]) + '\n')
                     subprocess.run(['sudo', 'rm', '-f', str(data)], check=False)
+                graph_ids = Path(__file__).with_name('callgraph')
+                if label == 'cand' and graph_ids.exists() and case_id in graph_ids.read_text().split():
+                    pids = (group / 'cgroup.procs').read_text().split()
+                    data = out / f'{case_id}.{label}.graph.data'
+                    rec = subprocess.Popen(['sudo', 'perf', 'record', '-q', '-e', 'cpu-clock', '-F', '7999',
+                                            '--call-graph', 'dwarf,16384', '--no-inherit', '-p', ','.join(pids),
+                                            '-o', str(data)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                    time.sleep(.6)
+                    for _ in range(190):  # stay below the worker recycle count
+                        R.request(port, path)
+                    subprocess.run(['sudo', 'pkill', '-INT', '-x', 'perf'], check=False)
+                    rec.wait(timeout=60)
+                    for name, args in (('incl', ['--children', '--sort', 'symbol', '--percent-limit', '0.4']),
+                                       ('flat', ['--no-children', '--sort', 'dso,symbol', '--percent-limit', '0.25'])):
+                        report = subprocess.run(['sudo', 'perf', 'report', '-i', str(data), '--stdio', '-g', 'none']
+                                                + args, capture_output=True, text=True).stdout
+                        lines = [l.rstrip() for l in report.splitlines() if l.strip() and not l.startswith('#')]
+                        (out / f'{case_id}.{label}.graph-{name}.txt').write_text('\n'.join(lines[:700]) + '\n')
+                    subprocess.run(['sudo', 'rm', '-f', str(data)], check=False)
             except Exception as error:  # keep the other engines and cases
                 row['error'] = repr(error)[:300]
             finally:
