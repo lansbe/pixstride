@@ -87,7 +87,7 @@ For plain, non-interlaced 16-bit grayscale PNGs of at least 262,144 pixels reque
 
 The native worker decodes plain RGB8 PNG rows directly into BMP output for eligible flips and half-turns. It also encodes plain eight-bit grayscale and grayscale-alpha PNGs with the lossless Rust encoder. The PNG encoding can change file sizes and ETags while preserving decoded pixels.
 
-WebP output with an explicit quality, including `q:100`, uses the lossy encoder, as imgproxy does for the same URL. WebP requests without a quality stay lossless. AVIF output skips palette coding and the transform-type search; quality 100 also limits the intra predictor search. AVIF files are typically 0–7% larger at the same visual quality, for less encoding CPU.
+WebP output with an explicit quality, including `q:100`, uses the lossy encoder, as imgproxy does for the same URL. WebP requests without a quality stay lossless. AVIF output skips palette coding; from quality 75 it also skips the transform-type search, and quality 100 limits the intra predictor search. AVIF files are typically 0–7% larger at the same visual quality, for less encoding CPU.
 
 Native SVG rendering plans the raster size in the final orientation. Eligible downscales can render fewer pixels before a turn or flip. The worker checks the rendered pixels for actual opacity before removing an unused alpha band.
 

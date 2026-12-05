@@ -185,9 +185,9 @@ diff --git a/libheif/color-conversion/yuv2rgb.cc b/libheif/color-conversion/yuv2
 +      aom_error = aom_codec_control(&codec, AV1E_SET_COEFF_COST_UPD_FREQ, 3u); CHECK_ERROR;
 +      aom_error = aom_codec_control(&codec, AV1E_SET_MODE_COST_UPD_FREQ, 3u); CHECK_ERROR;
 +    }
-+    else {
-+      // Plain quantization replaces trellis: slightly smaller files at a
-+      // slightly lower PSNR, on the same rate-distortion curve.
++    else if (cq_level <= 16) {
++      // Quality 75 and above only: coarser quantizers move decoded pixels too far.
++      // Plain quantization replaces trellis, on the same rate-distortion curve.
 +      aom_error = aom_codec_control(&codec, AV1E_SET_INTRA_DCT_ONLY, 1); CHECK_ERROR;
 +      aom_error = aom_codec_control(&codec, AV1E_SET_DISABLE_TRELLIS_QUANT, 1u); CHECK_ERROR;
 +    }
