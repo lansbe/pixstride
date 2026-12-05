@@ -38,7 +38,7 @@ def main():
     ap.add_argument('--cases', required=True)
     ap.add_argument('--engine', action='append', required=True,
                     help='label=kind=image[,KEY=VALUE...]; kind is imgproxy, pixstride_default or pixstride_native')
-    ap.add_argument('--batches', type=int, default=4)
+    ap.add_argument('--batches', type=int, default=8)
     ap.add_argument('--perf-seconds', type=float, default=0)
     ap.add_argument('--perf-top', type=int, default=140)
     a = ap.parse_args()
@@ -101,6 +101,7 @@ def main():
                         lat.append(R.request(port, path)[3] / 1e6)
                     time.sleep(.05)
                     cpu.append((usec() - before) / 4000)
+                row['lat'] = [round(x, 4) for x in lat]
                 lat.sort()
                 row.update(cpu_ms=statistics.median(cpu), cpu_min=min(cpu), p50_ms=statistics.median(lat),
                            p95_ms=lat[(95 * len(lat) + 99) // 100 - 1],

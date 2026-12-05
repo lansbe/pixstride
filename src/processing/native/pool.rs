@@ -20,6 +20,7 @@ struct Placement(libc::cpu_set_t);
 #[cfg(target_os = "linux")]
 impl Placement {
     fn of(child: &Child) -> Option<Self> {
+        if std::env::var_os("PIXSTRIDE_LAB_PIN").is_some_and(|v| v == "0") { return None; }
         // SAFETY: an all-zero set is valid, and the kernel fills at most its size.
         let mut allowed: libc::cpu_set_t = unsafe { std::mem::zeroed() };
         let read = unsafe {
