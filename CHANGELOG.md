@@ -11,7 +11,7 @@ Notable changes are recorded here for users, following [Keep a Changelog](https:
 - With a native concurrency of one, libvips pipelines and small encodes run on the calling thread of the codec worker instead of waking helper threads for every strip. Small requests use less CPU and respond sooner; pixels are unchanged.
 - Resize coefficient tables are kept for the sixteen most recent kernel and scale pairs instead of being recomputed for every request. Pixels are unchanged.
 - Large reductions of RGBA PNG to JPEG average whole pixel blocks before the Lanczos pass, the split libvips uses, instead of running Lanczos over the full source. Pixels can differ slightly from 0.9.0.
-- AVIF encoders reuse the quantizer tables of recent encodes, and libvips detects the CPU's vector targets once per process instead of once per operation. Output bytes are unchanged.
+- AVIF encoders reuse the quantizer tables of recent encodes, and libvips detects the CPU's vector targets once per process instead of once per operation, and finds each operation class by name once instead of searching all classes for every call. Output bytes are unchanged.
 
 ## [0.9.0] - 2026-12-04
 
