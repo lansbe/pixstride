@@ -76,16 +76,18 @@ impl Listener {
             // Hand a connection to a worker together with its first bytes: one
             // wake-up per request instead of two. Best effort; after the delay
             // the kernel passes a silent connection on as before.
-            if std::env::var_os("PIXSTRIDE_LAB_DEFER").is_none_or(|v| v != "0") { unsafe {
-                let seconds: libc::c_int = 1;
-                libc::setsockopt(
-                    listener.as_raw_fd(),
-                    libc::IPPROTO_TCP,
-                    libc::TCP_DEFER_ACCEPT,
-                    (&raw const seconds).cast(),
-                    size_of::<libc::c_int>() as libc::socklen_t,
-                );
-            } }
+            if std::env::var_os("PIXSTRIDE_LAB_DEFER").is_none_or(|v| v != "0") {
+                unsafe {
+                    let seconds: libc::c_int = 1;
+                    libc::setsockopt(
+                        listener.as_raw_fd(),
+                        libc::IPPROTO_TCP,
+                        libc::TCP_DEFER_ACCEPT,
+                        (&raw const seconds).cast(),
+                        size_of::<libc::c_int>() as libc::socklen_t,
+                    );
+                }
+            }
             Ok(Self::Tcp(listener))
         }
     }
