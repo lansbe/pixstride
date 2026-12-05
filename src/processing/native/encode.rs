@@ -138,8 +138,9 @@ fn attempt(
             .set("lossless", quality == 100);
     }
     if format == OutputFormat::Webp {
+        // Quality 100 stays lossy, matching imgproxy for the same URL.
         options = options
-            .set("lossless", quality == 100)
+            .set("lossless", false)
             .set("effort", i32::from(encoding.webp_effort))
             .set("preset", webp_preset(&encoding.webp_preset));
     }

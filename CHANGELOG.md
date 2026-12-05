@@ -4,6 +4,10 @@ Notable changes are recorded here for users, following [Keep a Changelog](https:
 
 ## [Unreleased]
 
+### Changed
+
+- **Incompatible:** WebP output with an explicit quality of 100 (`q:100`, `fq:webp:100` or a configured default) is now encoded with the lossy encoder at quality 100, as imgproxy does for the same URL. It was lossless before. Pixels, bytes and ETags change for these URLs, so refresh cached derivatives. Requests without a quality, and builds without the native codecs, keep the lossless built-in encoder.
+
 ## [0.9.0] - 2026-12-04
 
 ### Added

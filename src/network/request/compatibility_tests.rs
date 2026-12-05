@@ -148,3 +148,19 @@ fn preset_only_paths_and_url_policies_run_after_signature_validation() {
     c.policy.allow_security = false;
     assert!(parse("/unsafe/maf:2/plain/local:///x@png", &c).is_err());
 }
+
+#[test]
+fn explicit_webp_quality_selects_the_lossy_encoder_like_imgproxy() {
+    let c = Config::unsafe_local();
+    let native = |options: &str| {
+        parse(&format!("/unsafe/{options}plain/local:///x@webp"), &c)
+            .unwrap()
+            .extra
+            .native
+    };
+    assert!(native("q:80/"));
+    // Quality 100 is lossy wherever the lossy encoder is compiled in.
+    assert_eq!(native("q:100/"), cfg!(feature = "native-codecs"));
+    // Without a quality the lossless built-in encoder keeps the request.
+    assert!(!native(""));
+}
