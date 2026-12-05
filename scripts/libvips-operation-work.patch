@@ -3482,10 +3482,20 @@ diff --git a/libvips/resample/bicubic.cpp b/libvips/resample/bicubic.cpp
  {
 --- a/libvips/iofuncs/threadpool.c
 +++ b/libvips/iofuncs/threadpool.c
-@@ -647,6 +647,45 @@
+@@ -223,6 +223,8 @@
+ 		VIPS_TYPE_THREAD_STATE, vips_thread_state_set, im, a));
+ }
+ 
++gboolean vips__thread_isvips_set(gboolean isvips);
++
+ /* What we track for each thread in the pool.
+  */
+ typedef struct _VipsWorker {
+@@ -646,7 +648,55 @@
+ 	pool->allocate = allocate;
  	pool->work = work;
  	pool->a = a;
- 
++
 +	/* A pool of one worker gains nothing from a second thread: the caller
 +	 * would only sleep between units and wake to report progress. Run the
 +	 * units on the calling thread instead. Units, allocation and progress
@@ -3494,6 +3504,7 @@ diff --git a/libvips/resample/bicubic.cpp b/libvips/resample/bicubic.cpp
 +	if (pool->max_workers == 1) {
 +		VipsWorker inline_worker = { pool, NULL, FALSE };
 +		void *outer = g_private_get(&worker_key);
++		gboolean was_vips = vips__thread_isvips_set(TRUE);
 +
 +		g_private_set(&worker_key, &inline_worker);
 +
@@ -3510,10 +3521,18 @@ diff --git a/libvips/resample/bicubic.cpp b/libvips/resample/bicubic.cpp
 +				progress(pool->a))
 +				pool->error = TRUE;
 +		}
-+
+ 
 +		pool->stop = TRUE;
 +		VIPS_FREEF(g_object_unref, inline_worker.state);
 +		g_private_set(&worker_key, outer);
++
++		/* Like a worker at the end of its task: drop the buffer cache
++		 * unless an enclosing vips thread owns it.
++		 */
++		if (!was_vips) {
++			vips__buffer_shutdown();
++			vips__thread_isvips_set(FALSE);
++		}
 +
 +		result = pool->error ? -1 : 0;
 +
@@ -3528,6 +3547,29 @@ diff --git a/libvips/resample/bicubic.cpp b/libvips/resample/bicubic.cpp
  	/* Start with half of the max number of threads, then let it drift up
  	 * and down with load.
  	 */
+--- a/libvips/iofuncs/thread.c
++++ b/libvips/iofuncs/thread.c
+@@ -84,6 +84,20 @@
+ vips_thread_isvips(void)
+ {
+ 	return g_private_get(&is_vips_thread_key) != NULL;
++}
++
++/* Tag or untag the calling thread as a vips thread and return the previous
++ * state. A single-worker pool that runs on its caller uses this to get the
++ * per-thread buffer cache that pipelines rely on to reuse computed strips.
++ */
++gboolean
++vips__thread_isvips_set(gboolean isvips)
++{
++	gboolean previous = vips_thread_isvips();
++
++	g_private_set(&is_vips_thread_key, isvips ? &is_vips_thread_key : NULL);
++
++	return previous;
+ }
+ 
+ typedef struct {
 --- a/libvips/iofuncs/sinkdisc.c
 +++ b/libvips/iofuncs/sinkdisc.c
 @@ -94,6 +94,11 @@
