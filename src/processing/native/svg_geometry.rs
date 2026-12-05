@@ -235,6 +235,9 @@ pub(super) fn image(
     {
         return Ok(None);
     }
+    if std::env::var_os("PIXSTRIDE_LAB_RSVG").is_some() {
+        return Ok(None);
+    }
     let Some(render) = renderer() else {
         return Ok(None);
     };

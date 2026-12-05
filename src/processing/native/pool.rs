@@ -54,6 +54,9 @@ impl Worker {
             .env("GLIBC_TUNABLES", crate::allocator::WORKER_TUNABLES);
         #[cfg(target_os = "linux")]
         command.env("PIXSTRIDE_WORKER_RESPONSE_PAGES", "1");
+        if let Some(value) = std::env::var_os("PIXSTRIDE_LAB_RSVG") {
+            command.env("PIXSTRIDE_LAB_RSVG", value);
+        }
         let mut child = command.spawn().map_err(|_| "cannot start native worker")?;
         let (Some(input), Some(output)) = (child.stdin.take(), child.stdout.take()) else {
             let _ = child.kill();
