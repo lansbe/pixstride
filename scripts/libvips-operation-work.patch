@@ -4197,20 +4197,28 @@ diff --git a/libvips/iofuncs/vector.cpp b/libvips/iofuncs/vector.cpp
 diff --git a/libvips/iofuncs/error.c b/libvips/iofuncs/error.c
 --- a/libvips/iofuncs/error.c
 +++ b/libvips/iofuncs/error.c
-@@ -1210,6 +1210,19 @@ vips_check_matrix(const char *domain, VipsImage *im, VipsImage **out)
+@@ -1210,6 +1210,27 @@ vips_check_matrix(const char *domain, VipsImage *im, VipsImage **out)
  		return -1;
  	}
  
-+	/* A matrix that is already doubles in memory needs no pipeline to
-+	 * read it: the cast would copy nothing and the memory copy is a ref.
++	/* A matrix that is already doubles in memory needs no cast and no
++	 * pipeline to read it back. Callers own the result and may scale it in
++	 * place, so it is still a private copy with the same header.
 +	 */
 +	if (im->BandFmt == VIPS_FORMAT_DOUBLE &&
 +		im->Coding == VIPS_CODING_NONE &&
 +		im->data &&
 +		(im->dtype == VIPS_IMAGE_SETBUF ||
 +			im->dtype == VIPS_IMAGE_SETBUF_FOREIGN)) {
-+		g_object_ref(im);
-+		*out = im;
++		t = vips_image_new_memory();
++		if (vips_image_pipelinev(t, VIPS_DEMAND_STYLE_ANY, im, NULL) ||
++			vips_image_write_prepare(t)) {
++			VIPS_UNREF(t);
++			return -1;
++		}
++		memcpy(VIPS_IMAGE_ADDR(t, 0, 0), VIPS_IMAGE_ADDR(im, 0, 0),
++			VIPS_IMAGE_SIZEOF_IMAGE(im));
++		*out = t;
 +		return 0;
 +	}
 +
@@ -4258,3 +4266,56 @@ diff --git a/libvips/iofuncs/init.c b/libvips/iofuncs/init.c
  }
  
  /**
+diff --git a/libvips/iofuncs/image.c b/libvips/iofuncs/image.c
+--- a/libvips/iofuncs/image.c
++++ b/libvips/iofuncs/image.c
+@@ -827,12 +827,20 @@ vips_image_posteval_cb(VipsImage *image, VipsProgress *progress, void *data)
+ static void
+ vips_image_add_progress(VipsImage *image)
+ {
+-	if (vips__progress ||
+-		g_getenv("VIPS_PROGRESS")
++	/* Every image asks. Read the environment once. */
++	static gsize env_once = 0;
++	static gboolean env_progress = FALSE;
++
++	if (g_once_init_enter(&env_once)) {
++		env_progress = g_getenv("VIPS_PROGRESS") != NULL
+ #ifdef ENABLE_DEPRECATED
+-		|| g_getenv("IM_PROGRESS")
++			|| g_getenv("IM_PROGRESS") != NULL
+ #endif
+-	) {
++			;
++		g_once_init_leave(&env_once, 1);
++	}
++
++	if (vips__progress || env_progress) {
+ 
+ 		/* Keep the %complete we displayed last time here.
+ 		 */
+diff --git a/libvips/convolution/convsep.c b/libvips/convolution/convsep.c
+--- a/libvips/convolution/convsep.c
++++ b/libvips/convolution/convsep.c
+@@ -87,9 +87,19 @@ vips_convsep_build(VipsObject *object)
+ 	else {
+ 		/* Take a copy, since we must set the offset.
+ 		 */
+-		if (vips_rot(convolution->M, &t[0], VIPS_ANGLE_D90, NULL) ||
+-			vips_copy(t[0], &t[3], NULL))
++		VipsImage *M = convolution->M;
++
++		/* The checked mask is a small matrix in memory: turn it a
++		 * quarter clockwise directly rather than through two
++		 * operations and a pipeline to read them back.
++		 */
++		if (!(t[3] = vips_image_new_matrix(M->Ysize, M->Xsize)))
+ 			return -1;
++		for (int y = 0; y < M->Xsize; y++)
++			for (int x = 0; x < M->Ysize; x++)
++				*VIPS_MATRIX(t[3], x, y) =
++					*VIPS_MATRIX(M, y, M->Ysize - 1 - x);
++		vips_image_set_double(t[3], "scale", vips_image_get_scale(M));
+ 		vips_image_set_double(t[3], "offset", 0);
+ 
+ 		if (vips_conv(in, &t[1], convolution->M,
