@@ -118,7 +118,7 @@ def main():
                                    mae_limit=case['quality']['mae'])
                     except Exception as error:
                         row['pixel_error'] = repr(error)[:200]
-                if label in ('cand', 'base') or case_id in ('health', 'v3-one-pixel'):
+                if False:
                     pids = (group / 'cgroup.procs').read_text().split()
                     trace = out / f'{case_id}.{label}.strace.txt'
                     tracer = subprocess.Popen(['sudo', 'strace', '-f', '-ttt', '-T', '-s', '48', '-o', str(trace)]
@@ -150,6 +150,36 @@ def main():
                                             capture_output=True, text=True).stdout
                     lines = [l.rstrip() for l in report.splitlines() if l.strip() and not l.startswith('#')]
                     (out / f'{case_id}.{label}.perf.txt').write_text('\n'.join(lines[:a.perf_top]) + '\n')
+                    subprocess.run(['sudo', 'rm', '-f', str(data)], check=False)
+                graph_ids = Path(__file__).with_name('callgraph')
+                if label == 'cand' and graph_ids.exists() and case_id in graph_ids.read_text().split():
+                    pids = (group / 'cgroup.procs').read_text().split()
+                    data = out / f'{case_id}.{label}.graph.data'
+                    stop = threading.Event()
+
+                    def load2():
+                        while not stop.is_set():
+                            R.request(port, path)
+                    worker = threading.Thread(target=load2)
+                    worker.start()
+                    subprocess.run(['sudo', 'perf', 'record', '-q', '-e', 'cpu-clock', '-F', '1999',
+                                    '--call-graph', 'dwarf,16384', '-p', ','.join(pids), '-o', str(data),
+                                    '--', 'sleep', '2.5'], check=False, capture_output=True)
+                    stop.set()
+                    worker.join()
+                    for mode in ('caller', 'callee'):
+                        report = subprocess.run(['sudo', 'perf', 'report', '-i', str(data), '--stdio',
+                                                 '--no-children', '--sort', 'dso,symbol', '--percent-limit', '1.5',
+                                                 '-g', f'fractal,3,{mode}'],
+                                                capture_output=True, text=True).stdout
+                        lines = [l.rstrip() for l in report.splitlines() if l.strip() and not l.startswith('#')]
+                        (out / f'{case_id}.{label}.graph-{mode}.txt').write_text('\n'.join(lines[:1500]) + '\n')
+                    for name, flags in (('self', ['--no-children']), ('incl', ['--children'])):
+                        report = subprocess.run(['sudo', 'perf', 'report', '-i', str(data), '--stdio', *flags,
+                                                 '--sort', 'dso,symbol', '--percent-limit', '0.4', '-g', 'none'],
+                                                capture_output=True, text=True).stdout
+                        lines = [l.rstrip() for l in report.splitlines() if l.strip() and not l.startswith('#')]
+                        (out / f'{case_id}.{label}.flat-{name}.txt').write_text('\n'.join(lines[:400]) + '\n')
                     subprocess.run(['sudo', 'rm', '-f', str(data)], check=False)
             except Exception as error:  # keep the other engines and cases
                 row['error'] = repr(error)[:300]
