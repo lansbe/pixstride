@@ -2727,7 +2727,22 @@ diff --git a/libvips/iofuncs/object.c b/libvips/iofuncs/object.c
  }
  
  /**
-@@ -921,9 +928,21 @@ vips_object_dispose_argument(VipsObject *object, GParamSpec *pspec,
+@@ -913,17 +920,34 @@ vips_object_dispose_argument(VipsObject *object, GParamSpec *pspec,
+ 	g_assert(((VipsArgument *) argument_class)->pspec == pspec);
+ 	g_assert(((VipsArgument *) argument_instance)->pspec == pspec);
+ 
+-	if (G_IS_PARAM_SPEC_OBJECT(pspec) ||
+-		G_IS_PARAM_SPEC_BOXED(pspec)) {
++	/* The value type says what kind of argument this is without a walk up
++	 * the param spec's own type.
++	 */
++	GType fundamental = G_TYPE_FUNDAMENTAL(G_PARAM_SPEC_VALUE_TYPE(pspec));
++
++	if (fundamental == G_TYPE_OBJECT ||
++		fundamental == G_TYPE_BOXED) {
+ #ifdef DEBUG
+ 		printf("vips_object_dispose_argument: ");
+ 		vips_object_print_name(object);
  		printf(".%s\n", g_param_spec_get_name(pspec));
  #endif /*DEBUG*/
  
@@ -2737,7 +2752,7 @@ diff --git a/libvips/iofuncs/object.c b/libvips/iofuncs/object.c
 +		/* What setting the property to NULL does, without the
 +		 * property machinery.
 +		 */
-+		if (G_IS_PARAM_SPEC_OBJECT(pspec))
++		if (fundamental == G_TYPE_OBJECT)
 +			vips_object_clear_member(argument_instance);
 +		else {
 +			gpointer *member = &G_STRUCT_MEMBER(gpointer, object,
@@ -2752,7 +2767,15 @@ diff --git a/libvips/iofuncs/object.c b/libvips/iofuncs/object.c
  	}
  
  	return NULL;
-@@ -968,9 +987,11 @@ vips_object_free_argument(VipsObject *object, GParamSpec *pspec,
+@@ -961,16 +985,18 @@ vips_object_free_argument(VipsObject *object, GParamSpec *pspec,
+ 	g_assert(((VipsArgument *) argument_class)->pspec == pspec);
+ 	g_assert(((VipsArgument *) argument_instance)->pspec == pspec);
+ 
+-	if (G_IS_PARAM_SPEC_STRING(pspec)) {
++	if (G_TYPE_FUNDAMENTAL(G_PARAM_SPEC_VALUE_TYPE(pspec)) == G_TYPE_STRING) {
+ #ifdef DEBUG
+ 		printf("vips_object_free_argument: ");
+ 		vips_object_print_name(object);
  		printf(".%s\n", g_param_spec_get_name(pspec));
  #endif /*DEBUG*/
  
@@ -2767,7 +2790,7 @@ diff --git a/libvips/iofuncs/object.c b/libvips/iofuncs/object.c
  	}
  
  	return NULL;
-@@ -1022,7 +1043,13 @@ vips_object_dispose(GObject *gobject)
+@@ -1022,7 +1048,13 @@ vips_object_dispose(GObject *gobject)
  
  	vips_argument_free_all(object);
  
@@ -2782,7 +2805,7 @@ diff --git a/libvips/iofuncs/object.c b/libvips/iofuncs/object.c
  
  	G_OBJECT_CLASS(vips_object_parent_class)->dispose(gobject);
  }
-@@ -1042,8 +1069,22 @@ vips_object_finalize(GObject *gobject)
+@@ -1042,8 +1074,22 @@ vips_object_finalize(GObject *gobject)
  	 * from finalize, sadly.
  	 */
  
@@ -2806,7 +2829,7 @@ diff --git a/libvips/iofuncs/object.c b/libvips/iofuncs/object.c
  	g_mutex_unlock(&vips__object_all_lock);
  
  	G_OBJECT_CLASS(vips_object_parent_class)->finalize(gobject);
-@@ -1068,11 +1109,14 @@ vips_object_arg_close(GObject *argument,
+@@ -1068,11 +1114,14 @@ vips_object_arg_close(GObject *argument,
  	GParamSpec *pspec = ((VipsArgument *) argument_instance)->pspec;
  
  	/* Argument had reffed us ... now it's being closed, so we NULL out
@@ -2825,7 +2848,7 @@ diff --git a/libvips/iofuncs/object.c b/libvips/iofuncs/object.c
  }
  
  /* Set a member to an object. Handle the ref counts and signal
-@@ -1083,10 +1127,12 @@ vips__object_set_member(VipsObject *object, GParamSpec *pspec,
+@@ -1083,10 +1132,12 @@ vips__object_set_member(VipsObject *object, GParamSpec *pspec,
  	GObject **member, GObject *argument)
  {
  	VipsObjectClass *class = VIPS_OBJECT_GET_CLASS(object);
@@ -2841,7 +2864,7 @@ diff --git a/libvips/iofuncs/object.c b/libvips/iofuncs/object.c
  	GType otype = G_PARAM_SPEC_VALUE_TYPE(pspec);
  
  	g_assert(argument_instance);
-@@ -1177,10 +1223,12 @@ vips_object_set_property(GObject *gobject,
+@@ -1177,10 +1228,12 @@ vips_object_set_property(GObject *gobject,
  {
  	VipsObject *object = VIPS_OBJECT(gobject);
  	VipsObjectClass *class = VIPS_OBJECT_GET_CLASS(gobject);
@@ -2857,7 +2880,7 @@ diff --git a/libvips/iofuncs/object.c b/libvips/iofuncs/object.c
  
  	g_assert(argument_instance);
  
-@@ -1325,10 +1373,12 @@ vips_object_get_property(GObject *gobject,
+@@ -1325,10 +1378,12 @@ vips_object_get_property(GObject *gobject,
  {
  	VipsObject *object = VIPS_OBJECT(gobject);
  	VipsObjectClass *class = VIPS_OBJECT_GET_CLASS(gobject);
@@ -2873,7 +2896,7 @@ diff --git a/libvips/iofuncs/object.c b/libvips/iofuncs/object.c
  
  	g_assert(((VipsArgument *) argument_class)->pspec == pspec);
  
-@@ -1438,9 +1488,27 @@ vips_object_real_build(VipsObject *object)
+@@ -1438,9 +1493,27 @@ vips_object_real_build(VipsObject *object)
  	 * strdup(). Set these here rather than in object_init, so that the
  	 * class gets a chance to set them.
  	 */
@@ -2904,7 +2927,7 @@ diff --git a/libvips/iofuncs/object.c b/libvips/iofuncs/object.c
  
  	/* Check all required input arguments have been supplied, don't stop
  	 * on 1st error.
-@@ -1562,9 +1630,6 @@ vips_object_class_init(VipsObjectClass *class)
+@@ -1562,9 +1635,6 @@ vips_object_class_init(VipsObjectClass *class)
  	 */
  	vips_check_init();
  
@@ -2914,7 +2937,7 @@ diff --git a/libvips/iofuncs/object.c b/libvips/iofuncs/object.c
  	gobject_class->dispose = vips_object_dispose;
  	gobject_class->finalize = vips_object_finalize;
  	gobject_class->set_property = vips_object_set_property;
-@@ -1607,6 +1672,11 @@ vips_object_class_init(VipsObjectClass *class)
+@@ -1607,6 +1677,11 @@ vips_object_class_init(VipsObjectClass *class)
  		G_STRUCT_OFFSET(VipsObject, description),
  		"");
  
@@ -2926,7 +2949,7 @@ diff --git a/libvips/iofuncs/object.c b/libvips/iofuncs/object.c
  	/**
  	 * VipsObject::postbuild:
  	 * @object: the object that has been built
-@@ -1677,8 +1747,18 @@ vips_object_init(VipsObject *object)
+@@ -1677,8 +1752,18 @@ vips_object_init(VipsObject *object)
  	printf("\n");
  #endif /*DEBUG*/
  
@@ -2946,7 +2969,7 @@ diff --git a/libvips/iofuncs/object.c b/libvips/iofuncs/object.c
  	g_mutex_unlock(&vips__object_all_lock);
  }
  
-@@ -2732,14 +2812,6 @@ typedef struct {
+@@ -2732,14 +2817,6 @@ typedef struct {
  	void *result;
  } VipsObjectMapArgs;
  
@@ -2961,7 +2984,7 @@ diff --git a/libvips/iofuncs/object.c b/libvips/iofuncs/object.c
  /**
   * vips_object_map: (skip)
   * @fn: function to call for all objects
-@@ -2762,15 +2834,15 @@ vips_object_map(VipsSListMap2Fn fn, void *a, void *b)
+@@ -2762,15 +2839,15 @@ vips_object_map(VipsSListMap2Fn fn, void *a, void *b)
  	args.b = b;
  	args.result = NULL;
  
@@ -2985,7 +3008,7 @@ diff --git a/libvips/iofuncs/object.c b/libvips/iofuncs/object.c
  
  	return args.result;
  }
-@@ -3016,12 +3088,51 @@ vips_type_find(const char *basename, const char *nickname)
+@@ -3016,12 +3093,51 @@ vips_type_find(const char *basename, const char *nickname)
  		g_type_is_a(hit->type, base))
  		type = hit->type;
  	else {
@@ -3037,7 +3060,7 @@ diff --git a/libvips/iofuncs/object.c b/libvips/iofuncs/object.c
  	}
  
  	return type;
-@@ -3181,10 +3292,9 @@ vips__object_leak(void)
+@@ -3181,10 +3297,9 @@ vips__object_leak(void)
  
  	/* Don't count static objects.
  	 */
