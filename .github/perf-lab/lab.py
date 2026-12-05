@@ -55,6 +55,7 @@ def main():
     cpus = sorted(os.sched_getaffinity(0))[:2]
     os.sched_setaffinity(0, set(os.sched_getaffinity(0)) - set(cpus))
     rows = open(out / 'rows.jsonl', 'a')
+    reference = {}
     for n, case_id in enumerate(ids):
         case = catalog.get(case_id) or dict(options='', format='', source='')
         path = '/health' if case_id == 'health' else R.signed_path(case)
@@ -105,6 +106,18 @@ def main():
                            p95_ms=lat[(95 * len(lat) + 99) // 100 - 1],
                            peak_mib=int((group / 'memory.peak').read_text()) / 2 ** 20,
                            bytes=len(body), sha256=hashlib.sha256(body).hexdigest())
+                if label == 'imgproxy':
+                    reference[case_id] = body
+                elif case_id in reference and case.get('quality'):
+                    try:
+                        from benchmark_metrics import pixel_agreement
+                        from benchmark_v2_report import quality_failures
+                        px = pixel_agreement(body, reference[case_id], explicit_bmp_alpha=True)
+                        row.update(pixel_failures=quality_failures(case, dict(pixels_vs_imgproxy=px)),
+                                   mae=max(px[k]['mae'] for k in ('black', 'white', 'alpha')),
+                                   mae_limit=case['quality']['mae'])
+                    except Exception as error:
+                        row['pixel_error'] = repr(error)[:200]
                 if label in ('cand', 'base') or case_id in ('health', 'v3-one-pixel'):
                     pids = (group / 'cgroup.procs').read_text().split()
                     trace = out / f'{case_id}.{label}.strace.txt'
