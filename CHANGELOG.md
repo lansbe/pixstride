@@ -9,6 +9,7 @@ Notable changes are recorded here for users, following [Keep a Changelog](https:
 - **Incompatible:** WebP output with an explicit quality of 100 (`q:100`, `fq:webp:100` or a configured default) is now encoded with the lossy encoder at quality 100, as imgproxy does for the same URL. It was lossless before. Pixels, bytes and ETags change for these URLs, so refresh cached derivatives. Requests without a quality, and builds without the native codecs, keep the lossless built-in encoder.
 - AVIF output is encoded without palette coding. Lossy quality uses the DCT transform only, with plain quantization instead of trellis; quality 100 uses fewer intra predictors and fixed entropy costs. Encoding uses less CPU; files are typically 0–7% larger at the same visual quality. Pixels, bytes and ETags of AVIF derivatives change, so refresh cached derivatives.
 - With a native concurrency of one, libvips pipelines and small encodes run on the calling thread of the codec worker instead of waking helper threads for every strip. Small requests use less CPU and respond sooner; pixels are unchanged.
+- Resize coefficient tables are kept for the sixteen most recent kernel and scale pairs instead of being recomputed for every request. Pixels are unchanged.
 
 ## [0.9.0] - 2026-12-04
 
