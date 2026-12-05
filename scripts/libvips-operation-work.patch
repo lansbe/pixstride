@@ -3528,3 +3528,53 @@ diff --git a/libvips/resample/bicubic.cpp b/libvips/resample/bicubic.cpp
  	/* Start with half of the max number of threads, then let it drift up
  	 * and down with load.
  	 */
+--- a/libvips/iofuncs/sinkdisc.c
++++ b/libvips/iofuncs/sinkdisc.c
+@@ -94,6 +94,11 @@
+ 	 */
+ 	VipsRegionWrite write_fn;
+ 	void *a;
++
++	/* The image fits in one buffer and one worker fills it: write that
++	 * buffer on the calling thread instead of starting background writers.
++	 */
++	gboolean sync;
+ } Write;
+ 
+ static int
+@@ -246,6 +251,9 @@
+ 	 */
+ 	vips__region_no_ownership(wbuffer->region);
+ 
++	if (write->sync)
++		return wbuffer;
++
+ 	/* Make this last (picks up parts of wbuffer on startup).
+ 	 */
+ 	if (vips_thread_execute("wbuffer", wbuffer_write_thread, wbuffer)) {
+@@ -273,6 +281,16 @@
+ 
+ 		if (write_check_error(write))
+ 			return -1;
++	}
++
++	if (write->sync) {
++		/* The single worker has finished every tile of this buffer.
++		 */
++		vips_semaphore_downn(&write->buf->nwrite, 0);
++		wbuffer_write(write->buf);
++		vips_semaphore_up(&write->buf->done);
++
++		return 0;
+ 	}
+ 
+ 	/* Set the background writer going for this buffer.
+@@ -454,6 +472,8 @@
+ {
+ 	vips_sink_base_init(&write->sink_base, image);
+ 
++	write->sync = image->Ysize <= write->sink_base.n_lines &&
++		vips_image_get_concurrency(image, vips_concurrency_get()) == 1;
+ 	write->buf = wbuffer_new(write);
+ 	write->buf_back = wbuffer_new(write);
+ 	write->write_fn = write_fn;
