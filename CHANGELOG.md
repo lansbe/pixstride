@@ -10,6 +10,7 @@ Notable changes are recorded here for users, following [Keep a Changelog](https:
 - AVIF output is encoded without palette coding. Lossy quality uses the DCT transform only, with plain quantization instead of trellis; quality 100 uses fewer intra predictors and fixed entropy costs. Encoding uses less CPU; files are typically 0–7% larger at the same visual quality. Pixels, bytes and ETags of AVIF derivatives change, so refresh cached derivatives.
 - With a native concurrency of one, libvips pipelines and small encodes run on the calling thread of the codec worker instead of waking helper threads for every strip. Small requests use less CPU and respond sooner; pixels are unchanged.
 - Resize coefficient tables are kept for the sixteen most recent kernel and scale pairs instead of being recomputed for every request. Pixels are unchanged.
+- AVIF encoders reuse the quantizer tables of recent encodes, and libvips detects the CPU's vector targets once per process instead of once per operation. Output bytes are unchanged.
 
 ## [0.9.0] - 2026-12-04
 

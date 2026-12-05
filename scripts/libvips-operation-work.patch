@@ -3767,3 +3767,48 @@ diff --git a/libvips/resample/presample.h b/libvips/resample/presample.h
  
  void vips_reduceh_uchar_hwy(VipsPel *pout, VipsPel *pin,
  	int n, int width, int bands,
+diff --git a/libvips/iofuncs/vector.cpp b/libvips/iofuncs/vector.cpp
+--- a/libvips/iofuncs/vector.cpp
++++ b/libvips/iofuncs/vector.cpp
+@@ -70,6 +70,11 @@
+  */
+ gboolean vips__vector_enabled = TRUE;
+ 
++#ifdef HAVE_HWY
++static gint64 vips__vector_targets_value = 0;
++static gpointer vips__vector_targets = NULL;
++#endif
++
+ void
+ vips__vector_init()
+ {
+@@ -141,7 +146,21 @@ gint64
+ vips_vector_get_supported_targets()
+ {
+ #ifdef HAVE_HWY
+-	return hwy::SupportedTargets() & HWY_TARGETS & ~(HWY_EMU128 | HWY_SCALAR);
++	/* Highway probes the CPU again on every call, and each CPUID traps
++	 * to the hypervisor in a virtual machine. The dispatch tables are
++	 * already fixed for the process, so probe once.
++	 */
++	gint64 targets = g_atomic_pointer_get(&vips__vector_targets) == NULL
++		? -1
++		: vips__vector_targets_value;
++	if (targets < 0) {
++		targets = hwy::SupportedTargets() &
++			HWY_TARGETS & ~(HWY_EMU128 | HWY_SCALAR);
++		vips__vector_targets_value = targets;
++		g_atomic_pointer_set(&vips__vector_targets,
++			&vips__vector_targets_value);
++	}
++	return targets;
+ #elif defined(HAVE_ORC)
+ 	return orc_target_get_default_flags(orc_target_get_default());
+ #else
+@@ -185,5 +204,6 @@ vips_vector_disable_targets(gint64 disabled_targets)
+ #ifdef HAVE_HWY
+ 	hwy::SetSupportedTargetsForTest(
+ 		vips_vector_get_supported_targets() & ~disabled_targets);
++	g_atomic_pointer_set(&vips__vector_targets, NULL);
+ #endif
+ }
