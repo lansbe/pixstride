@@ -107,6 +107,7 @@ def main():
                            p95_ms=lat[(95 * len(lat) + 99) // 100 - 1],
                            peak_mib=int((group / 'memory.peak').read_text()) / 2 ** 20,
                            bytes=len(body), sha256=hashlib.sha256(body).hexdigest())
+                (out / f'{case_id}.{label}.body').write_bytes(body)
                 if label == 'imgproxy':
                     reference[case_id] = body
                 elif case_id in reference and case.get('quality'):
