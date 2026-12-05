@@ -14,6 +14,23 @@ A case passes when Pixstride satisfies every condition across all twelve paired 
 
 An unavailable counter or a positive tie fails its resource check. The report counts accepted zero pairs separately from strict savings. Input bytes, workload options, quality budgets, reference image, service limits and sampling are identical to 3.1. Replaying all 600 archived shards from candidate `666f80b` gives **1,899 joint passes (18.99%)** under 3.2. CPU qualified in 2,100 cases and RAM in 8,389. Of the failures, 4,748 missed CPU alone. Use the existing replay command for that campaign with the additional argument `--rescore-as 3.2`. [Original measurements](benchmarks/results/v3/resource-candidate-666f80b) · [Protocol 3.2 replay](benchmarks/results/v3/resource-candidate-666f80b/summary-v3.2.json.gz)
 
+### Published Pixstride 0.9.0 against imgproxy 4.0.26
+
+The published Pixstride 0.9.0 image met every requirement in **9,258 of 10,000 workloads (92.58%)** against imgproxy 4.0.26. The target is 9,500. All 600 native shards passed validation and contain 4,320,000 timed HTTP responses. Independent replay of the raw shards reproduced the hosted report exactly. The reference pilot first validated all 10,000 requests on imgproxy 4.0.26 without a contract failure. [Raw reports, image pins, fixture manifest and summary](benchmarks/results/v3/published-0.9.0-imgproxy-4.0.26) · [Native campaign](https://github.com/lansbe/pixstride/actions/runs/47456197814) · [Reference pilot](https://github.com/lansbe/pixstride/actions/runs/47454882279)
+
+| Required metric | Candidate `c1fcea6`, imgproxy 4.0.25 | Pixstride 0.9.0, imgproxy 4.0.26 | Current share |
+| --- | ---: | ---: | ---: |
+| CPU per request, ≥25% lower | 9,422 | 9,410 | 94.10% |
+| Peak cgroup RAM, ≥25% lower | 9,890 | 9,886 | 98.86% |
+| HTTP p50, strictly faster | 9,693 | 9,691 | 96.91% |
+| HTTP p95, strictly faster | 9,645 | 9,635 | 96.35% |
+| Peak swap | 9,953 | 9,953 | 99.53% |
+| Physical disk reads | 9,935 | 9,935 | 99.35% |
+| Physical disk writes | 9,935 | 9,935 | 99.35% |
+| **All requirements on the same case** | **9,285** | **9,258** | **92.58%** |
+
+AMD64 passed 9,405 workloads and ARM64 passed 9,458. Forty-seven workloads exceeded a frozen pixel tolerance and 18 had an unavailable resource counter in at least one trial. This campaign measured the published multi-architecture image `ghcr.io/lansbe/pixstride:0.9.0` at revision `b628076`, where the earlier campaign built candidate `c1fcea6` from source. Catalog, fixture bytes, thresholds and protocol 3.2 are unchanged. The two campaigns ran on different days on shared runners, so differences of a few dozen workloads are within the variation expected between campaigns.
+
 ### Pixstride 0.9.0 release candidate `c1fcea6`
 
 The release candidate passed all seven metrics and the pixel checks in **9,285 of 10,000 workloads (92.85%)**. It fell short of the 95% joint target. Each workload was compared with imgproxy 4.0.25 in both routing modes on native Linux AMD64 and ARM64, with three repetitions. The 600 shards contain 4,320,000 timed HTTP responses.
