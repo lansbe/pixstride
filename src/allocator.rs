@@ -4,6 +4,9 @@ pub(crate) const WORKER_TUNABLES: &str = "glibc.malloc.hugetlb=0";
 
 /// Request base pages for this process; a denied optimization is nonfatal.
 pub(crate) fn prefer_base_pages() -> bool {
+    if std::env::var_os("PIXSTRIDE_LAB_THP").is_some() {
+        return true;
+    }
     #[cfg(target_os = "linux")]
     {
         // SAFETY: this changes only the calling process's page policy, takes

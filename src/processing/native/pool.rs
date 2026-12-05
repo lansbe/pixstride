@@ -54,6 +54,11 @@ impl Worker {
             .env("GLIBC_TUNABLES", crate::allocator::WORKER_TUNABLES);
         #[cfg(target_os = "linux")]
         command.env("PIXSTRIDE_WORKER_RESPONSE_PAGES", "1");
+        if let Some(value) = std::env::var_os("PIXSTRIDE_LAB_THP") {
+            command
+                .env("PIXSTRIDE_LAB_THP", value)
+                .env("GLIBC_TUNABLES", "glibc.malloc.hugetlb=1");
+        }
         if let Some(value) = std::env::var_os("PIXSTRIDE_LAB_MMAP") {
             command.env("MALLOC_MMAP_THRESHOLD_", value);
         }

@@ -1,2 +1,2 @@
---engine heap32=pixstride_native=pixstride:lab,PIXSTRIDE_LAB_MMAP=33554432,PIXSTRIDE_LAB_TRIM=268435456
---engine trim=pixstride_native=pixstride:lab,PIXSTRIDE_LAB_TRIM=268435456
+--engine thp=pixstride_native=pixstride:lab,PIXSTRIDE_LAB_THP=1
+--engine thptrim=pixstride_native=pixstride:lab,PIXSTRIDE_LAB_THP=1,PIXSTRIDE_LAB_TRIM=268435456
