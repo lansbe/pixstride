@@ -3480,3 +3480,51 @@ diff --git a/libvips/resample/bicubic.cpp b/libvips/resample/bicubic.cpp
  static void
  vips_interpolate_bicubic_class_init(VipsInterpolateBicubicClass *iclass)
  {
+--- a/libvips/iofuncs/threadpool.c
++++ b/libvips/iofuncs/threadpool.c
+@@ -647,6 +647,45 @@
+ 	pool->work = work;
+ 	pool->a = a;
+ 
++	/* A pool of one worker gains nothing from a second thread: the caller
++	 * would only sleep between units and wake to report progress. Run the
++	 * units on the calling thread instead. Units, allocation and progress
++	 * keep their order, and the caller owns the per-thread state.
++	 */
++	if (pool->max_workers == 1) {
++		VipsWorker inline_worker = { pool, NULL, FALSE };
++		void *outer = g_private_get(&worker_key);
++
++		g_private_set(&worker_key, &inline_worker);
++
++		while (!pool->stop &&
++			!inline_worker.stop &&
++			!pool->error) {
++			vips_worker_work_unit(&inline_worker);
++
++			if (pool->stop ||
++				pool->error)
++				break;
++
++			if (progress &&
++				progress(pool->a))
++				pool->error = TRUE;
++		}
++
++		pool->stop = TRUE;
++		VIPS_FREEF(g_object_unref, inline_worker.state);
++		g_private_set(&worker_key, outer);
++
++		result = pool->error ? -1 : 0;
++
++		vips_threadpool_free(pool);
++
++		if (!vips_image_get_typeof(im, "vips-no-minimise"))
++			vips_image_minimise_all(im);
++
++		return result;
++	}
++
+ 	/* Start with half of the max number of threads, then let it drift up
+ 	 * and down with load.
+ 	 */
