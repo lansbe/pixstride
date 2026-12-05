@@ -12,7 +12,7 @@ publish = false
 opt-level = 3
 lto = true
 codegen-units = 1
-strip = "debuginfo"
+strip = true
 panic = "abort"
 overflow-checks = true
 
