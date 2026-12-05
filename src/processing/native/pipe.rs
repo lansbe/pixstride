@@ -199,6 +199,7 @@ pub(super) fn exchange(
     source: Upload<impl AsRef<[u8]>>,
     mark: &[u8],
     deadline: Instant,
+    queued: impl FnOnce(),
 ) -> Result<Vec<u8>, Error> {
     let options_len = (options.len() as u64).to_le_bytes();
     let source_len = source.len() as u64;
@@ -226,9 +227,11 @@ pub(super) fn exchange(
                 IoSlice::new(mark),
             ];
             write_all(input, &mut frames, deadline)?;
+            queued();
         }
         Upload::Local(file) => {
             write_all(input, &mut header, deadline)?;
+            queued();
             #[cfg(target_os = "linux")]
             {
                 send_file(&file, input, deadline)?;
@@ -305,6 +308,7 @@ mod tests {
             Upload::Bytes(source),
             b"mark",
             Instant::now() + Duration::from_secs(5),
+            || {},
         );
         drop((client, output));
         worker.join().unwrap();
@@ -366,6 +370,7 @@ mod tests {
                 Upload::<&[u8]>::Local(file),
                 b"mark",
                 Instant::now() + Duration::from_secs(5),
+                || {},
             );
             drop(input);
             child.join().unwrap();
