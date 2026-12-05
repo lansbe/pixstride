@@ -1,6 +1,6 @@
 # Benchmark V3
 
-V3 compares Pixstride with imgproxy 4.0.25 on 10,000 signed HTTP image requests. Each campaign identifies its Pixstride release or unreleased candidate commit. Both services receive the same fixture bytes and transformation options. The catalog and image identities are fixed before collection. [Catalog lock](benchmarks/cases-v3.json) · [OCI image pins](benchmarks/versions-v3.json)
+V3 compares Pixstride with imgproxy on 10,000 signed HTTP image requests. The current pins select Pixstride 0.9.0 and imgproxy 4.0.26. Campaigns archived before this change used imgproxy 4.0.25. Each campaign identifies its Pixstride release or unreleased candidate commit and retains its own image pins. Both services receive the same fixture bytes and transformation options. The catalog and image identities are fixed before collection. [Catalog lock](benchmarks/cases-v3.json) · [OCI image pins](benchmarks/versions-v3.json)
 
 ## Resource qualification in protocol 3.2
 
