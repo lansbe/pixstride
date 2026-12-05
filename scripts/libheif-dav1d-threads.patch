@@ -166,19 +166,10 @@ diff --git a/libheif/color-conversion/yuv2rgb.cc b/libheif/color-conversion/yuv2
    return outimg;
 --- a/libheif/plugins/encoder_aom.cc
 +++ b/libheif/plugins/encoder_aom.cc
-@@ -1189,6 +1189,34 @@
+@@ -1189,6 +1189,28 @@
    aom_error = aom_codec_control(&codec, AOME_SET_CPUUSED, encoder->cpu_used); CHECK_ERROR;
  
    aom_error = aom_codec_control(&codec, AOME_SET_CQ_LEVEL, cq_level); CHECK_ERROR;
-+
-+  // At high-quality quantizers the fast still preset can evaluate candidate
-+  // modes without running trellis on each one. The selected mode still gets
-+  // final trellis quantization. Keep coarse and lossless quantizers unchanged.
-+  if (!image_sequence && encoder->tune_auto && encoder->cpu_used >= 8 &&
-+      !is_lossless && quality >= 70 && quality < 100 && bpp_y == 8 &&
-+      input_class == heif_image_input_class_normal) {
-+    aom_error = aom_codec_control(&codec, AV1E_SET_DISABLE_TRELLIS_QUANT, 2u); CHECK_ERROR;
-+  }
 +
 +  // The fast still preset spends much of its time on palette search and on
 +  // the search over transform types. Palette coding stays off, and lossy
@@ -195,7 +186,10 @@ diff --git a/libheif/color-conversion/yuv2rgb.cc b/libheif/color-conversion/yuv2
 +      aom_error = aom_codec_control(&codec, AV1E_SET_MODE_COST_UPD_FREQ, 3u); CHECK_ERROR;
 +    }
 +    else {
++      // Plain quantization replaces trellis: slightly smaller files at a
++      // slightly lower PSNR, on the same rate-distortion curve.
 +      aom_error = aom_codec_control(&codec, AV1E_SET_INTRA_DCT_ONLY, 1); CHECK_ERROR;
++      aom_error = aom_codec_control(&codec, AV1E_SET_DISABLE_TRELLIS_QUANT, 1u); CHECK_ERROR;
 +    }
 +  }
  
