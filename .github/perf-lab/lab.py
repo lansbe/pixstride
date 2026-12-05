@@ -56,8 +56,8 @@ def main():
     os.sched_setaffinity(0, set(os.sched_getaffinity(0)) - set(cpus))
     rows = open(out / 'rows.jsonl', 'a')
     for n, case_id in enumerate(ids):
-        case = catalog[case_id]
-        path = R.signed_path(case)
+        case = catalog.get(case_id) or dict(options='', format='', source='')
+        path = '/health' if case_id == 'health' else R.signed_path(case)
         for label, kind, image, extra in engines:
             name = f'perf-lab-{os.getpid()}-{n}-{label}'
             port = R._free_port()
@@ -105,6 +105,19 @@ def main():
                            p95_ms=lat[(95 * len(lat) + 99) // 100 - 1],
                            peak_mib=int((group / 'memory.peak').read_text()) / 2 ** 20,
                            bytes=len(body), sha256=hashlib.sha256(body).hexdigest())
+                if kind != 'imgproxy' or case_id in ('health', 'v3-one-pixel'):
+                    pids = (group / 'cgroup.procs').read_text().split()
+                    trace = out / f'{case_id}.{label}.strace.txt'
+                    tracer = subprocess.Popen(['sudo', 'strace', '-f', '-ttt', '-T', '-s', '48', '-o', str(trace)]
+                                              + [x for p in pids for x in ('-p', p)],
+                                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                    time.sleep(.5)
+                    for _ in range(3):
+                        R.request(port, path)
+                        time.sleep(.05)
+                    subprocess.run(['sudo', 'pkill', '-INT', 'strace'], check=False)
+                    tracer.wait(timeout=20)
+                    subprocess.run(['sudo', 'chmod', 'a+r', str(trace)], check=False)
                 if a.perf_seconds:
                     data = out / f'{case_id}.{label}.perf.data'
                     stop = threading.Event()
