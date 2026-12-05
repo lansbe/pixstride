@@ -69,16 +69,22 @@ pub(super) fn plan(source: [i32; 2], bands: i32, r: &Request) -> Result<Option<P
 }
 
 /// Whole-pixel averaging that leaves Lanczos at least a twofold reduction,
-/// the split libvips uses for large shrinks.
+/// the split libvips uses for large shrinks. Below an eightfold drop in pixel
+/// count the extra pass costs more than the smaller Lanczos saves.
 fn block_factors(source: [i32; 2], target: [i32; 2]) -> [usize; 2] {
-    std::array::from_fn(|axis| ((source[axis] / target[axis]) as usize / 2).clamp(1, 128))
+    let factors: [usize; 2] =
+        std::array::from_fn(|axis| ((source[axis] / target[axis]) as usize / 2).clamp(1, 128));
+    if factors[0] * factors[1] < 8 {
+        return [1; 2];
+    }
+    factors
 }
 
-/// Premultiply and average `factors` blocks of straight RGBA8. The result is
+/// Premultiply straight RGBA8 and average `factors` blocks. The result is
 /// premultiplied; a partial block at the right or bottom edge averages the
 /// pixels it has.
 fn average_blocks(
-    pixels: &[u8],
+    pixels: Vec<u8>,
     source: [i32; 2],
     factors: [usize; 2],
 ) -> Result<(Vec<u8>, [i32; 2]), Error> {
@@ -90,28 +96,31 @@ fn average_blocks(
     if output.try_reserve_exact(rw * rh * 4).is_err() || sums.try_reserve_exact(w * 4).is_err() {
         return Err("alpha resize allocation failed");
     }
-    sums.resize(w * 4, 0u32);
+    let mut input = Image::from_vec_u8(source[0] as u32, source[1] as u32, pixels, PixelType::U8x4)
+        .map_err(|_| "invalid alpha resize input")?;
+    MulDiv::new()
+        .multiply_alpha_inplace(&mut input)
+        .map_err(|_| "alpha premultiplication failed")?;
+    let pixels = input.into_vec();
+    // At most 128 rows of bytes fit a 16-bit sum.
+    sums.resize(w * 4, 0u16);
     for rows in pixels.chunks(w * 4 * fy) {
         sums.fill(0);
         for row in rows.chunks_exact(w * 4) {
-            for (sum, pixel) in sums.chunks_exact_mut(4).zip(row.chunks_exact(4)) {
-                let a = u32::from(pixel[3]);
-                sum[0] += u32::from(pixel[0]) * a;
-                sum[1] += u32::from(pixel[1]) * a;
-                sum[2] += u32::from(pixel[2]) * a;
-                sum[3] += a * 255;
+            for (sum, value) in sums.iter_mut().zip(row) {
+                *sum = sum.wrapping_add(u16::from(*value));
             }
         }
-        let count = rows.len() / (w * 4);
+        let count = (rows.len() / (w * 4)) as u32;
         for block in sums.chunks(fx * 4) {
-            let scale = 1.0 / (255 * count * (block.len() / 4)) as f64;
-            let mut total = [0u32; 4];
+            let divisor = count * (block.len() / 4) as u32;
+            let mut total = [divisor / 2; 4];
             for pixel in block.chunks_exact(4) {
                 for (t, v) in total.iter_mut().zip(pixel) {
-                    *t += v;
+                    *t = t.wrapping_add(u32::from(*v));
                 }
             }
-            output.extend(total.map(|t| (f64::from(t) * scale + 0.5) as u8));
+            output.extend(total.map(|t| (t / divisor) as u8));
         }
     }
     Ok((output, [rw as i32, rh as i32]))
@@ -134,7 +143,7 @@ pub(super) fn resize(
     let (pixels, reduced, premultiplied) = if factors == [1; 2] {
         (pixels, source, false)
     } else {
-        let (pixels, reduced) = average_blocks(&pixels, source, factors)?;
+        let (pixels, reduced) = average_blocks(pixels, source, factors)?;
         (pixels, reduced, true)
     };
     let mut input = Image::from_vec_u8(
@@ -240,13 +249,14 @@ mod block_tests {
     fn large_reductions_average_premultiplied_blocks_before_lanczos() {
         assert_eq!(super::block_factors([1803, 2404], [189, 192]), [4, 6]);
         assert_eq!(super::block_factors([32, 24], [16, 12]), [1, 1]);
+        assert_eq!(super::block_factors([1803, 2404], [480, 320]), [1, 1]);
         assert_eq!(super::block_factors([100_000, 7], [1, 7]), [128, 1]);
         // Hidden colour under transparent pixels stays out of the average, and
         // a partial edge block averages only the pixels it has.
         let mut pixels = [10, 20, 30, 255].repeat(5 * 3);
         pixels[..4].copy_from_slice(&[255, 0, 0, 0]);
         pixels[16..20].copy_from_slice(&[200, 100, 50, 255]);
-        let (reduced, size) = super::average_blocks(&pixels, [5, 3], [2, 2]).unwrap();
+        let (reduced, size) = super::average_blocks(pixels, [5, 3], [2, 2]).unwrap();
         assert_eq!(size, [3, 2]);
         assert_eq!(&reduced[..4], [8, 15, 23, 191]);
         assert_eq!(&reduced[8..12], [105, 60, 40, 255]);
