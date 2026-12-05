@@ -318,7 +318,7 @@ pub(super) fn image(
     };
     // Inspect the completed render in its owning allocation, before libvips
     // can materialize a second canvas to answer the same opacity question.
-    let bands = if opaque {
+    let bands = if opaque && !super::svg_alpha::opaque_alpha_matters(r) {
         let count = pixels.len() / 4;
         for i in 1..count {
             pixels.copy_within(i * 4..i * 4 + 3, i * 3);

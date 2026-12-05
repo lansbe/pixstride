@@ -96,7 +96,15 @@ diff --git a/libvips/resample/affine.c b/libvips/resample/affine.c
 diff --git a/libvips/resample/reduceh.cpp b/libvips/resample/reduceh.cpp
 --- a/libvips/resample/reduceh.cpp
 +++ b/libvips/resample/reduceh.cpp
-@@ -64,6 +64,10 @@
+@@ -55,6 +55,7 @@
+ #include <cstdlib>
+ #include <cstdint>
+ #include <cmath>
++#include <cstring>
+ 
+ #include <vips/vips.h>
+ #include <vips/vector.h>
+@@ -64,6 +65,10 @@
  #include "presample.h"
  #include "templates.h"
  
@@ -107,7 +115,7 @@ diff --git a/libvips/resample/reduceh.cpp b/libvips/resample/reduceh.cpp
  typedef struct _VipsReduceh {
  	VipsResample parent_instance;
  
-@@ -92,6 +96,10 @@
+@@ -92,6 +97,10 @@ typedef struct _VipsReduceh {
  	 */
  	short *matrixs[VIPS_TRANSFORM_SCALE + 1];
  	double *matrixf[VIPS_TRANSFORM_SCALE + 1];
@@ -118,12 +126,111 @@ diff --git a/libvips/resample/reduceh.cpp b/libvips/resample/reduceh.cpp
  
  	/* Deprecated.
  	 */
-@@ -210,6 +218,45 @@
+@@ -107,6 +116,100 @@ extern "C" {
+ G_DEFINE_TYPE(VipsReduceh, vips_reduceh, VIPS_TYPE_RESAMPLE);
+ }
  
- 	for (int z = 0; z < bands; z++)
- 		out[z] = reduce_sum<T>(in + z, bands, cx, n);
++/* The tables depend only on the kernel and the residual shrink, and a
++ * server asks for the same few again and again: keep the most recent
++ * ones and copy them out, so the values stay exactly what a fresh
++ * computation gives.
++ */
++#define REDUCE_MASK_CACHE_SIZE (16)
++#define REDUCE_MASK_CACHE_POINTS (64)
++
++typedef struct _ReduceMaskEntry {
++	VipsKernel kernel;
++	int n_point;
++	double shrink;
++	guint64 used;
++	double *matrixf;
++	short *matrixs;
++} ReduceMaskEntry;
++
++static GMutex reduce_mask_lock;
++static ReduceMaskEntry reduce_mask_cache[REDUCE_MASK_CACHE_SIZE];
++static guint64 reduce_mask_clock = 0;
++
++static void
++reduce_compute_masks(VipsKernel kernel, int n_point, double shrink,
++	size_t step, double *matrixf, short *matrixs)
++{
++	for (int x = 0; x < VIPS_TRANSFORM_SCALE + 1; x++) {
++		double *f = matrixf + x * step;
++		short *s = matrixs + x * step;
++
++		vips_reduce_make_mask(f, kernel, n_point, shrink,
++			(float) x / VIPS_TRANSFORM_SCALE);
++
++		for (int i = 0; i < n_point; i++)
++			s[i] = (short) (f[i] * VIPS_INTERPOLATE_SCALE);
++	}
 +}
 +
++extern "C" void
++vips__reduce_fill_masks(VipsKernel kernel, int n_point, double shrink,
++	size_t step, double *matrixf, short *matrixs)
++{
++	const size_t elements = (VIPS_TRANSFORM_SCALE + 1) * step;
++
++	if (n_point > REDUCE_MASK_CACHE_POINTS) {
++		reduce_compute_masks(kernel, n_point, shrink,
++			step, matrixf, matrixs);
++		return;
++	}
++
++	g_mutex_lock(&reduce_mask_lock);
++	for (int i = 0; i < REDUCE_MASK_CACHE_SIZE; i++) {
++		ReduceMaskEntry *entry = &reduce_mask_cache[i];
++
++		if (entry->matrixf &&
++			entry->kernel == kernel &&
++			entry->n_point == n_point &&
++			memcmp(&entry->shrink, &shrink, sizeof(double)) == 0) {
++			memcpy(matrixf, entry->matrixf, elements * sizeof(double));
++			memcpy(matrixs, entry->matrixs, elements * sizeof(short));
++			entry->used = ++reduce_mask_clock;
++			g_mutex_unlock(&reduce_mask_lock);
++			return;
++		}
++	}
++	g_mutex_unlock(&reduce_mask_lock);
++
++	reduce_compute_masks(kernel, n_point, shrink, step, matrixf, matrixs);
++
++	double *keepf = (double *) g_try_malloc(elements * sizeof(double));
++	short *keeps = (short *) g_try_malloc(elements * sizeof(short));
++	if (!keepf || !keeps) {
++		g_free(keepf);
++		g_free(keeps);
++		return;
++	}
++	memcpy(keepf, matrixf, elements * sizeof(double));
++	memcpy(keeps, matrixs, elements * sizeof(short));
++
++	g_mutex_lock(&reduce_mask_lock);
++	ReduceMaskEntry *oldest = &reduce_mask_cache[0];
++	for (int i = 1; i < REDUCE_MASK_CACHE_SIZE; i++)
++		if (reduce_mask_cache[i].used < oldest->used)
++			oldest = &reduce_mask_cache[i];
++	g_free(oldest->matrixf);
++	g_free(oldest->matrixs);
++	oldest->kernel = kernel;
++	oldest->n_point = n_point;
++	oldest->shrink = shrink;
++	oldest->used = ++reduce_mask_clock;
++	oldest->matrixf = keepf;
++	oldest->matrixs = keeps;
++	g_mutex_unlock(&reduce_mask_lock);
++}
++
+ /* Get n points. @shrink is the shrink factor, so 2 for a 50% reduction.
+  */
+ int
+@@ -212,6 +315,45 @@ static void inline reduceh_notab(VipsReduceh *reduceh,
+ 		out[z] = reduce_sum<T>(in + z, bands, cx, n);
+ }
+ 
 +/* Plan each column once, then reuse its source offset and kernel phase
 + * for every row in the output region. Single-band taps are contiguous.
 + */
@@ -161,24 +268,26 @@ diff --git a/libvips/resample/reduceh.cpp b/libvips/resample/reduceh.cpp
 +			}
 +		}
 +	}
- }
- 
++}
++
  static int
-@@ -242,6 +289,13 @@
- 		return -1;
+ vips_reduceh_gen(VipsRegion *out_region, void *seq,
+ 	void *a, void *b, gboolean *stop)
+@@ -243,6 +385,13 @@ vips_reduceh_gen(VipsRegion *out_region, void *seq,
  
  	VIPS_GATE_START("vips_reduceh_gen: work");
-+
+ 
 +	if (bands == 1 && in->BandFmt == VIPS_FORMAT_UCHAR) {
 +		reduceh_gray_rows(reduceh, ir, out_region);
 +		VIPS_GATE_STOP("vips_reduceh_gen: work");
 +		VIPS_COUNT_PIXELS(out_region, "vips_reduceh_gen");
 +		return 0;
 +	}
- 
++
  	for (int y = 0; y < r->height; y++) {
  		VipsPel *p0;
-@@ -380,6 +434,13 @@
+ 		VipsPel *q;
+@@ -380,6 +529,13 @@ vips_reduceh_uchar_vector_gen(VipsRegion *out_region, void *seq,
  		p0 = VIPS_REGION_ADDR(ir, ir->valid.left, r->top + y) -
  			ir->valid.left * ps;
  
@@ -192,10 +301,22 @@ diff --git a/libvips/resample/reduceh.cpp b/libvips/resample/reduceh.cpp
  		vips_reduceh_uchar_hwy(q, p0, reduceh->n_point, r->width,
  			bands, reduceh->matrixs, X, reduceh->residual_hshrink);
  	}
-@@ -480,14 +541,19 @@
+@@ -480,35 +636,30 @@ vips_reduceh_build(VipsObject *object)
  
  	/* Build the tables of pre-computed coefficients.
  	 */
+-	for (int x = 0; x < VIPS_TRANSFORM_SCALE + 1; x++) {
+-		reduceh->matrixf[x] =
+-			VIPS_ARRAY(object, reduceh->n_point, double);
+-		reduceh->matrixs[x] =
+-			VIPS_ARRAY(object, reduceh->n_point, short);
+-		if (!reduceh->matrixf[x] ||
+-			!reduceh->matrixs[x])
+-			return -1;
+-
+-		vips_reduce_make_mask(reduceh->matrixf[x], reduceh->kernel,
+-			reduceh->n_point, reduceh->residual_hshrink,
+-			(float) x / VIPS_TRANSFORM_SCALE);
 +	/* Highway loads pairs of shorts as int32_t. Keep every row
 +	 * at least as well aligned as the separate allocations were.
 +	 */
@@ -205,21 +326,22 @@ diff --git a/libvips/resample/reduceh.cpp b/libvips/resample/reduceh.cpp
 +	short *matrixs = VIPS_ARRAY(object, elements, short);
 +	if (!matrixf || !matrixs)
 +		return -1;
-+
- 	for (int x = 0; x < VIPS_TRANSFORM_SCALE + 1; x++) {
--		reduceh->matrixf[x] =
--			VIPS_ARRAY(object, reduceh->n_point, double);
--		reduceh->matrixs[x] =
--			VIPS_ARRAY(object, reduceh->n_point, short);
--		if (!reduceh->matrixf[x] ||
--			!reduceh->matrixs[x])
--			return -1;
+ 
+-		for (int i = 0; i < reduceh->n_point; i++)
+-			reduceh->matrixs[x][i] = (short) (reduceh->matrixf[x][i] *
+-				VIPS_INTERPOLATE_SCALE);
+-#ifdef DEBUG
+-		printf("vips_reduceh_build: mask %d\n    ", x);
+-		for (int i = 0; i < reduceh->n_point; i++)
+-			printf("%d ", reduceh->matrixs[x][i]);
+-		printf("\n");
+-#endif /*DEBUG*/
++	vips__reduce_fill_masks(reduceh->kernel, reduceh->n_point,
++		reduceh->residual_hshrink, step, matrixf, matrixs);
++	for (int x = 0; x < VIPS_TRANSFORM_SCALE + 1; x++) {
 +		reduceh->matrixf[x] = matrixf + x * step;
 +		reduceh->matrixs[x] = matrixs + x * step;
- 
- 		vips_reduce_make_mask(reduceh->matrixf[x], reduceh->kernel,
- 			reduceh->n_point, reduceh->residual_hshrink,
-@@ -506,9 +572,11 @@
+ 	}
  
  	/* Unpack for processing.
  	 */
@@ -234,7 +356,7 @@ diff --git a/libvips/resample/reduceh.cpp b/libvips/resample/reduceh.cpp
  
  	/* Add new pixels around the input so we can interpolate at the edges.
  	 */
-@@ -527,6 +595,28 @@
+@@ -527,6 +678,28 @@ vips_reduceh_build(VipsObject *object)
  		(in->Bands == 4 || in->Bands == 3) &&
  		vips_vector_isenabled()) {
  		generate = vips_reduceh_uchar_vector_gen;
@@ -410,10 +532,20 @@ new file mode 100644
 diff --git a/libvips/resample/reducev.cpp b/libvips/resample/reducev.cpp
 --- a/libvips/resample/reducev.cpp
 +++ b/libvips/resample/reducev.cpp
-@@ -910,12 +910,19 @@
+@@ -910,33 +910,30 @@ vips_reducev_build(VipsObject *object)
  
  	/* Build the tables of pre-computed coefficients.
  	 */
+-	for (int y = 0; y < VIPS_TRANSFORM_SCALE + 1; y++) {
+-		reducev->matrixf[y] = VIPS_ARRAY(object, reducev->n_point, double);
+-		reducev->matrixs[y] = VIPS_ARRAY(object, reducev->n_point, short);
+-		if (!reducev->matrixf[y] ||
+-			!reducev->matrixs[y])
+-			return -1;
+-
+-		vips_reduce_make_mask(reducev->matrixf[y], reducev->kernel,
+-			reducev->n_point, reducev->residual_vshrink,
+-			(float) y / VIPS_TRANSFORM_SCALE);
 +	/* Highway loads pairs of shorts as int32_t. Keep every row
 +	 * at least as well aligned as the separate allocations were.
 +	 */
@@ -423,19 +555,22 @@ diff --git a/libvips/resample/reducev.cpp b/libvips/resample/reducev.cpp
 +	short *matrixs = VIPS_ARRAY(object, elements, short);
 +	if (!matrixf || !matrixs)
 +		return -1;
-+
- 	for (int y = 0; y < VIPS_TRANSFORM_SCALE + 1; y++) {
--		reducev->matrixf[y] = VIPS_ARRAY(object, reducev->n_point, double);
--		reducev->matrixs[y] = VIPS_ARRAY(object, reducev->n_point, short);
--		if (!reducev->matrixf[y] ||
--			!reducev->matrixs[y])
--			return -1;
+ 
+-		for (int i = 0; i < reducev->n_point; i++)
+-			reducev->matrixs[y][i] =
+-				(short) (reducev->matrixf[y][i] * VIPS_INTERPOLATE_SCALE);
+-#ifdef DEBUG
+-		printf("vips_reducev_build: mask %d\n    ", y);
+-		for (int i = 0; i < reducev->n_point; i++)
+-			printf("%d ", reducev->matrixs[y][i]);
+-		printf("\n");
+-#endif /*DEBUG*/
++	vips__reduce_fill_masks(reducev->kernel, reducev->n_point,
++		reducev->residual_vshrink, step, matrixf, matrixs);
++	for (int y = 0; y < VIPS_TRANSFORM_SCALE + 1; y++) {
 +		reducev->matrixf[y] = matrixf + y * step;
 +		reducev->matrixs[y] = matrixs + y * step;
- 
- 		vips_reduce_make_mask(reducev->matrixf[y], reducev->kernel,
- 			reducev->n_point, reducev->residual_vshrink,
-@@ -934,9 +941,11 @@
+ 	}
  
  	/* Unpack for processing.
  	 */
@@ -450,7 +585,7 @@ diff --git a/libvips/resample/reducev.cpp b/libvips/resample/reducev.cpp
  
  	/* Add new pixels around the input so we can interpolate at the edges.
  	 */
-@@ -966,11 +975,11 @@
+@@ -966,11 +963,11 @@ vips_reducev_build(VipsObject *object)
  
  		/* We need an 2.6 version if we will use the vector path.
  		 */
@@ -2377,7 +2512,23 @@ diff --git a/libvips/foreign/libnsgif/lzw.c b/libvips/foreign/libnsgif/lzw.c
 diff --git a/libvips/iofuncs/object.c b/libvips/iofuncs/object.c
 --- a/libvips/iofuncs/object.c
 +++ b/libvips/iofuncs/object.c
-@@ -225,7 +225,17 @@
+@@ -212,9 +212,14 @@ enum {
+ 
+ /* Table of all objects, handy for debugging.
+  */
+-static GHashTable *vips__object_all = NULL;
++static VipsObject *vips__object_all = NULL;
++static guint vips__object_all_count = 0;
+ static GMutex vips__object_all_lock;
+ 
++/* The nickname and description arguments every object sets as it builds. */
++static GParamSpec *vips_object_pspec_nickname = NULL;
++static GParamSpec *vips_object_pspec_description = NULL;
++
+ static guint vips_object_signals[SIG_LAST] = { 0 };
+ 
+ /* This has to be externally visible for compatibility with older libvipses.
+@@ -225,7 +230,26 @@ int _vips__argument_id = 1;
   */
  static GHashTable *vips__object_nickname_table = NULL;
  
@@ -2385,8 +2536,17 @@ diff --git a/libvips/iofuncs/object.c b/libvips/iofuncs/object.c
 +/* Keep stable, contiguous instance arguments in the class traversal order.
 + * The public argument table still maps every GParamSpec to its live instance. */
 +typedef struct {
++	/* One allocation: @length keys, then @length instances. The keys are
++	 * the instances' param specs, packed so a search stays in one or two
++	 * cache lines.
++	 */
++	GParamSpec **keys;
 +	VipsArgumentInstance *slots;
 +	guint length;
++
++	/* Links in the list of all live objects. */
++	VipsObject *all_prev;
++	VipsObject *all_next;
 +} VipsObjectPrivate;
 +
 +G_DEFINE_ABSTRACT_TYPE_WITH_PRIVATE(VipsObject, vips_object, G_TYPE_OBJECT);
@@ -2396,7 +2556,7 @@ diff --git a/libvips/iofuncs/object.c b/libvips/iofuncs/object.c
  
  /**
   * vips_argument_get_id: (skip)
-@@ -540,15 +550,6 @@
+@@ -540,15 +564,6 @@ vips_argument_instance_detach(VipsArgumentInstance *argument_instance)
  	}
  }
  
@@ -2412,7 +2572,20 @@ diff --git a/libvips/iofuncs/object.c b/libvips/iofuncs/object.c
  VipsArgument *
  vips__argument_table_lookup(VipsArgumentTable *table, GParamSpec *pspec)
  {
-@@ -595,22 +596,22 @@
+@@ -567,12 +582,6 @@ vips_argument_table_replace(VipsArgumentTable *table, VipsArgument *argument)
+ 	g_hash_table_replace(table, argument->pspec, argument);
+ }
+ 
+-static void
+-vips_argument_table_destroy(VipsArgumentTable *table)
+-{
+-	g_hash_table_destroy(table);
+-}
+-
+ /**
+  * vips_argument_map:
+  * @object: object whose args should be enumerated
+@@ -595,22 +604,22 @@ vips_argument_map(VipsObject *object,
  	 */
  	g_object_ref(object);
  
@@ -2447,14 +2620,11 @@ diff --git a/libvips/iofuncs/object.c b/libvips/iofuncs/object.c
  
  	g_object_unref(object);
  
-@@ -686,53 +687,29 @@
+@@ -686,53 +695,52 @@ vips_argument_class_needsstring(VipsArgumentClass *argument_class)
  static void
  vips_argument_init(VipsObject *object)
  {
-+	if (g_atomic_pointer_get(&object->argument_table))
-+		return;
-+	g_mutex_lock(&vips_instance_init_lock);
- 	if (!object->argument_table) {
+-	if (!object->argument_table) {
 -#ifdef DEBUG
 -		printf("vips_argument_init: ");
 -		vips_object_print_name(object);
@@ -2464,12 +2634,21 @@ diff --git a/libvips/iofuncs/object.c b/libvips/iofuncs/object.c
 -		object->argument_table = g_hash_table_new_full(g_direct_hash,
 -			g_direct_equal, NULL,
 -			(GDestroyNotify) vips_argument_instance_free);
--
++	VipsObjectPrivate *priv = vips_object_get_instance_private(object);
+ 
 -		/* Make a VipsArgumentInstance for each installed argument
 -		 * property. We can't use vips_argument_map() since that does
 -		 * some sanity checks that won't pass until all arg instance
 -		 * are built.
--		 */
++	if (g_atomic_pointer_get(&priv->keys))
++		return;
++	g_mutex_lock(&vips_instance_init_lock);
++	if (!priv->keys) {
++		GSList *args = VIPS_OBJECT_GET_CLASS(object)->argument_table_traverse;
++		guint length = g_slist_length(args);
++		/* At least one key, so an object without arguments is still
++		 * marked as built.
+ 		 */
 -		VIPS_ARGUMENT_FOR_ALL(object,
 -			pspec, argument_class, argument_instance)
 -		{
@@ -2477,14 +2656,45 @@ diff --git a/libvips/iofuncs/object.c b/libvips/iofuncs/object.c
 -			printf("vips_argument_init: adding instance argument for %s\n",
 -				g_param_spec_get_name(pspec));
 -#endif /*DEBUG*/
--
++		GParamSpec **keys = g_malloc0((length + 1) * sizeof(GParamSpec *) +
++			length * sizeof(VipsArgumentInstance));
++		VipsArgumentInstance *slots =
++			(VipsArgumentInstance *) (keys + length + 1);
++		guint i = 0;
++		for (GSList *p = args; p; p = p->next, i++) {
++			VipsArgumentClass *arg = p->data;
++			VipsArgumentInstance *instance = &slots[i];
++			keys[i] = arg->parent.pspec;
++			instance->parent.pspec = arg->parent.pspec;
++			instance->argument_class = arg;
++			instance->object = object;
++			instance->assigned = arg->flags & VIPS_ARGUMENT_SET_ALWAYS;
++		}
++		priv->slots = slots;
++		priv->length = length;
++		g_atomic_pointer_set(&priv->keys, keys);
++	}
++	g_mutex_unlock(&vips_instance_init_lock);
++}
+ 
 -			/* argument_instance should be NULL since we've not
 -			 * set it yet.
 -			 */
 -			g_assert(argument_instance == NULL);
--
++/* The instance for @pspec, or NULL. A handful of pointers to compare beats
++ * building and probing a hash table for every object.
++ */
++static VipsArgumentInstance *
++vips_argument_slot(VipsObject *object, GParamSpec *pspec)
++{
++	VipsObjectPrivate *priv = vips_object_get_instance_private(object);
+ 
 -			argument_instance = g_new(VipsArgumentInstance, 1);
--
++	vips_argument_init(object);
++	for (guint i = 0; i < priv->length; i++)
++		if (priv->keys[i] == pspec)
++			return &priv->slots[i];
+ 
 -			((VipsArgument *) argument_instance)->pspec = pspec;
 -			argument_instance->argument_class = argument_class;
 -			argument_instance->object = object;
@@ -2498,41 +2708,371 @@ diff --git a/libvips/iofuncs/object.c b/libvips/iofuncs/object.c
 -
 -			vips_argument_table_replace(object->argument_table,
 -				(VipsArgument *) argument_instance);
-+		VipsObjectPrivate *priv = vips_object_get_instance_private(object);
-+		GSList *args = VIPS_OBJECT_GET_CLASS(object)->argument_table_traverse;
-+		priv->length = g_slist_length(args);
-+		priv->slots = g_new0(VipsArgumentInstance, priv->length);
-+		VipsArgumentTable *table = g_hash_table_new_full(g_direct_hash,
-+			g_direct_equal, NULL, (GDestroyNotify) vips_argument_instance_detach);
-+		guint i = 0;
-+		for (GSList *p = args; p; p = p->next, i++) {
-+			VipsArgumentClass *arg = p->data;
-+			VipsArgumentInstance *instance = &priv->slots[i];
-+			instance->parent.pspec = arg->parent.pspec;
-+			instance->argument_class = arg;
-+			instance->object = object;
-+			instance->assigned = arg->flags & VIPS_ARGUMENT_SET_ALWAYS;
-+			vips_argument_table_replace(table, (VipsArgument *) instance);
- 		}
+-		}
 -		VIPS_ARGUMENT_FOR_ALL_END
-+		g_atomic_pointer_set(&object->argument_table, table);
- 	}
-+	g_mutex_unlock(&vips_instance_init_lock);
+-	}
++	return NULL;
  }
  
  /**
-@@ -1022,7 +999,11 @@
+@@ -748,9 +756,8 @@ vips__argument_get_instance(VipsArgumentClass *argument_class,
+ 	 */
+ 	vips_argument_init(object);
+ 
+-	return (VipsArgumentInstance *)
+-		vips__argument_table_lookup(object->argument_table,
+-			((VipsArgument *) argument_class)->pspec);
++	return vips_argument_slot(object,
++		((VipsArgument *) argument_class)->pspec);
+ }
+ 
+ /**
+@@ -913,17 +920,34 @@ vips_object_dispose_argument(VipsObject *object, GParamSpec *pspec,
+ 	g_assert(((VipsArgument *) argument_class)->pspec == pspec);
+ 	g_assert(((VipsArgument *) argument_instance)->pspec == pspec);
+ 
+-	if (G_IS_PARAM_SPEC_OBJECT(pspec) ||
+-		G_IS_PARAM_SPEC_BOXED(pspec)) {
++	/* The value type says what kind of argument this is without a walk up
++	 * the param spec's own type.
++	 */
++	GType fundamental = G_TYPE_FUNDAMENTAL(G_PARAM_SPEC_VALUE_TYPE(pspec));
++
++	if (fundamental == G_TYPE_OBJECT ||
++		fundamental == G_TYPE_BOXED) {
+ #ifdef DEBUG
+ 		printf("vips_object_dispose_argument: ");
+ 		vips_object_print_name(object);
+ 		printf(".%s\n", g_param_spec_get_name(pspec));
+ #endif /*DEBUG*/
+ 
+-		g_object_set(object,
+-			g_param_spec_get_name(pspec), NULL,
+-			NULL);
++		/* What setting the property to NULL does, without the
++		 * property machinery.
++		 */
++		if (fundamental == G_TYPE_OBJECT)
++			vips_object_clear_member(argument_instance);
++		else {
++			gpointer *member = &G_STRUCT_MEMBER(gpointer, object,
++				argument_class->offset);
++
++			if (*member) {
++				g_boxed_free(G_PARAM_SPEC_VALUE_TYPE(pspec), *member);
++				*member = NULL;
++			}
++		}
++		argument_instance->assigned = TRUE;
+ 	}
+ 
+ 	return NULL;
+@@ -961,16 +985,18 @@ vips_object_free_argument(VipsObject *object, GParamSpec *pspec,
+ 	g_assert(((VipsArgument *) argument_class)->pspec == pspec);
+ 	g_assert(((VipsArgument *) argument_instance)->pspec == pspec);
+ 
+-	if (G_IS_PARAM_SPEC_STRING(pspec)) {
++	if (G_TYPE_FUNDAMENTAL(G_PARAM_SPEC_VALUE_TYPE(pspec)) == G_TYPE_STRING) {
+ #ifdef DEBUG
+ 		printf("vips_object_free_argument: ");
+ 		vips_object_print_name(object);
+ 		printf(".%s\n", g_param_spec_get_name(pspec));
+ #endif /*DEBUG*/
+ 
+-		g_object_set(object,
+-			g_param_spec_get_name(pspec), NULL,
+-			NULL);
++		char **member = &G_STRUCT_MEMBER(char *, object,
++			argument_class->offset);
++
++		VIPS_FREE(*member);
++		argument_instance->assigned = TRUE;
+ 	}
+ 
+ 	return NULL;
+@@ -1022,7 +1048,13 @@ vips_object_dispose(GObject *gobject)
  
  	vips_argument_free_all(object);
  
+-	VIPS_FREEF(vips_argument_table_destroy, object->argument_table);
 +	VipsObjectPrivate *priv = vips_object_get_instance_private(object);
-+	VipsArgumentInstance *old = g_steal_pointer(&priv->slots);
++	for (guint i = 0; i < priv->length; i++)
++		vips_argument_instance_detach(&priv->slots[i]);
++	GParamSpec **old = g_steal_pointer(&priv->keys);
++	priv->slots = NULL;
 +	priv->length = 0;
- 	VIPS_FREEF(vips_argument_table_destroy, object->argument_table);
 +	g_free(old);
  
  	G_OBJECT_CLASS(vips_object_parent_class)->dispose(gobject);
  }
+@@ -1042,8 +1074,22 @@ vips_object_finalize(GObject *gobject)
+ 	 * from finalize, sadly.
+ 	 */
+ 
++	VipsObjectPrivate *priv = vips_object_get_instance_private(object);
++
+ 	g_mutex_lock(&vips__object_all_lock);
+-	g_hash_table_remove(vips__object_all, object);
++	if (priv->all_prev) {
++		VipsObjectPrivate *prev =
++			vips_object_get_instance_private(priv->all_prev);
++		prev->all_next = priv->all_next;
++	}
++	else
++		vips__object_all = priv->all_next;
++	if (priv->all_next) {
++		VipsObjectPrivate *next =
++			vips_object_get_instance_private(priv->all_next);
++		next->all_prev = priv->all_prev;
++	}
++	vips__object_all_count -= 1;
+ 	g_mutex_unlock(&vips__object_all_lock);
+ 
+ 	G_OBJECT_CLASS(vips_object_parent_class)->finalize(gobject);
+@@ -1068,11 +1114,14 @@ vips_object_arg_close(GObject *argument,
+ 	GParamSpec *pspec = ((VipsArgument *) argument_instance)->pspec;
+ 
+ 	/* Argument had reffed us ... now it's being closed, so we NULL out
+-	 * the pointer to unref.
++	 * the pointer to unref. Dropping that ref may be the last one: hold
++	 * the object until the argument is cleared.
+ 	 */
+-	g_object_set(object,
+-		g_param_spec_get_name(pspec), NULL,
+-		NULL);
++	(void) pspec;
++	g_object_ref(object);
++	vips_object_clear_member(argument_instance);
++	argument_instance->assigned = TRUE;
++	g_object_unref(object);
+ }
+ 
+ /* Set a member to an object. Handle the ref counts and signal
+@@ -1083,10 +1132,12 @@ vips__object_set_member(VipsObject *object, GParamSpec *pspec,
+ 	GObject **member, GObject *argument)
+ {
+ 	VipsObjectClass *class = VIPS_OBJECT_GET_CLASS(object);
+-	VipsArgumentClass *argument_class = (VipsArgumentClass *)
+-		vips__argument_table_lookup(class->argument_table, pspec);
+ 	VipsArgumentInstance *argument_instance =
+-		vips__argument_get_instance(argument_class, object);
++		vips_argument_slot(object, pspec);
++	VipsArgumentClass *argument_class = argument_instance
++		? argument_instance->argument_class
++		: (VipsArgumentClass *)
++			vips__argument_table_lookup(class->argument_table, pspec);
+ 	GType otype = G_PARAM_SPEC_VALUE_TYPE(pspec);
+ 
+ 	g_assert(argument_instance);
+@@ -1177,10 +1228,12 @@ vips_object_set_property(GObject *gobject,
+ {
+ 	VipsObject *object = VIPS_OBJECT(gobject);
+ 	VipsObjectClass *class = VIPS_OBJECT_GET_CLASS(gobject);
+-	VipsArgumentClass *argument_class = (VipsArgumentClass *)
+-		vips__argument_table_lookup(class->argument_table, pspec);
+ 	VipsArgumentInstance *argument_instance =
+-		vips__argument_get_instance(argument_class, object);
++		vips_argument_slot(object, pspec);
++	VipsArgumentClass *argument_class = argument_instance
++		? argument_instance->argument_class
++		: (VipsArgumentClass *)
++			vips__argument_table_lookup(class->argument_table, pspec);
+ 
+ 	g_assert(argument_instance);
+ 
+@@ -1325,10 +1378,12 @@ vips_object_get_property(GObject *gobject,
+ {
+ 	VipsObject *object = VIPS_OBJECT(gobject);
+ 	VipsObjectClass *class = VIPS_OBJECT_GET_CLASS(gobject);
+-	VipsArgumentClass *argument_class = (VipsArgumentClass *)
+-		vips__argument_table_lookup(class->argument_table, pspec);
+ 	VipsArgumentInstance *argument_instance =
+-		vips__argument_get_instance(argument_class, object);
++		vips_argument_slot(object, pspec);
++	VipsArgumentClass *argument_class = argument_instance
++		? argument_instance->argument_class
++		: (VipsArgumentClass *)
++			vips__argument_table_lookup(class->argument_table, pspec);
+ 
+ 	g_assert(((VipsArgument *) argument_class)->pspec == pspec);
+ 
+@@ -1438,9 +1493,27 @@ vips_object_real_build(VipsObject *object)
+ 	 * strdup(). Set these here rather than in object_init, so that the
+ 	 * class gets a chance to set them.
+ 	 */
+-	g_object_set(object,
+-		"nickname", object_class->nickname,
+-		"description", object_class->description, NULL);
++	{
++		VipsArgumentInstance *nickname =
++			vips_argument_slot(object, vips_object_pspec_nickname);
++		VipsArgumentInstance *description =
++			vips_argument_slot(object, vips_object_pspec_description);
++
++		if (nickname && description &&
++			!nickname->assigned && !description->assigned) {
++			/* What setting both properties does. */
++			g_free(object->nickname);
++			object->nickname = g_strdup(object_class->nickname);
++			nickname->assigned = TRUE;
++			g_free(object->description);
++			object->description = g_strdup(object_class->description);
++			description->assigned = TRUE;
++		}
++		else
++			g_object_set(object,
++				"nickname", object_class->nickname,
++				"description", object_class->description, NULL);
++	}
+ 
+ 	/* Check all required input arguments have been supplied, don't stop
+ 	 * on 1st error.
+@@ -1562,9 +1635,6 @@ vips_object_class_init(VipsObjectClass *class)
+ 	 */
+ 	vips_check_init();
+ 
+-	if (!vips__object_all)
+-		vips__object_all = g_hash_table_new(g_direct_hash, g_direct_equal);
+-
+ 	gobject_class->dispose = vips_object_dispose;
+ 	gobject_class->finalize = vips_object_finalize;
+ 	gobject_class->set_property = vips_object_set_property;
+@@ -1607,6 +1677,11 @@ vips_object_class_init(VipsObjectClass *class)
+ 		G_STRUCT_OFFSET(VipsObject, description),
+ 		"");
+ 
++	vips_object_pspec_nickname =
++		g_object_class_find_property(gobject_class, "nickname");
++	vips_object_pspec_description =
++		g_object_class_find_property(gobject_class, "description");
++
+ 	/**
+ 	 * VipsObject::postbuild:
+ 	 * @object: the object that has been built
+@@ -1677,8 +1752,18 @@ vips_object_init(VipsObject *object)
+ 	printf("\n");
+ #endif /*DEBUG*/
+ 
++	VipsObjectPrivate *priv = vips_object_get_instance_private(object);
++
+ 	g_mutex_lock(&vips__object_all_lock);
+-	g_hash_table_insert(vips__object_all, object, object);
++	priv->all_prev = NULL;
++	priv->all_next = vips__object_all;
++	if (vips__object_all) {
++		VipsObjectPrivate *next =
++			vips_object_get_instance_private(vips__object_all);
++		next->all_prev = object;
++	}
++	vips__object_all = object;
++	vips__object_all_count += 1;
+ 	g_mutex_unlock(&vips__object_all_lock);
+ }
+ 
+@@ -2732,14 +2817,6 @@ typedef struct {
+ 	void *result;
+ } VipsObjectMapArgs;
+ 
+-static void
+-vips_object_map_sub(VipsObject *key, VipsObject *value,
+-	VipsObjectMapArgs *args)
+-{
+-	if (!args->result)
+-		args->result = args->fn(key, args->a, args->b);
+-}
+-
+ /**
+  * vips_object_map: (skip)
+  * @fn: function to call for all objects
+@@ -2762,15 +2839,15 @@ vips_object_map(VipsSListMap2Fn fn, void *a, void *b)
+ 	args.b = b;
+ 	args.result = NULL;
+ 
+-	/* We must test vips__object_all before we lock because the lock is
+-	 * only created when the first object is created.
+-	 */
+-	if (vips__object_all) {
+-		g_mutex_lock(&vips__object_all_lock);
+-		g_hash_table_foreach(vips__object_all,
+-			(GHFunc) vips_object_map_sub, &args);
+-		g_mutex_unlock(&vips__object_all_lock);
++	g_mutex_lock(&vips__object_all_lock);
++	for (VipsObject *object = vips__object_all; object && !args.result;) {
++		VipsObjectPrivate *priv = vips_object_get_instance_private(object);
++		VipsObject *next = priv->all_next;
++
++		args.result = args.fn(object, args.a, args.b);
++		object = next;
+ 	}
++	g_mutex_unlock(&vips__object_all_lock);
+ 
+ 	return args.result;
+ }
+@@ -3016,12 +3093,51 @@ vips_type_find(const char *basename, const char *nickname)
+ 		g_type_is_a(hit->type, base))
+ 		type = hit->type;
+ 	else {
++		/* The nickname table is built on first use, before most
++		 * classes are registered, so later classes always miss it.
++		 * Remember what the class search finds: types are never
++		 * unregistered.
++		 */
++		static GMutex search_lock;
++		static GHashTable *search_table = NULL;
++
+ 		const VipsObjectClass *class;
++		char key[256];
++		gboolean keyed;
++		gpointer found;
++
++		keyed = strlen(classname) + strlen(nickname) + 2 <= sizeof(key);
++		if (keyed) {
++			g_snprintf(key, sizeof(key), "%s\n%s", classname, nickname);
++
++			g_mutex_lock(&search_lock);
++			if (!search_table)
++				search_table = g_hash_table_new(g_str_hash, g_str_equal);
++			found = g_hash_table_lookup(search_table, key);
++			g_mutex_unlock(&search_lock);
++
++			if (found)
++				return ((NicknameGType *) found)->type;
++		}
+ 
+ 		if (!(class = vips_class_find(basename, nickname)))
+ 			return 0;
+ 
+ 		type = G_OBJECT_CLASS_TYPE(class);
++
++		if (keyed) {
++			g_mutex_lock(&search_lock);
++			if (!g_hash_table_lookup(search_table, key)) {
++				NicknameGType *entry = g_new(NicknameGType, 1);
++
++				entry->nickname = g_strdup(key);
++				entry->type = type;
++				entry->duplicate = FALSE;
++				g_hash_table_insert(search_table,
++					(void *) entry->nickname, entry);
++			}
++			g_mutex_unlock(&search_lock);
++		}
+ 	}
+ 
+ 	return type;
+@@ -3181,10 +3297,9 @@ vips__object_leak(void)
+ 
+ 	/* Don't count static objects.
+ 	 */
+-	if (vips__object_all &&
+-		g_hash_table_size(vips__object_all) > vips_object_n_static()) {
++	if (vips__object_all_count > vips_object_n_static()) {
+ 		fprintf(stderr, "%d objects alive:\n",
+-			g_hash_table_size(vips__object_all));
++			vips__object_all_count);
+ 
+ 		vips_object_map(
+ 			(VipsSListMap2Fn) vips_object_print_all_cb, &n_leaks, NULL);
 diff --git a/libvips/foreign/libnsgif/gif.c b/libvips/foreign/libnsgif/gif.c
 --- a/libvips/foreign/libnsgif/gif.c
 +++ b/libvips/foreign/libnsgif/gif.c
@@ -3480,3 +4020,396 @@ diff --git a/libvips/resample/bicubic.cpp b/libvips/resample/bicubic.cpp
  static void
  vips_interpolate_bicubic_class_init(VipsInterpolateBicubicClass *iclass)
  {
+--- a/libvips/iofuncs/threadpool.c
++++ b/libvips/iofuncs/threadpool.c
+@@ -223,6 +223,8 @@
+ 		VIPS_TYPE_THREAD_STATE, vips_thread_state_set, im, a));
+ }
+ 
++gboolean vips__thread_isvips_set(gboolean isvips);
++
+ /* What we track for each thread in the pool.
+  */
+ typedef struct _VipsWorker {
+@@ -646,7 +648,55 @@
+ 	pool->allocate = allocate;
+ 	pool->work = work;
+ 	pool->a = a;
++
++	/* A pool of one worker gains nothing from a second thread: the caller
++	 * would only sleep between units and wake to report progress. Run the
++	 * units on the calling thread instead. Units, allocation and progress
++	 * keep their order, and the caller owns the per-thread state.
++	 */
++	if (pool->max_workers == 1) {
++		VipsWorker inline_worker = { pool, NULL, FALSE };
++		void *outer = g_private_get(&worker_key);
++		gboolean was_vips = vips__thread_isvips_set(TRUE);
++
++		g_private_set(&worker_key, &inline_worker);
++
++		while (!pool->stop &&
++			!inline_worker.stop &&
++			!pool->error) {
++			vips_worker_work_unit(&inline_worker);
++
++			if (pool->stop ||
++				pool->error)
++				break;
++
++			if (progress &&
++				progress(pool->a))
++				pool->error = TRUE;
++		}
+ 
++		pool->stop = TRUE;
++		VIPS_FREEF(g_object_unref, inline_worker.state);
++		g_private_set(&worker_key, outer);
++
++		/* Like a worker at the end of its task: drop the buffer cache
++		 * unless an enclosing vips thread owns it.
++		 */
++		if (!was_vips) {
++			vips__buffer_shutdown();
++			vips__thread_isvips_set(FALSE);
++		}
++
++		result = pool->error ? -1 : 0;
++
++		vips_threadpool_free(pool);
++
++		if (!vips_image_get_typeof(im, "vips-no-minimise"))
++			vips_image_minimise_all(im);
++
++		return result;
++	}
++
+ 	/* Start with half of the max number of threads, then let it drift up
+ 	 * and down with load.
+ 	 */
+--- a/libvips/iofuncs/thread.c
++++ b/libvips/iofuncs/thread.c
+@@ -84,6 +84,20 @@
+ vips_thread_isvips(void)
+ {
+ 	return g_private_get(&is_vips_thread_key) != NULL;
++}
++
++/* Tag or untag the calling thread as a vips thread and return the previous
++ * state. A single-worker pool that runs on its caller uses this to get the
++ * per-thread buffer cache that pipelines rely on to reuse computed strips.
++ */
++gboolean
++vips__thread_isvips_set(gboolean isvips)
++{
++	gboolean previous = vips_thread_isvips();
++
++	g_private_set(&is_vips_thread_key, isvips ? &is_vips_thread_key : NULL);
++
++	return previous;
+ }
+ 
+ typedef struct {
+--- a/libvips/iofuncs/sinkdisc.c
++++ b/libvips/iofuncs/sinkdisc.c
+@@ -94,6 +94,11 @@
+ 	 */
+ 	VipsRegionWrite write_fn;
+ 	void *a;
++
++	/* The image fits in one buffer and one worker fills it: write that
++	 * buffer on the calling thread instead of starting background writers.
++	 */
++	gboolean sync;
+ } Write;
+ 
+ static int
+@@ -246,6 +251,9 @@
+ 	 */
+ 	vips__region_no_ownership(wbuffer->region);
+ 
++	if (write->sync)
++		return wbuffer;
++
+ 	/* Make this last (picks up parts of wbuffer on startup).
+ 	 */
+ 	if (vips_thread_execute("wbuffer", wbuffer_write_thread, wbuffer)) {
+@@ -273,6 +281,16 @@
+ 
+ 		if (write_check_error(write))
+ 			return -1;
++	}
++
++	if (write->sync) {
++		/* The single worker has finished every tile of this buffer.
++		 */
++		vips_semaphore_downn(&write->buf->nwrite, 0);
++		wbuffer_write(write->buf);
++		vips_semaphore_up(&write->buf->done);
++
++		return 0;
+ 	}
+ 
+ 	/* Set the background writer going for this buffer.
+@@ -454,6 +472,8 @@
+ {
+ 	vips_sink_base_init(&write->sink_base, image);
+ 
++	write->sync = image->Ysize <= write->sink_base.n_lines &&
++		vips_image_get_concurrency(image, vips_concurrency_get()) == 1;
+ 	write->buf = wbuffer_new(write);
+ 	write->buf_back = wbuffer_new(write);
+ 	write->write_fn = write_fn;
+diff --git a/libvips/resample/presample.h b/libvips/resample/presample.h
+--- a/libvips/resample/presample.h
++++ b/libvips/resample/presample.h
+@@ -70,6 +70,8 @@ GType vips_resample_get_type(void);
+ #define MAX_POINT (2000)
+ 
+ int vips_reduce_get_points(VipsKernel kernel, double shrink);
++void vips__reduce_fill_masks(VipsKernel kernel, int n_point, double shrink,
++	size_t step, double *matrixf, short *matrixs);
+ 
+ void vips_reduceh_uchar_hwy(VipsPel *pout, VipsPel *pin,
+ 	int n, int width, int bands,
+diff --git a/libvips/iofuncs/vector.cpp b/libvips/iofuncs/vector.cpp
+--- a/libvips/iofuncs/vector.cpp
++++ b/libvips/iofuncs/vector.cpp
+@@ -70,6 +70,11 @@
+  */
+ gboolean vips__vector_enabled = TRUE;
+ 
++#ifdef HAVE_HWY
++static gint64 vips__vector_targets_value = 0;
++static gpointer vips__vector_targets = NULL;
++#endif
++
+ void
+ vips__vector_init()
+ {
+@@ -141,7 +146,21 @@ gint64
+ vips_vector_get_supported_targets()
+ {
+ #ifdef HAVE_HWY
+-	return hwy::SupportedTargets() & HWY_TARGETS & ~(HWY_EMU128 | HWY_SCALAR);
++	/* Highway probes the CPU again on every call, and each CPUID traps
++	 * to the hypervisor in a virtual machine. The dispatch tables are
++	 * already fixed for the process, so probe once.
++	 */
++	gint64 targets = g_atomic_pointer_get(&vips__vector_targets) == NULL
++		? -1
++		: vips__vector_targets_value;
++	if (targets < 0) {
++		targets = hwy::SupportedTargets() &
++			HWY_TARGETS & ~(HWY_EMU128 | HWY_SCALAR);
++		vips__vector_targets_value = targets;
++		g_atomic_pointer_set(&vips__vector_targets,
++			&vips__vector_targets_value);
++	}
++	return targets;
+ #elif defined(HAVE_ORC)
+ 	return orc_target_get_default_flags(orc_target_get_default());
+ #else
+@@ -185,5 +204,6 @@ vips_vector_disable_targets(gint64 disabled_targets)
+ #ifdef HAVE_HWY
+ 	hwy::SetSupportedTargetsForTest(
+ 		vips_vector_get_supported_targets() & ~disabled_targets);
++	g_atomic_pointer_set(&vips__vector_targets, NULL);
+ #endif
+ }
+diff --git a/libvips/iofuncs/error.c b/libvips/iofuncs/error.c
+--- a/libvips/iofuncs/error.c
++++ b/libvips/iofuncs/error.c
+@@ -1210,6 +1210,27 @@ vips_check_matrix(const char *domain, VipsImage *im, VipsImage **out)
+ 		return -1;
+ 	}
+ 
++	/* A matrix that is already doubles in memory needs no cast and no
++	 * pipeline to read it back. Callers own the result and may scale it in
++	 * place, so it is still a private copy with the same header.
++	 */
++	if (im->BandFmt == VIPS_FORMAT_DOUBLE &&
++		im->Coding == VIPS_CODING_NONE &&
++		im->data &&
++		(im->dtype == VIPS_IMAGE_SETBUF ||
++			im->dtype == VIPS_IMAGE_SETBUF_FOREIGN)) {
++		t = vips_image_new_memory();
++		if (vips_image_pipelinev(t, VIPS_DEMAND_STYLE_ANY, im, NULL) ||
++			vips_image_write_prepare(t)) {
++			VIPS_UNREF(t);
++			return -1;
++		}
++		memcpy(VIPS_IMAGE_ADDR(t, 0, 0), VIPS_IMAGE_ADDR(im, 0, 0),
++			VIPS_IMAGE_SIZEOF_IMAGE(im));
++		*out = t;
++		return 0;
++	}
++
+ 	if (vips_cast(im, &t, VIPS_FORMAT_DOUBLE, NULL))
+ 		return -1;
+ 	if (!(*out = vips_image_copy_memory(t))) {
+diff --git a/libvips/iofuncs/init.c b/libvips/iofuncs/init.c
+--- a/libvips/iofuncs/init.c
++++ b/libvips/iofuncs/init.c
+@@ -157,17 +157,30 @@ static char *vips__max_coord_arg = NULL;
+ int
+ vips_max_coord_get(void)
+ {
+-	// CLI overrides env var
+-	const char *as_str = vips__max_coord_arg ?
+-		vips__max_coord_arg : g_getenv("VIPS_MAX_COORD");
++	/* Every image sanity check asks for this limit. Read the environment
++	 * once; the CLI argument still overrides it.
++	 */
++	static gsize env_once = 0;
++	static int env_value = VIPS_DEFAULT_MAX_COORD;
+ 
+-	if (as_str) {
+-		guint64 size = vips__parse_size(as_str);
++	if (vips__max_coord_arg) {
++		guint64 size = vips__parse_size(vips__max_coord_arg);
+ 
+ 		return VIPS_CLIP(100, size, INT_MAX);
+ 	}
+-	else
+-		return VIPS_DEFAULT_MAX_COORD;
++
++	if (g_once_init_enter(&env_once)) {
++		const char *as_str = g_getenv("VIPS_MAX_COORD");
++
++		if (as_str) {
++			guint64 size = vips__parse_size(as_str);
++
++			env_value = VIPS_CLIP(100, size, INT_MAX);
++		}
++		g_once_init_leave(&env_once, 1);
++	}
++
++	return env_value;
+ }
+ 
+ /**
+diff --git a/libvips/iofuncs/image.c b/libvips/iofuncs/image.c
+--- a/libvips/iofuncs/image.c
++++ b/libvips/iofuncs/image.c
+@@ -827,12 +827,20 @@ vips_image_posteval_cb(VipsImage *image, VipsProgress *progress, void *data)
+ static void
+ vips_image_add_progress(VipsImage *image)
+ {
+-	if (vips__progress ||
+-		g_getenv("VIPS_PROGRESS")
++	/* Every image asks. Read the environment once. */
++	static gsize env_once = 0;
++	static gboolean env_progress = FALSE;
++
++	if (g_once_init_enter(&env_once)) {
++		env_progress = g_getenv("VIPS_PROGRESS") != NULL
+ #ifdef ENABLE_DEPRECATED
+-		|| g_getenv("IM_PROGRESS")
++			|| g_getenv("IM_PROGRESS") != NULL
+ #endif
+-	) {
++			;
++		g_once_init_leave(&env_once, 1);
++	}
++
++	if (vips__progress || env_progress) {
+ 
+ 		/* Keep the %complete we displayed last time here.
+ 		 */
+diff --git a/libvips/convolution/convsep.c b/libvips/convolution/convsep.c
+--- a/libvips/convolution/convsep.c
++++ b/libvips/convolution/convsep.c
+@@ -87,9 +87,19 @@ vips_convsep_build(VipsObject *object)
+ 	else {
+ 		/* Take a copy, since we must set the offset.
+ 		 */
+-		if (vips_rot(convolution->M, &t[0], VIPS_ANGLE_D90, NULL) ||
+-			vips_copy(t[0], &t[3], NULL))
++		VipsImage *M = convolution->M;
++
++		/* The checked mask is a small matrix in memory: turn it a
++		 * quarter clockwise directly rather than through two
++		 * operations and a pipeline to read them back.
++		 */
++		if (!(t[3] = vips_image_new_matrix(M->Ysize, M->Xsize)))
+ 			return -1;
++		for (int y = 0; y < M->Xsize; y++)
++			for (int x = 0; x < M->Ysize; x++)
++				*VIPS_MATRIX(t[3], x, y) =
++					*VIPS_MATRIX(M, y, M->Ysize - 1 - x);
++		vips_image_set_double(t[3], "scale", vips_image_get_scale(M));
+ 		vips_image_set_double(t[3], "offset", 0);
+ 
+ 		if (vips_conv(in, &t[1], convolution->M,
+diff --git a/libvips/conversion/insert.c b/libvips/conversion/insert.c
+--- a/libvips/conversion/insert.c
++++ b/libvips/conversion/insert.c
+@@ -246,6 +246,67 @@ vips__vector_to_pels(const char *domain,
+ 	int bands, VipsBandFormat format, VipsCoding coding,
+ 	double *real, double *imag, int n)
+ {
++	/* A real constant for an uncoded real format needs no pipeline: this is
++	 * what black, linear and cast produce for a single pixel. Linear makes
++	 * a float from the double, cast clips it as a double and truncates.
++	 */
++	if (!imag &&
++		coding == VIPS_CODING_NONE &&
++		bands > 0 &&
++		(n == 1 || n == bands) &&
++		!vips_band_format_iscomplex(format)) {
++		gboolean finite = TRUE;
++		int b;
++
++		for (b = 0; b < n; b++)
++			if (!isfinite(real[b]))
++				finite = FALSE;
++
++		if (finite) {
++			size_t size = vips_format_sizeof(format);
++			VipsPel *pels;
++
++			if (!(pels = VIPS_ARRAY(NULL, size * bands, VipsPel)))
++				return NULL;
++
++			for (b = 0; b < bands; b++) {
++				double v = (double) (float) real[n == 1 ? 0 : b];
++				VipsPel *q = pels + b * size;
++
++				switch (format) {
++				case VIPS_FORMAT_UCHAR:
++					*((unsigned char *) q) = VIPS_CLIP(0, v, UCHAR_MAX);
++					break;
++				case VIPS_FORMAT_CHAR:
++					*((signed char *) q) = VIPS_CLIP(SCHAR_MIN, v, SCHAR_MAX);
++					break;
++				case VIPS_FORMAT_USHORT:
++					*((unsigned short *) q) = VIPS_CLIP(0, v, USHRT_MAX);
++					break;
++				case VIPS_FORMAT_SHORT:
++					*((signed short *) q) = VIPS_CLIP(SHRT_MIN, v, SHRT_MAX);
++					break;
++				case VIPS_FORMAT_UINT:
++					*((unsigned int *) q) = VIPS_CLIP(0, v, UINT_MAX);
++					break;
++				case VIPS_FORMAT_INT:
++					*((signed int *) q) = VIPS_CLIP(INT_MIN, v, INT_MAX);
++					break;
++				case VIPS_FORMAT_FLOAT:
++					*((float *) q) = v;
++					break;
++				case VIPS_FORMAT_DOUBLE:
++					*((double *) q) = v;
++					break;
++				default:
++					g_assert_not_reached();
++				}
++			}
++
++			return pels;
++		}
++	}
++
+ 	/* Run our pipeline relative to this.
+ 	 */
+ 	VipsImage *context = vips_image_new();

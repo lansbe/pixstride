@@ -425,7 +425,12 @@ pub(crate) fn parse_with_hints(
     if let Some(extension) = extension {
         fmt = Some(extension);
     }
-    if fmt == Some(OutputFormat::Webp) && quality.is_some_and(|q| q != 100) {
+    // An explicit WebP quality, including 100, selects the lossy encoder as
+    // imgproxy does. Requests without a quality keep the lossless built-in,
+    // and so does quality 100 in a build without the native codecs.
+    if fmt == Some(OutputFormat::Webp)
+        && quality.is_some_and(|q| q != 100 || cfg!(feature = "native-codecs"))
+    {
         extra.native = true;
     }
     if let Some((width, height, crop_gravity)) = explicit_crop {
