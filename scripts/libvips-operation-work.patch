@@ -96,7 +96,15 @@ diff --git a/libvips/resample/affine.c b/libvips/resample/affine.c
 diff --git a/libvips/resample/reduceh.cpp b/libvips/resample/reduceh.cpp
 --- a/libvips/resample/reduceh.cpp
 +++ b/libvips/resample/reduceh.cpp
-@@ -64,6 +64,10 @@
+@@ -55,6 +55,7 @@
+ #include <cstdlib>
+ #include <cstdint>
+ #include <cmath>
++#include <cstring>
+ 
+ #include <vips/vips.h>
+ #include <vips/vector.h>
+@@ -64,6 +65,10 @@
  #include "presample.h"
  #include "templates.h"
  
@@ -107,7 +115,7 @@ diff --git a/libvips/resample/reduceh.cpp b/libvips/resample/reduceh.cpp
  typedef struct _VipsReduceh {
  	VipsResample parent_instance;
  
-@@ -92,6 +96,10 @@
+@@ -92,6 +97,10 @@ typedef struct _VipsReduceh {
  	 */
  	short *matrixs[VIPS_TRANSFORM_SCALE + 1];
  	double *matrixf[VIPS_TRANSFORM_SCALE + 1];
@@ -118,12 +126,111 @@ diff --git a/libvips/resample/reduceh.cpp b/libvips/resample/reduceh.cpp
  
  	/* Deprecated.
  	 */
-@@ -210,6 +218,45 @@
+@@ -107,6 +116,100 @@ extern "C" {
+ G_DEFINE_TYPE(VipsReduceh, vips_reduceh, VIPS_TYPE_RESAMPLE);
+ }
  
- 	for (int z = 0; z < bands; z++)
- 		out[z] = reduce_sum<T>(in + z, bands, cx, n);
++/* The tables depend only on the kernel and the residual shrink, and a
++ * server asks for the same few again and again: keep the most recent
++ * ones and copy them out, so the values stay exactly what a fresh
++ * computation gives.
++ */
++#define REDUCE_MASK_CACHE_SIZE (16)
++#define REDUCE_MASK_CACHE_POINTS (64)
++
++typedef struct _ReduceMaskEntry {
++	VipsKernel kernel;
++	int n_point;
++	double shrink;
++	guint64 used;
++	double *matrixf;
++	short *matrixs;
++} ReduceMaskEntry;
++
++static GMutex reduce_mask_lock;
++static ReduceMaskEntry reduce_mask_cache[REDUCE_MASK_CACHE_SIZE];
++static guint64 reduce_mask_clock = 0;
++
++static void
++reduce_compute_masks(VipsKernel kernel, int n_point, double shrink,
++	size_t step, double *matrixf, short *matrixs)
++{
++	for (int x = 0; x < VIPS_TRANSFORM_SCALE + 1; x++) {
++		double *f = matrixf + x * step;
++		short *s = matrixs + x * step;
++
++		vips_reduce_make_mask(f, kernel, n_point, shrink,
++			(float) x / VIPS_TRANSFORM_SCALE);
++
++		for (int i = 0; i < n_point; i++)
++			s[i] = (short) (f[i] * VIPS_INTERPOLATE_SCALE);
++	}
 +}
 +
++extern "C" void
++vips__reduce_fill_masks(VipsKernel kernel, int n_point, double shrink,
++	size_t step, double *matrixf, short *matrixs)
++{
++	const size_t elements = (VIPS_TRANSFORM_SCALE + 1) * step;
++
++	if (n_point > REDUCE_MASK_CACHE_POINTS) {
++		reduce_compute_masks(kernel, n_point, shrink,
++			step, matrixf, matrixs);
++		return;
++	}
++
++	g_mutex_lock(&reduce_mask_lock);
++	for (int i = 0; i < REDUCE_MASK_CACHE_SIZE; i++) {
++		ReduceMaskEntry *entry = &reduce_mask_cache[i];
++
++		if (entry->matrixf &&
++			entry->kernel == kernel &&
++			entry->n_point == n_point &&
++			memcmp(&entry->shrink, &shrink, sizeof(double)) == 0) {
++			memcpy(matrixf, entry->matrixf, elements * sizeof(double));
++			memcpy(matrixs, entry->matrixs, elements * sizeof(short));
++			entry->used = ++reduce_mask_clock;
++			g_mutex_unlock(&reduce_mask_lock);
++			return;
++		}
++	}
++	g_mutex_unlock(&reduce_mask_lock);
++
++	reduce_compute_masks(kernel, n_point, shrink, step, matrixf, matrixs);
++
++	double *keepf = (double *) g_try_malloc(elements * sizeof(double));
++	short *keeps = (short *) g_try_malloc(elements * sizeof(short));
++	if (!keepf || !keeps) {
++		g_free(keepf);
++		g_free(keeps);
++		return;
++	}
++	memcpy(keepf, matrixf, elements * sizeof(double));
++	memcpy(keeps, matrixs, elements * sizeof(short));
++
++	g_mutex_lock(&reduce_mask_lock);
++	ReduceMaskEntry *oldest = &reduce_mask_cache[0];
++	for (int i = 1; i < REDUCE_MASK_CACHE_SIZE; i++)
++		if (reduce_mask_cache[i].used < oldest->used)
++			oldest = &reduce_mask_cache[i];
++	g_free(oldest->matrixf);
++	g_free(oldest->matrixs);
++	oldest->kernel = kernel;
++	oldest->n_point = n_point;
++	oldest->shrink = shrink;
++	oldest->used = ++reduce_mask_clock;
++	oldest->matrixf = keepf;
++	oldest->matrixs = keeps;
++	g_mutex_unlock(&reduce_mask_lock);
++}
++
+ /* Get n points. @shrink is the shrink factor, so 2 for a 50% reduction.
+  */
+ int
+@@ -212,6 +315,45 @@ static void inline reduceh_notab(VipsReduceh *reduceh,
+ 		out[z] = reduce_sum<T>(in + z, bands, cx, n);
+ }
+ 
 +/* Plan each column once, then reuse its source offset and kernel phase
 + * for every row in the output region. Single-band taps are contiguous.
 + */
@@ -161,24 +268,26 @@ diff --git a/libvips/resample/reduceh.cpp b/libvips/resample/reduceh.cpp
 +			}
 +		}
 +	}
- }
- 
++}
++
  static int
-@@ -242,6 +289,13 @@
- 		return -1;
+ vips_reduceh_gen(VipsRegion *out_region, void *seq,
+ 	void *a, void *b, gboolean *stop)
+@@ -243,6 +385,13 @@ vips_reduceh_gen(VipsRegion *out_region, void *seq,
  
  	VIPS_GATE_START("vips_reduceh_gen: work");
-+
+ 
 +	if (bands == 1 && in->BandFmt == VIPS_FORMAT_UCHAR) {
 +		reduceh_gray_rows(reduceh, ir, out_region);
 +		VIPS_GATE_STOP("vips_reduceh_gen: work");
 +		VIPS_COUNT_PIXELS(out_region, "vips_reduceh_gen");
 +		return 0;
 +	}
- 
++
  	for (int y = 0; y < r->height; y++) {
  		VipsPel *p0;
-@@ -380,6 +434,13 @@
+ 		VipsPel *q;
+@@ -380,6 +529,13 @@ vips_reduceh_uchar_vector_gen(VipsRegion *out_region, void *seq,
  		p0 = VIPS_REGION_ADDR(ir, ir->valid.left, r->top + y) -
  			ir->valid.left * ps;
  
@@ -192,10 +301,22 @@ diff --git a/libvips/resample/reduceh.cpp b/libvips/resample/reduceh.cpp
  		vips_reduceh_uchar_hwy(q, p0, reduceh->n_point, r->width,
  			bands, reduceh->matrixs, X, reduceh->residual_hshrink);
  	}
-@@ -480,14 +541,19 @@
+@@ -480,35 +636,30 @@ vips_reduceh_build(VipsObject *object)
  
  	/* Build the tables of pre-computed coefficients.
  	 */
+-	for (int x = 0; x < VIPS_TRANSFORM_SCALE + 1; x++) {
+-		reduceh->matrixf[x] =
+-			VIPS_ARRAY(object, reduceh->n_point, double);
+-		reduceh->matrixs[x] =
+-			VIPS_ARRAY(object, reduceh->n_point, short);
+-		if (!reduceh->matrixf[x] ||
+-			!reduceh->matrixs[x])
+-			return -1;
+-
+-		vips_reduce_make_mask(reduceh->matrixf[x], reduceh->kernel,
+-			reduceh->n_point, reduceh->residual_hshrink,
+-			(float) x / VIPS_TRANSFORM_SCALE);
 +	/* Highway loads pairs of shorts as int32_t. Keep every row
 +	 * at least as well aligned as the separate allocations were.
 +	 */
@@ -205,21 +326,22 @@ diff --git a/libvips/resample/reduceh.cpp b/libvips/resample/reduceh.cpp
 +	short *matrixs = VIPS_ARRAY(object, elements, short);
 +	if (!matrixf || !matrixs)
 +		return -1;
-+
- 	for (int x = 0; x < VIPS_TRANSFORM_SCALE + 1; x++) {
--		reduceh->matrixf[x] =
--			VIPS_ARRAY(object, reduceh->n_point, double);
--		reduceh->matrixs[x] =
--			VIPS_ARRAY(object, reduceh->n_point, short);
--		if (!reduceh->matrixf[x] ||
--			!reduceh->matrixs[x])
--			return -1;
+ 
+-		for (int i = 0; i < reduceh->n_point; i++)
+-			reduceh->matrixs[x][i] = (short) (reduceh->matrixf[x][i] *
+-				VIPS_INTERPOLATE_SCALE);
+-#ifdef DEBUG
+-		printf("vips_reduceh_build: mask %d\n    ", x);
+-		for (int i = 0; i < reduceh->n_point; i++)
+-			printf("%d ", reduceh->matrixs[x][i]);
+-		printf("\n");
+-#endif /*DEBUG*/
++	vips__reduce_fill_masks(reduceh->kernel, reduceh->n_point,
++		reduceh->residual_hshrink, step, matrixf, matrixs);
++	for (int x = 0; x < VIPS_TRANSFORM_SCALE + 1; x++) {
 +		reduceh->matrixf[x] = matrixf + x * step;
 +		reduceh->matrixs[x] = matrixs + x * step;
- 
- 		vips_reduce_make_mask(reduceh->matrixf[x], reduceh->kernel,
- 			reduceh->n_point, reduceh->residual_hshrink,
-@@ -506,9 +572,11 @@
+ 	}
  
  	/* Unpack for processing.
  	 */
@@ -234,7 +356,7 @@ diff --git a/libvips/resample/reduceh.cpp b/libvips/resample/reduceh.cpp
  
  	/* Add new pixels around the input so we can interpolate at the edges.
  	 */
-@@ -527,6 +595,28 @@
+@@ -527,6 +678,28 @@ vips_reduceh_build(VipsObject *object)
  		(in->Bands == 4 || in->Bands == 3) &&
  		vips_vector_isenabled()) {
  		generate = vips_reduceh_uchar_vector_gen;
@@ -410,10 +532,20 @@ new file mode 100644
 diff --git a/libvips/resample/reducev.cpp b/libvips/resample/reducev.cpp
 --- a/libvips/resample/reducev.cpp
 +++ b/libvips/resample/reducev.cpp
-@@ -910,12 +910,19 @@
+@@ -910,33 +910,30 @@ vips_reducev_build(VipsObject *object)
  
  	/* Build the tables of pre-computed coefficients.
  	 */
+-	for (int y = 0; y < VIPS_TRANSFORM_SCALE + 1; y++) {
+-		reducev->matrixf[y] = VIPS_ARRAY(object, reducev->n_point, double);
+-		reducev->matrixs[y] = VIPS_ARRAY(object, reducev->n_point, short);
+-		if (!reducev->matrixf[y] ||
+-			!reducev->matrixs[y])
+-			return -1;
+-
+-		vips_reduce_make_mask(reducev->matrixf[y], reducev->kernel,
+-			reducev->n_point, reducev->residual_vshrink,
+-			(float) y / VIPS_TRANSFORM_SCALE);
 +	/* Highway loads pairs of shorts as int32_t. Keep every row
 +	 * at least as well aligned as the separate allocations were.
 +	 */
@@ -423,19 +555,22 @@ diff --git a/libvips/resample/reducev.cpp b/libvips/resample/reducev.cpp
 +	short *matrixs = VIPS_ARRAY(object, elements, short);
 +	if (!matrixf || !matrixs)
 +		return -1;
-+
- 	for (int y = 0; y < VIPS_TRANSFORM_SCALE + 1; y++) {
--		reducev->matrixf[y] = VIPS_ARRAY(object, reducev->n_point, double);
--		reducev->matrixs[y] = VIPS_ARRAY(object, reducev->n_point, short);
--		if (!reducev->matrixf[y] ||
--			!reducev->matrixs[y])
--			return -1;
+ 
+-		for (int i = 0; i < reducev->n_point; i++)
+-			reducev->matrixs[y][i] =
+-				(short) (reducev->matrixf[y][i] * VIPS_INTERPOLATE_SCALE);
+-#ifdef DEBUG
+-		printf("vips_reducev_build: mask %d\n    ", y);
+-		for (int i = 0; i < reducev->n_point; i++)
+-			printf("%d ", reducev->matrixs[y][i]);
+-		printf("\n");
+-#endif /*DEBUG*/
++	vips__reduce_fill_masks(reducev->kernel, reducev->n_point,
++		reducev->residual_vshrink, step, matrixf, matrixs);
++	for (int y = 0; y < VIPS_TRANSFORM_SCALE + 1; y++) {
 +		reducev->matrixf[y] = matrixf + y * step;
 +		reducev->matrixs[y] = matrixs + y * step;
- 
- 		vips_reduce_make_mask(reducev->matrixf[y], reducev->kernel,
- 			reducev->n_point, reducev->residual_vshrink,
-@@ -934,9 +941,11 @@
+ 	}
  
  	/* Unpack for processing.
  	 */
@@ -450,7 +585,7 @@ diff --git a/libvips/resample/reducev.cpp b/libvips/resample/reducev.cpp
  
  	/* Add new pixels around the input so we can interpolate at the edges.
  	 */
-@@ -966,11 +975,11 @@
+@@ -966,11 +963,11 @@ vips_reducev_build(VipsObject *object)
  
  		/* We need an 2.6 version if we will use the vector path.
  		 */
@@ -3620,3 +3755,15 @@ diff --git a/libvips/resample/bicubic.cpp b/libvips/resample/bicubic.cpp
  	write->buf = wbuffer_new(write);
  	write->buf_back = wbuffer_new(write);
  	write->write_fn = write_fn;
+diff --git a/libvips/resample/presample.h b/libvips/resample/presample.h
+--- a/libvips/resample/presample.h
++++ b/libvips/resample/presample.h
+@@ -70,6 +70,8 @@ GType vips_resample_get_type(void);
+ #define MAX_POINT (2000)
+ 
+ int vips_reduce_get_points(VipsKernel kernel, double shrink);
++void vips__reduce_fill_masks(VipsKernel kernel, int n_point, double shrink,
++	size_t step, double *matrixf, short *matrixs);
+ 
+ void vips_reduceh_uchar_hwy(VipsPel *pout, VipsPel *pin,
+ 	int n, int width, int bands,
