@@ -10,12 +10,63 @@ use std::{
 const MAX_WORKERS: usize = 4;
 const MAX_REQUESTS: usize = 256;
 
+/// Wake an idle worker on the processor of the thread that hands it a request.
+/// Left to itself the scheduler wakes it where it last ran, usually another,
+/// sleeping processor, and both directions of the exchange then wait for that
+/// processor to wake. The restriction lasts only until the request is queued.
+#[cfg(target_os = "linux")]
+struct Placement(libc::cpu_set_t);
+
+#[cfg(target_os = "linux")]
+impl Placement {
+    fn of(child: &Child) -> Option<Self> {
+        // SAFETY: an all-zero set is valid, and the kernel fills at most its size.
+        let mut allowed: libc::cpu_set_t = unsafe { std::mem::zeroed() };
+        let read = unsafe {
+            libc::sched_getaffinity(
+                child.id() as libc::pid_t,
+                size_of::<libc::cpu_set_t>(),
+                &mut allowed,
+            )
+        };
+        (read == 0 && unsafe { libc::CPU_COUNT(&allowed) } > 1).then_some(Self(allowed))
+    }
+
+    fn set(child: &Child, set: &libc::cpu_set_t) {
+        // Best effort: a refused change leaves the worker where the scheduler put it.
+        unsafe {
+            libc::sched_setaffinity(child.id() as libc::pid_t, size_of::<libc::cpu_set_t>(), set);
+        }
+    }
+
+    fn join_caller(&self, child: &Child) -> bool {
+        let cpu = unsafe { libc::sched_getcpu() };
+        if cpu < 0 || cpu as usize >= libc::CPU_SETSIZE as usize {
+            return false;
+        }
+        let cpu = cpu as usize;
+        if !unsafe { libc::CPU_ISSET(cpu, &self.0) } {
+            return false;
+        }
+        let mut one: libc::cpu_set_t = unsafe { std::mem::zeroed() };
+        unsafe { libc::CPU_SET(cpu, &mut one) };
+        Self::set(child, &one);
+        true
+    }
+
+    fn release(&self, child: &Child) {
+        Self::set(child, &self.0);
+    }
+}
+
 struct Worker {
     child: Child,
     input: ChildStdin,
     output: ChildStdout,
     requests: usize,
     timeout: u64,
+    #[cfg(target_os = "linux")]
+    placement: Option<Placement>,
 }
 
 impl Worker {
@@ -61,6 +112,8 @@ impl Worker {
             return Err("native worker pipe unavailable");
         };
         let worker = Self {
+            #[cfg(target_os = "linux")]
+            placement: Placement::of(&child),
             child,
             input,
             output,
@@ -79,6 +132,10 @@ impl Worker {
         mark: &[u8],
     ) -> Result<Processed, Error> {
         let deadline = Instant::now() + Duration::from_secs(self.timeout);
+        #[cfg(target_os = "linux")]
+        let (child, placement) = (&self.child, self.placement.as_ref());
+        #[cfg(target_os = "linux")]
+        let placement = placement.filter(|p| p.join_caller(child));
         let result = pipe::exchange(
             &mut self.input,
             &mut self.output,
@@ -86,8 +143,21 @@ impl Worker {
             source,
             mark,
             deadline,
+            || {
+                #[cfg(target_os = "linux")]
+                if let Some(placement) = placement {
+                    placement.release(child);
+                }
+            },
         )
         .and_then(parse_output);
+        #[cfg(target_os = "linux")]
+        if result.is_err() {
+            // The request may have failed before it was queued.
+            if let Some(placement) = placement {
+                placement.release(child);
+            }
+        }
         if result.is_err() {
             use std::os::unix::process::ExitStatusExt;
             let status = match self.child.try_wait() {

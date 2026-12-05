@@ -71,7 +71,22 @@ impl Listener {
             }
             Ok(result)
         } else {
-            TcpListener::bind((ip, port)).map(Self::Tcp)
+            let listener = TcpListener::bind((ip, port))?;
+            #[cfg(target_os = "linux")]
+            // Hand a connection to a worker together with its first bytes: one
+            // wake-up per request instead of two. Best effort; after the delay
+            // the kernel passes a silent connection on as before.
+            unsafe {
+                let seconds: libc::c_int = 1;
+                libc::setsockopt(
+                    listener.as_raw_fd(),
+                    libc::IPPROTO_TCP,
+                    libc::TCP_DEFER_ACCEPT,
+                    (&raw const seconds).cast(),
+                    size_of::<libc::c_int>() as libc::socklen_t,
+                );
+            }
+            Ok(Self::Tcp(listener))
         }
     }
     pub fn set_nonblocking(&self, value: bool) -> io::Result<()> {
