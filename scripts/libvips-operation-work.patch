@@ -4319,3 +4319,74 @@ diff --git a/libvips/convolution/convsep.c b/libvips/convolution/convsep.c
  		vips_image_set_double(t[3], "offset", 0);
  
  		if (vips_conv(in, &t[1], convolution->M,
+diff --git a/libvips/conversion/insert.c b/libvips/conversion/insert.c
+--- a/libvips/conversion/insert.c
++++ b/libvips/conversion/insert.c
+@@ -246,6 +246,67 @@ vips__vector_to_pels(const char *domain,
+ 	int bands, VipsBandFormat format, VipsCoding coding,
+ 	double *real, double *imag, int n)
+ {
++	/* A real constant for an uncoded real format needs no pipeline: this is
++	 * what black, linear and cast produce for a single pixel. Linear makes
++	 * a float from the double, cast clips it as a double and truncates.
++	 */
++	if (!imag &&
++		coding == VIPS_CODING_NONE &&
++		bands > 0 &&
++		(n == 1 || n == bands) &&
++		!vips_band_format_iscomplex(format)) {
++		gboolean finite = TRUE;
++		int b;
++
++		for (b = 0; b < n; b++)
++			if (!isfinite(real[b]))
++				finite = FALSE;
++
++		if (finite) {
++			size_t size = vips_format_sizeof(format);
++			VipsPel *pels;
++
++			if (!(pels = VIPS_ARRAY(NULL, size * bands, VipsPel)))
++				return NULL;
++
++			for (b = 0; b < bands; b++) {
++				double v = (double) (float) real[n == 1 ? 0 : b];
++				VipsPel *q = pels + b * size;
++
++				switch (format) {
++				case VIPS_FORMAT_UCHAR:
++					*((unsigned char *) q) = VIPS_CLIP(0, v, UCHAR_MAX);
++					break;
++				case VIPS_FORMAT_CHAR:
++					*((signed char *) q) = VIPS_CLIP(SCHAR_MIN, v, SCHAR_MAX);
++					break;
++				case VIPS_FORMAT_USHORT:
++					*((unsigned short *) q) = VIPS_CLIP(0, v, USHRT_MAX);
++					break;
++				case VIPS_FORMAT_SHORT:
++					*((signed short *) q) = VIPS_CLIP(SHRT_MIN, v, SHRT_MAX);
++					break;
++				case VIPS_FORMAT_UINT:
++					*((unsigned int *) q) = VIPS_CLIP(0, v, UINT_MAX);
++					break;
++				case VIPS_FORMAT_INT:
++					*((signed int *) q) = VIPS_CLIP(INT_MIN, v, INT_MAX);
++					break;
++				case VIPS_FORMAT_FLOAT:
++					*((float *) q) = v;
++					break;
++				case VIPS_FORMAT_DOUBLE:
++					*((double *) q) = v;
++					break;
++				default:
++					g_assert_not_reached();
++				}
++			}
++
++			return pels;
++		}
++	}
++
+ 	/* Run our pipeline relative to this.
+ 	 */
+ 	VipsImage *context = vips_image_new();
