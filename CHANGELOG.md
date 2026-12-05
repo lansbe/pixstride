@@ -7,7 +7,7 @@ Notable changes are recorded here for users, following [Keep a Changelog](https:
 ### Changed
 
 - **Incompatible:** WebP output with an explicit quality of 100 (`q:100`, `fq:webp:100` or a configured default) is now encoded with the lossy encoder at quality 100, as imgproxy does for the same URL. It was lossless before. Pixels, bytes and ETags change for these URLs, so refresh cached derivatives. Requests without a quality, and builds without the native codecs, keep the lossless built-in encoder.
-- AVIF output is encoded without palette coding and, for lossy quality, with the DCT transform only. Encoding uses less CPU; files are typically 0–5% larger at the same visual quality. Pixels, bytes and ETags of AVIF derivatives change, so refresh cached derivatives.
+- AVIF output is encoded without palette coding. Lossy quality uses the DCT transform only; quality 100 uses fewer intra predictors and fixed entropy costs. Encoding uses less CPU; files are typically 0–7% larger at the same visual quality. Pixels, bytes and ETags of AVIF derivatives change, so refresh cached derivatives.
 
 ## [0.9.0] - 2026-12-04
 
