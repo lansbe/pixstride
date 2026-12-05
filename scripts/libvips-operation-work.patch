@@ -2512,7 +2512,7 @@ diff --git a/libvips/foreign/libnsgif/lzw.c b/libvips/foreign/libnsgif/lzw.c
 diff --git a/libvips/iofuncs/object.c b/libvips/iofuncs/object.c
 --- a/libvips/iofuncs/object.c
 +++ b/libvips/iofuncs/object.c
-@@ -225,7 +225,17 @@
+@@ -225,7 +225,17 @@ int _vips__argument_id = 1;
   */
  static GHashTable *vips__object_nickname_table = NULL;
  
@@ -2531,7 +2531,7 @@ diff --git a/libvips/iofuncs/object.c b/libvips/iofuncs/object.c
  
  /**
   * vips_argument_get_id: (skip)
-@@ -540,15 +550,6 @@
+@@ -540,15 +550,6 @@ vips_argument_instance_detach(VipsArgumentInstance *argument_instance)
  	}
  }
  
@@ -2547,7 +2547,7 @@ diff --git a/libvips/iofuncs/object.c b/libvips/iofuncs/object.c
  VipsArgument *
  vips__argument_table_lookup(VipsArgumentTable *table, GParamSpec *pspec)
  {
-@@ -595,22 +596,22 @@
+@@ -595,22 +596,22 @@ vips_argument_map(VipsObject *object,
  	 */
  	g_object_ref(object);
  
@@ -2582,7 +2582,7 @@ diff --git a/libvips/iofuncs/object.c b/libvips/iofuncs/object.c
  
  	g_object_unref(object);
  
-@@ -686,53 +687,29 @@
+@@ -686,53 +687,29 @@ vips_argument_class_needsstring(VipsArgumentClass *argument_class)
  static void
  vips_argument_init(VipsObject *object)
  {
@@ -2656,7 +2656,7 @@ diff --git a/libvips/iofuncs/object.c b/libvips/iofuncs/object.c
  }
  
  /**
-@@ -1022,7 +999,11 @@
+@@ -1022,7 +999,11 @@ vips_object_dispose(GObject *gobject)
  
  	vips_argument_free_all(object);
  
@@ -2668,6 +2668,58 @@ diff --git a/libvips/iofuncs/object.c b/libvips/iofuncs/object.c
  
  	G_OBJECT_CLASS(vips_object_parent_class)->dispose(gobject);
  }
+@@ -3016,12 +2997,51 @@ vips_type_find(const char *basename, const char *nickname)
+ 		g_type_is_a(hit->type, base))
+ 		type = hit->type;
+ 	else {
++		/* The nickname table is built on first use, before most
++		 * classes are registered, so later classes always miss it.
++		 * Remember what the class search finds: types are never
++		 * unregistered.
++		 */
++		static GMutex search_lock;
++		static GHashTable *search_table = NULL;
++
+ 		const VipsObjectClass *class;
++		char key[256];
++		gboolean keyed;
++		gpointer found;
++
++		keyed = strlen(classname) + strlen(nickname) + 2 <= sizeof(key);
++		if (keyed) {
++			g_snprintf(key, sizeof(key), "%s\n%s", classname, nickname);
++
++			g_mutex_lock(&search_lock);
++			if (!search_table)
++				search_table = g_hash_table_new(g_str_hash, g_str_equal);
++			found = g_hash_table_lookup(search_table, key);
++			g_mutex_unlock(&search_lock);
++
++			if (found)
++				return ((NicknameGType *) found)->type;
++		}
+ 
+ 		if (!(class = vips_class_find(basename, nickname)))
+ 			return 0;
+ 
+ 		type = G_OBJECT_CLASS_TYPE(class);
++
++		if (keyed) {
++			g_mutex_lock(&search_lock);
++			if (!g_hash_table_lookup(search_table, key)) {
++				NicknameGType *entry = g_new(NicknameGType, 1);
++
++				entry->nickname = g_strdup(key);
++				entry->type = type;
++				entry->duplicate = FALSE;
++				g_hash_table_insert(search_table,
++					(void *) entry->nickname, entry);
++			}
++			g_mutex_unlock(&search_lock);
++		}
+ 	}
+ 
+ 	return type;
 diff --git a/libvips/foreign/libnsgif/gif.c b/libvips/foreign/libnsgif/gif.c
 --- a/libvips/foreign/libnsgif/gif.c
 +++ b/libvips/foreign/libnsgif/gif.c
