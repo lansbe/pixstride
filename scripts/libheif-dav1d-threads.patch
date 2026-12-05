@@ -166,7 +166,7 @@ diff --git a/libheif/color-conversion/yuv2rgb.cc b/libheif/color-conversion/yuv2
    return outimg;
 --- a/libheif/plugins/encoder_aom.cc
 +++ b/libheif/plugins/encoder_aom.cc
-@@ -1189,6 +1189,15 @@
+@@ -1189,6 +1189,26 @@
    aom_error = aom_codec_control(&codec, AOME_SET_CPUUSED, encoder->cpu_used); CHECK_ERROR;
  
    aom_error = aom_codec_control(&codec, AOME_SET_CQ_LEVEL, cq_level); CHECK_ERROR;
@@ -178,6 +178,17 @@ diff --git a/libheif/color-conversion/yuv2rgb.cc b/libheif/color-conversion/yuv2
 +      !is_lossless && quality >= 70 && quality < 100 && bpp_y == 8 &&
 +      input_class == heif_image_input_class_normal) {
 +    aom_error = aom_codec_control(&codec, AV1E_SET_DISABLE_TRELLIS_QUANT, 2u); CHECK_ERROR;
++  }
++
++  // The fast still preset spends much of its time on palette search and on
++  // the search over transform types. Palette coding stays off, and lossy
++  // blocks use DCT only: the file grows by a few percent at the same quality.
++  if (!image_sequence && encoder->cpu_used >= 8 && bpp_y == 8 &&
++      input_class == heif_image_input_class_normal) {
++    aom_error = aom_codec_control(&codec, AV1E_SET_ENABLE_PALETTE, 0); CHECK_ERROR;
++    if (!is_lossless) {
++      aom_error = aom_codec_control(&codec, AV1E_SET_INTRA_DCT_ONLY, 1); CHECK_ERROR;
++    }
 +  }
  
    if (encoder->threads > 1) {
