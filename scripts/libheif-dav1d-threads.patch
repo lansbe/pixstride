@@ -186,8 +186,8 @@ diff --git a/libheif/color-conversion/yuv2rgb.cc b/libheif/color-conversion/yuv2
 +  if (!image_sequence && encoder->cpu_used >= 8 && bpp_y == 8 &&
 +      input_class == heif_image_input_class_normal) {
 +    aom_error = aom_codec_control(&codec, AV1E_SET_ENABLE_PALETTE, 0); CHECK_ERROR;
-+    if (is_lossless) {
-+      // Lossless blocks carry many coefficients. Fixed entropy costs and a
++    if (is_lossless || cq_level == 0) {
++      // Quantizer 0 codes blocks losslessly, with many coefficients. Fixed entropy costs and a
 +      // smaller set of intra predictors cost a few percent of file size.
 +      aom_error = aom_codec_control(&codec, AV1E_SET_ENABLE_ANGLE_DELTA, 0); CHECK_ERROR;
 +      aom_error = aom_codec_control(&codec, AV1E_SET_ENABLE_SMOOTH_INTRA, 0); CHECK_ERROR;
