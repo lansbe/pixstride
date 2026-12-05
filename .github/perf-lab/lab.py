@@ -114,6 +114,7 @@ def main():
                         from benchmark_metrics import pixel_agreement
                         from benchmark_v2_report import quality_failures
                         px = pixel_agreement(body, reference[case_id], explicit_bmp_alpha=True)
+                        row['px'] = {k: [px[k]['mae'], px[k]['rmse'], px[k]['max_error']] for k in ('black', 'white', 'alpha')}
                         row.update(pixel_failures=quality_failures(case, dict(pixels_vs_imgproxy=px)),
                                    mae=max(px[k]['mae'] for k in ('black', 'white', 'alpha')),
                                    mae_limit=case['quality']['mae'])

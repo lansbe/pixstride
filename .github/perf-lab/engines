@@ -1,3 +1,1 @@
---engine nopin=pixstride_native=pixstride:lab,PIXSTRIDE_LAB_PIN=0
---engine nodefer=pixstride_native=pixstride:lab,PIXSTRIDE_LAB_DEFER=0
---engine plain=pixstride_native=pixstride:lab,PIXSTRIDE_LAB_PIN=0,PIXSTRIDE_LAB_DEFER=0
+--engine novec=pixstride_native=pixstride:lab,PIXSTRIDE_LAB_NOVECTOR=1

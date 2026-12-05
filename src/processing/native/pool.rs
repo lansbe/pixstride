@@ -109,6 +109,7 @@ impl Worker {
         if let Some(value) = std::env::var_os("PIXSTRIDE_LAB_VECTOR") {
             command.env("VIPS_VECTOR", value);
         }
+        if std::env::var_os("PIXSTRIDE_LAB_NOVECTOR").is_some() { command.env("VIPS_NOVECTOR", "1"); }
         let mut child = command.spawn().map_err(|_| "cannot start native worker")?;
         let (Some(input), Some(output)) = (child.stdin.take(), child.stdout.take()) else {
             let _ = child.kill();
