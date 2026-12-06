@@ -1,4 +1,4 @@
-//! The reduced-size decoder must equal libjpeg or decline.
+//! The decoder must equal libjpeg or decline.
 use libvips::VipsImage;
 
 extern "C" {
@@ -75,9 +75,18 @@ fn reduced_decoder_equals_libjpeg_on_whole_images_and_rectangles() {
     if !super::available() {
         return;
     }
-    for bands in [3, 1] {
-        let data = jpeg(bands, "Q=92,subsample_mode=off");
-        for shrink in [2, 4, 8] {
+    for (bands, options, shrinks) in [
+        (3, "Q=92,subsample_mode=off", &[2, 4, 8][..]),
+        (1, "Q=92,subsample_mode=off", &[2, 4, 8][..]),
+        (
+            3,
+            "Q=92,subsample_mode=off,interlace=true",
+            &[1, 2, 4, 8][..],
+        ),
+        (1, "Q=88,interlace=true", &[1, 2, 4, 8][..]),
+    ] {
+        let data = jpeg(bands, options);
+        for &shrink in shrinks {
             let [w, h] = SIZE.map(|v| v / shrink);
             for rect in [
                 [0, 0, w, h],
@@ -95,7 +104,10 @@ fn reduced_decoder_equals_libjpeg_on_whole_images_and_rectangles() {
                     bands,
                 );
                 assert!(reference.is_some());
-                assert_eq!(fast, reference, "{bands} bands, 1/{shrink}, {rect:?}");
+                assert_eq!(
+                    fast, reference,
+                    "{bands} bands, {options}, 1/{shrink}, {rect:?}"
+                );
             }
         }
     }
@@ -113,7 +125,12 @@ fn reduced_decoder_declines_what_it_does_not_cover() {
     };
     assert!(full(&plain, 1).is_none());
     assert!(full(&jpeg(3, "Q=80,subsample_mode=on"), 2).is_none());
-    assert!(full(&jpeg(3, "Q=92,subsample_mode=off,interlace=true"), 4).is_none());
+    assert!(full(&jpeg(3, "Q=80,subsample_mode=on,interlace=true"), 4).is_none());
+    // Fill bytes where a marker is expected: libjpeg reads on and rejects.
+    let mut filled = plain.clone();
+    assert_eq!(filled[2..4], [0xFF, 0xE0]);
+    filled[3] = 0xFF;
+    assert!(full(&filled, 2).is_none());
     for shrink in [2, 4, 8] {
         // A scan that stops early, or continues after its last block, is
         // libjpeg's to accept or reject.
@@ -133,22 +150,30 @@ fn damaged_scans_are_declined_or_decoded_as_libjpeg_decodes_them() {
     if !super::available() {
         return;
     }
-    let plain = jpeg(3, "Q=92,subsample_mode=off");
+    let files = [
+        jpeg(3, "Q=92,subsample_mode=off"),
+        jpeg(3, "Q=92,subsample_mode=off,interlace=true"),
+    ];
     let mut state = 7u32;
     let mut next = |limit: usize| {
         state = state.wrapping_mul(1_103_515_245).wrapping_add(12_345);
         (state >> 8) as usize % limit
     };
     let mut accepted = 0;
-    for round in 0..240 {
-        let mut data = plain.clone();
+    for round in 0..480 {
+        let progressive = round % 2;
+        let mut data = files[progressive].clone();
         let at = 700 + next(data.len() - 700);
-        match round % 3 {
+        match round / 2 % 3 {
             0 => data[at] ^= 1 << next(8),
             1 => data[at] = next(256) as u8,
             _ => data[at] = 0xFF,
         }
-        let shrink = 2 << (round % 3);
+        let shrink = if progressive == 1 {
+            1 << (round / 2 % 4)
+        } else {
+            2 << (round / 2 % 3)
+        };
         let [w, h] = SIZE.map(|v| v / shrink);
         if let Some(fast) = decode(pixstride_jpeg_fast, &data, shrink, [0, 0, w, h], 3) {
             let reference = decode(
@@ -164,5 +189,5 @@ fn damaged_scans_are_declined_or_decoded_as_libjpeg_decodes_them() {
     }
     // Most single-byte changes desynchronise the scan; none may be accepted
     // with other pixels than libjpeg's.
-    assert!(accepted < 240);
+    assert!(accepted < 480);
 }

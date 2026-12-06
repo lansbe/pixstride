@@ -1,14 +1,17 @@
-/* Reduced-size decoder for large baseline 4:4:4 or grayscale JPEG.
+/* Decoder for large 4:4:4 or grayscale JPEG, baseline at 1/2, 1/4 and 1/8 and
+ * progressive at every size.
  *
- * It produces the samples libjpeg-turbo produces at 1/2, 1/4 and 1/8 (slow
- * integer IDCT, standard YCbCr conversion) and declines every other file, and
- * every file it finds irregular, so that libjpeg keeps deciding what is valid.
+ * It produces the samples libjpeg-turbo produces (slow integer IDCT, standard
+ * YCbCr conversion) and declines every other file, and every file it finds
+ * irregular, so that libjpeg keeps deciding what is valid.
  *
- * Entropy decoding reads two coefficients per table lookup. At 1/8 only the DC
- * terms are needed: four decoders then walk four parts of the scan in one
- * thread, each from a guessed state. A Huffman stream resynchronises by itself,
- * so the decoder of the previous part continues until it reaches a block start
- * the next one also recorded; from there the recorded starts are exact. */
+ * Baseline entropy decoding reads two coefficients per table lookup. At 1/8
+ * only the DC terms are needed: four decoders then walk four parts of the scan
+ * in one thread, each from a guessed state. A Huffman stream resynchronises by
+ * itself, so the decoder of the previous part continues until it reaches a
+ * block start the next one also recorded; from there the recorded starts are
+ * exact. Progressive refinement scans visit only the terms that are not zero,
+ * which a mask per block records. */
 #include <stddef.h>
 #include <stdint.h>
 #include <stdlib.h>
@@ -339,6 +342,102 @@ static void idct4(const int16_t *c, const uint16_t *q, uint8_t *o, size_t stride
     }
 }
 
+/* Full size: jidctint.c. The intermediate rows are kept in 16 bits, which
+ * `*wide` lets the caller verify. */
+typedef uint8_t b8 __attribute__((vector_size(8)));
+static inline void islow(const v8 *in, v8 *o, int n) {
+    v8 z2 = in[2], z3 = in[6];
+    v8 z1 = (z2 + z3) * 4433;
+    v8 t2 = z1 + z3 * -15137, t3 = z1 + z2 * 6270;
+    v8 t0 = (in[0] + in[4]) * (1 << CONST_BITS), t1 = (in[0] - in[4]) * (1 << CONST_BITS);
+    const v8 t10 = t0 + t3, t13 = t0 - t3, t11 = t1 + t2, t12 = t1 - t2;
+    t0 = in[7];
+    t1 = in[5];
+    t2 = in[3];
+    t3 = in[1];
+    z1 = t0 + t3;
+    z2 = t1 + t2;
+    z3 = t0 + t2;
+    v8 z4 = t1 + t3;
+    const v8 z5 = (z3 + z4) * 9633;
+    t0 *= 2446;
+    t1 *= 16819;
+    t2 *= 25172;
+    t3 *= 12299;
+    z1 *= -7373;
+    z2 *= -20995;
+    z3 = z3 * -16069 + z5;
+    z4 = z4 * -3196 + z5;
+    t0 += z1 + z3;
+    t1 += z2 + z4;
+    t2 += z2 + z3;
+    t3 += z1 + z4;
+    const int r = 1 << (n - 1);
+    o[0] = (t10 + t3 + r) >> n;
+    o[7] = (t10 - t3 + r) >> n;
+    o[1] = (t11 + t2 + r) >> n;
+    o[6] = (t11 - t2 + r) >> n;
+    o[2] = (t12 + t1 + r) >> n;
+    o[5] = (t12 - t1 + r) >> n;
+    o[3] = (t13 + t0 + r) >> n;
+    o[4] = (t13 - t0 + r) >> n;
+}
+
+static inline void transpose(s8 *r) {
+#if defined(__clang__) || __GNUC__ >= 12
+#define LO(a, b, ...) __builtin_shufflevector(a, b, __VA_ARGS__)
+    const s8 a0 = LO(r[0], r[1], 0, 8, 1, 9, 2, 10, 3, 11), a1 = LO(r[0], r[1], 4, 12, 5, 13, 6, 14, 7, 15);
+    const s8 a2 = LO(r[2], r[3], 0, 8, 1, 9, 2, 10, 3, 11), a3 = LO(r[2], r[3], 4, 12, 5, 13, 6, 14, 7, 15);
+    const s8 a4 = LO(r[4], r[5], 0, 8, 1, 9, 2, 10, 3, 11), a5 = LO(r[4], r[5], 4, 12, 5, 13, 6, 14, 7, 15);
+    const s8 a6 = LO(r[6], r[7], 0, 8, 1, 9, 2, 10, 3, 11), a7 = LO(r[6], r[7], 4, 12, 5, 13, 6, 14, 7, 15);
+    const s8 b0 = LO(a0, a2, 0, 1, 8, 9, 2, 3, 10, 11), b1 = LO(a0, a2, 4, 5, 12, 13, 6, 7, 14, 15);
+    const s8 b2 = LO(a1, a3, 0, 1, 8, 9, 2, 3, 10, 11), b3 = LO(a1, a3, 4, 5, 12, 13, 6, 7, 14, 15);
+    const s8 b4 = LO(a4, a6, 0, 1, 8, 9, 2, 3, 10, 11), b5 = LO(a4, a6, 4, 5, 12, 13, 6, 7, 14, 15);
+    const s8 b6 = LO(a5, a7, 0, 1, 8, 9, 2, 3, 10, 11), b7 = LO(a5, a7, 4, 5, 12, 13, 6, 7, 14, 15);
+    r[0] = LO(b0, b4, 0, 1, 2, 3, 8, 9, 10, 11);
+    r[1] = LO(b0, b4, 4, 5, 6, 7, 12, 13, 14, 15);
+    r[2] = LO(b1, b5, 0, 1, 2, 3, 8, 9, 10, 11);
+    r[3] = LO(b1, b5, 4, 5, 6, 7, 12, 13, 14, 15);
+    r[4] = LO(b2, b6, 0, 1, 2, 3, 8, 9, 10, 11);
+    r[5] = LO(b2, b6, 4, 5, 6, 7, 12, 13, 14, 15);
+    r[6] = LO(b3, b7, 0, 1, 2, 3, 8, 9, 10, 11);
+    r[7] = LO(b3, b7, 4, 5, 6, 7, 12, 13, 14, 15);
+#undef LO
+#else
+    int16_t a[64], t[64];
+    memcpy(a, r, sizeof a);
+    for (int y = 0; y < 8; y++)
+        for (int x = 0; x < 8; x++) t[8 * x + y] = a[8 * y + x];
+    memcpy(r, t, sizeof t);
+#endif
+}
+
+static void idct8(const int16_t *c, const uint16_t *q, uint8_t *o, size_t stride, v8 *m, v8 *wide) {
+    v8 in[8], w[8];
+    s8 t[8];
+    for (int i = 0; i < 8; i++) in[i] = row(c + 8 * i, q + 8 * i, m);
+    islow(in, w, CONST_BITS - PASS1_BITS);
+    for (int i = 0; i < 8; i++) {
+        *wide |= w[i] ^ (w[i] >> 31);
+        t[i] = __builtin_convertvector(w[i], s8);
+    }
+    transpose(t);
+    for (int i = 0; i < 8; i++) in[i] = __builtin_convertvector(t[i], v8);
+    islow(in, w, CONST_BITS + PASS1_BITS + 3);
+    for (int i = 0; i < 8; i++) {
+        v8 x = (((w[i] & 1023) ^ 512) - 512) + 128;
+        x &= ~(x < 0);
+        const v8 over = x > 255;
+        x = (x & ~over) | (over & 255);
+        t[i] = __builtin_convertvector(x, s8);
+    }
+    transpose(t);
+    for (int i = 0; i < 8; i++) {
+        const b8 px = __builtin_convertvector(t[i], b8);
+        memcpy(o + i * stride, &px, 8);
+    }
+}
+
 static inline void rgb(const uint8_t *y, const uint8_t *cb, const uint8_t *cr, uint8_t *o, size_t n) {
     for (size_t x = 0; x < n; x++) {
         int l = y[x], u = cb[x] - 128, v = cr[x] - 128;
@@ -361,14 +460,14 @@ typedef struct {
 } Job;
 
 /* The scan must end inside its last byte, immediately before EOI. */
-static int ends_cleanly(const Job *j, int64_t bit) {
-    return bit > 8 * ((int64_t)j->length - 1) && bit <= 8 * (int64_t)j->length;
+static int ends_within(size_t length, int64_t bit) {
+    return bit > 8 * ((int64_t)length - 1) && bit <= 8 * (int64_t)length;
 }
+static int ends_cleanly(const Job *j, int64_t bit) { return ends_within(j->length, bit); }
 
 static int sequential(const Job *j, int reduced, const int *rect, uint8_t *out) {
     const int nc = j->nc, mw = (j->width + 7) / 8, mh = (j->height + 7) / 8;
-    void (*idct)(const int16_t *, const uint16_t *, uint8_t *, size_t, v8 *) = reduced == 2 ? idct2 : idct4;
-    v8 largest = {0};
+    v8 largest = {0}, wide = {0};
     const size_t stride = (size_t)mw * reduced;
     uint8_t *rows = malloc(stride * reduced * nc);
     if (!rows) return -1;
@@ -385,7 +484,10 @@ static int sequential(const Job *j, int reduced, const int *rect, uint8_t *out) 
             for (int i = 0; i < nc; i++) {
                 if (block(&b, j->dcs[i], j->acs[i], &pred[i], c, !keep)) goto done;
                 if (keep) {
-                    idct(c, j->q[j->tq[i]], rows + stride * reduced * i + (size_t)mx * reduced, stride, &largest);
+                    uint8_t *o = rows + stride * reduced * i + (size_t)mx * reduced;
+                    if (reduced == 8) idct8(c, j->q[j->tq[i]], o, stride, &largest, &wide);
+                    else if (reduced == 4) idct4(c, j->q[j->tq[i]], o, stride, &largest);
+                    else idct2(c, j->q[j->tq[i]], o, stride, &largest);
                     memset(c, 0, 65 * sizeof *c);
                 }
             }
@@ -402,7 +504,7 @@ static int sequential(const Job *j, int reduced, const int *rect, uint8_t *out) 
         }
     }
     int within = 1;
-    for (int i = 0; i < 8; i++) within &= largest[i] <= LIMIT;
+    for (int i = 0; i < 8; i++) within &= largest[i] <= LIMIT && wide[i] <= 32767;
     if (within && ends_cleanly(j, 8 * (b.p - j->base) - b.cnt)) status = 0;
 done:
     free(rows);
@@ -625,16 +727,415 @@ done:
     return status;
 }
 
+/* ---- Progressive files ---------------------------------------------------
+ * Every scan is decoded into the coefficients, as libjpeg does, and the same
+ * reduced transforms then read them. A scan libjpeg would warn about, and a
+ * file whose scans do not complete every coefficient, are declined. */
+#define PL 11
+typedef struct {
+    uint32_t e[1 << PL]; /* consumed bits, value-included flag, symbol, value */
+    int32_t maxcode[18], valoff[18];
+    uint8_t vals[256];
+    int defined, largest; /* libjpeg refuses a DC table with a symbol above 15 */
+} PTable;
+
+static int pbuild(PTable *h, const uint8_t *cnt, const uint8_t *vals, int n) {
+    memcpy(h->vals, vals, n);
+    memset(h->e, 0, sizeof h->e);
+    int code = 0, k = 0;
+    for (int l = 1; l <= 16; l++) {
+        h->valoff[l] = k - code;
+        for (int i = 0; i < cnt[l - 1]; i++, k++, code++) {
+            if (code >= (1 << l)) return -1;
+            if (l > PL) continue;
+            const int sym = vals[k], size = sym & 15;
+            const uint32_t base = (uint32_t)code << (PL - l);
+            for (uint32_t f = 0; f < (1u << (PL - l)); f++) {
+                const uint32_t idx = base | f;
+                uint32_t e = (uint32_t)l | ((uint32_t)sym << 8);
+                if (size && l + size <= PL) {
+                    int v = (idx >> (PL - l - size)) & ((1 << size) - 1);
+                    if (v < (1 << (size - 1))) v -= (1 << size) - 1;
+                    e = (uint32_t)(l + size) | 32 | ((uint32_t)sym << 8) | ((uint32_t)(uint16_t)(int16_t)v << 16);
+                }
+                h->e[idx] = e;
+            }
+        }
+        h->maxcode[l] = cnt[l - 1] ? code - 1 : -1;
+        code <<= 1;
+    }
+    h->maxcode[17] = 0x7fffffff;
+    h->defined = 1;
+    h->largest = 0;
+    for (int i = 0; i < n; i++) h->largest = vals[i] > h->largest ? vals[i] : h->largest;
+    return 0;
+}
+
+/* One symbol and, when its low four bits name a size, the value that follows.
+ * The caller keeps at least 32 bits available. */
+static inline int psym(const PTable *h, uint64_t *bits, int *cnt, int *val) {
+    const uint32_t e = h->e[*bits >> (64 - PL)];
+    int l = e & 31, sym = (e >> 8) & 255;
+    if (__builtin_expect(e & 32, 1)) {
+        *bits <<= l;
+        *cnt -= l;
+        *val = (int16_t)(e >> 16);
+        return sym;
+    }
+    if (__builtin_expect(!l, 0)) {
+        l = PL + 1;
+        int32_t code = (int32_t)(*bits >> (64 - l));
+        while (code > h->maxcode[l]) {
+            if (++l > 16) return -1;
+            code = (int32_t)(*bits >> (64 - l));
+        }
+        sym = h->vals[(uint8_t)(code + h->valoff[l])];
+    }
+    *bits <<= l;
+    *cnt -= l;
+    const int s = sym & 15;
+    *val = extend(*bits, s);
+    *bits <<= s;
+    *cnt -= s;
+    return sym;
+}
+
+typedef struct {
+    const uint8_t *base;
+    size_t length;
+    int16_t *coef[3]; /* the components of this scan */
+    uint64_t *mask;   /* per block, the zigzag positions that are not zero */
+    const PTable *dc[3], *ac;
+    int ns, ss, se, al;
+    long blocks;
+} Pass;
+
+static int dc_first(const Pass *s) {
+    uint64_t bits = 0;
+    int cnt = 0, pred[3] = {0, 0, 0};
+    const uint8_t *p = s->base, *stop = s->base + s->length + 8;
+    for (long b = 0; b < s->blocks; b++) {
+        for (int i = 0; i < s->ns; i++) {
+            if (cnt < 32) REFILL(bits, cnt, p);
+            int v = 0;
+            const int sym = psym(s->dc[i], &bits, &cnt, &v);
+            if (sym < 0 || sym > 11) return -1;
+            pred[i] += v;
+            const int x = pred[i] * (1 << s->al);
+            if (x != (int16_t)x) return -1;
+            s->coef[i][b * 64] = (int16_t)x;
+        }
+        if (p > stop) return -1;
+    }
+    return ends_within(s->length, 8 * (int64_t)(p - s->base) - cnt) ? 0 : -1;
+}
+
+static int dc_refine(const Pass *s) {
+    uint64_t bits = 0;
+    int cnt = 0;
+    const uint8_t *p = s->base, *stop = s->base + s->length + 8;
+    const int p1 = 1 << s->al;
+    for (long b = 0; b < s->blocks; b++) {
+        if (cnt < 8) REFILL(bits, cnt, p);
+        for (int i = 0; i < s->ns; i++) {
+            if (bits >> 63) s->coef[i][b * 64] |= (int16_t)p1;
+            bits <<= 1;
+            cnt--;
+        }
+        if (p > stop) return -1;
+    }
+    return ends_within(s->length, 8 * (int64_t)(p - s->base) - cnt) ? 0 : -1;
+}
+
+static int ac_first(const Pass *s) {
+    uint64_t bits = 0;
+    int cnt = 0;
+    const uint8_t *p = s->base, *stop = s->base + s->length + 8;
+    const int se = s->se, al = s->al;
+    const PTable *h = s->ac;
+    long run = 0;
+    for (long b = 0; b < s->blocks; b++) {
+        if (run) {
+            run--;
+            continue;
+        }
+        int16_t *c = s->coef[0] + b * 64;
+        uint64_t set = 0;
+        for (int k = s->ss; k <= se;) {
+            if (cnt < 32) REFILL(bits, cnt, p);
+            int v = 0;
+            const int sym = psym(h, &bits, &cnt, &v);
+            if (sym < 0) return -1;
+            const int r = sym >> 4, size = sym & 15;
+            if (size) {
+                k += r;
+                const int x = v * (1 << al);
+                if (k > se || size > 10 || x != (int16_t)x) return -1;
+                c[ZZ[k]] = (int16_t)x;
+                set |= 1ull << k;
+                k++;
+            } else if (r == 15) {
+                k += 16;
+            } else {
+                run = 1L << r;
+                if (r) {
+                    if (cnt < 16) REFILL(bits, cnt, p);
+                    run += (long)(bits >> (64 - r));
+                    bits <<= r;
+                    cnt -= r;
+                }
+                run--;
+                break;
+            }
+        }
+        s->mask[b] |= set;
+        if (p > stop) return -1;
+    }
+    return !run && ends_within(s->length, 8 * (int64_t)(p - s->base) - cnt) ? 0 : -1;
+}
+
+#define CORRECT(t)                                                             \
+    {                                                                          \
+        if (!cnt) REFILL(bits, cnt, p);                                        \
+        if ((bits >> 63) && !(*(t) & p1)) *(t) = (int16_t)(*(t) + (*(t) >= 0 ? p1 : -p1)); \
+        bits <<= 1;                                                            \
+        cnt--;                                                                 \
+    }
+
+static int ac_refine(const Pass *s) {
+    uint64_t bits = 0;
+    int cnt = 0;
+    const uint8_t *p = s->base, *stop = s->base + s->length + 8;
+    const int se = s->se, p1 = 1 << s->al;
+    const uint64_t band = se == 63 ? ~0ull : (1ull << (se + 1)) - 1;
+    const PTable *h = s->ac;
+    long run = 0;
+    for (long b = 0; b < s->blocks; b++) {
+        int16_t *c = s->coef[0] + b * 64;
+        const uint64_t was = s->mask[b] & band;
+        uint64_t set = 0;
+        int k = s->ss;
+        if (!run) {
+            while (k <= se) {
+                if (cnt < 32) REFILL(bits, cnt, p);
+                int v = 0;
+                const int sym = psym(h, &bits, &cnt, &v);
+                if (sym < 0) return -1;
+                int zeros = sym >> 4;
+                const int size = sym & 15;
+                if (size) {
+                    if (size != 1) return -1;
+                } else if (zeros != 15) {
+                    run = 1L << zeros;
+                    if (zeros) {
+                        if (cnt < 16) REFILL(bits, cnt, p);
+                        run += (long)(bits >> (64 - zeros));
+                        bits <<= zeros;
+                        cnt -= zeros;
+                    }
+                    break;
+                }
+                /* Pass `zeros` zero terms, correcting the others on the way,
+                 * and stop on the next zero term. */
+                for (uint64_t nz = was >> k;;) {
+                    const int d = nz ? __builtin_ctzll(nz) : 64;
+                    if (zeros < d) {
+                        k += zeros;
+                        break;
+                    }
+                    zeros -= d;
+                    k += d;
+                    int16_t *t = c + ZZ[k];
+                    CORRECT(t)
+                    k++;
+                    nz = (nz >> d) >> 1;
+                }
+                if (size) {
+                    if (k > se) return -1;
+                    c[ZZ[k]] = (int16_t)(v > 0 ? p1 : -p1);
+                    set |= 1ull << k;
+                }
+                k++;
+            }
+        }
+        if (run) {
+            if (k <= se)
+                for (uint64_t nz = was >> k; nz; nz &= nz - 1) {
+                    int16_t *t = c + ZZ[k + __builtin_ctzll(nz)];
+                    CORRECT(t)
+                }
+            run--;
+        }
+        s->mask[b] |= set;
+        if (p > stop) return -1;
+    }
+    return !run && ends_within(s->length, 8 * (int64_t)(p - s->base) - cnt) ? 0 : -1;
+}
+
+/* Transforms the blocks under `rect` and writes its rows. */
+static int emit(const Job *j, int reduced, const int *rect, uint8_t *out, int16_t *const *coef) {
+    const int nc = j->nc, mw = (j->width + 7) / 8;
+    const int left = rect[0], top = rect[1], w = rect[2], h = rect[3];
+    const int first = left / reduced, last = (left + w - 1) / reduced;
+    const size_t stride = (size_t)mw * reduced;
+    uint8_t *rows = malloc(stride * reduced * nc);
+    if (!rows) return -1;
+    v8 largest = {0}, wide = {0};
+    for (int my = top / reduced; my <= (top + h - 1) / reduced; my++) {
+        for (int i = 0; i < nc; i++) {
+            const uint16_t *q = j->q[j->tq[i]];
+            const int16_t *c = coef[i] + ((size_t)my * mw + first) * 64;
+            uint8_t *o = rows + stride * reduced * i + (size_t)first * reduced;
+            for (int mx = first; mx <= last; mx++, c += 64, o += reduced) {
+                if (reduced == 1) {
+                    const int x = c[0] * q[0];
+                    largest[0] |= x ^ (x >> 31);
+                    o[0] = level(DESCALE(x, 3));
+                } else if (reduced == 2) {
+                    idct2(c, q, o, stride, &largest);
+                } else if (reduced == 4) {
+                    idct4(c, q, o, stride, &largest);
+                } else {
+                    idct8(c, q, o, stride, &largest, &wide);
+                }
+            }
+        }
+        for (int y = 0; y < reduced; y++) {
+            const int oy = my * reduced + y;
+            if (oy < top || oy >= top + h) continue;
+            uint8_t *o = out + (size_t)(oy - top) * w * nc;
+            const uint8_t *luma = rows + stride * y + left;
+            if (nc == 1) memcpy(o, luma, w);
+            else rgb(luma, luma + stride * reduced, luma + 2 * stride * reduced, o, w);
+        }
+    }
+    free(rows);
+    int within = 1;
+    for (int i = 0; i < 8; i++) within &= largest[i] <= LIMIT && wide[i] <= 32767;
+    return within ? 0 : -1;
+}
+
+/* `p` is at the first SOS. */
+static int progressive(const Job *j, PTable *tables, const uint8_t *src, size_t n, size_t p, const int *id,
+                       int reduced, const int *rect, uint8_t *out) {
+    const int nc = j->nc, mw = (j->width + 7) / 8, mh = (j->height + 7) / 8;
+    const long blocks = (long)mw * mh;
+    int8_t known[3][64];
+    memset(known, -1, sizeof known);
+    int16_t *coef[3] = {0, 0, 0};
+    uint64_t *mask[3] = {0, 0, 0};
+    int status = -1;
+    uint8_t *clean = malloc(n + PAD);
+    if (!clean) return -1;
+    for (int i = 0; i < nc; i++)
+        if (!(coef[i] = calloc((size_t)blocks, 64 * sizeof(int16_t))) ||
+            !(mask[i] = calloc((size_t)blocks, sizeof(uint64_t))))
+            goto done;
+    for (;;) {
+        if (p + 2 > n || src[p] != 0xFF) goto done;
+        const int m = src[p + 1];
+        if (m == 0xD9) break;
+        if (p + 4 > n) goto done;
+        const size_t len = ((size_t)src[p + 2] << 8) | src[p + 3];
+        if (len < 2 || p + 2 + len > n) goto done;
+        const uint8_t *s = src + p + 4;
+        const size_t sl = len - 2;
+        p += 2 + len;
+        if (m == 0xC4) {
+            const uint8_t *q = s, *e = s + sl;
+            while (q < e) {
+                if (e - q < 17) goto done;
+                const int tc = q[0] >> 4, th = q[0] & 15;
+                int count = 0;
+                for (int i = 0; i < 16; i++) count += q[1 + i];
+                if (tc > 1 || th > 3 || count > 256 || e - q < 17 + count) goto done;
+                if (pbuild(&tables[tc * 4 + th], q + 1, q + 17, count)) goto done;
+                q += 17 + count;
+            }
+            continue;
+        }
+        if (m == 0xFE) continue;
+        if (m != 0xDA || sl < 1) goto done;
+        Pass a;
+        a.ns = s[0];
+        if (a.ns < 1 || a.ns > nc || sl != 4 + 2 * (size_t)a.ns) goto done;
+        a.ss = s[1 + 2 * a.ns];
+        a.se = s[2 + 2 * a.ns];
+        const int ah = s[3 + 2 * a.ns] >> 4;
+        a.al = s[3 + 2 * a.ns] & 15;
+        a.blocks = blocks;
+        a.ac = NULL;
+        if (a.al > 13 || (ah && ah != a.al + 1)) goto done;
+        if (a.ss == 0 ? a.se != 0 : (a.se < a.ss || a.se > 63 || a.ns != 1)) goto done;
+        int before = -1;
+        for (int i = 0; i < a.ns; i++) {
+            int c = 0;
+            while (c < nc && id[c] != s[1 + 2 * i]) c++;
+            if (c == nc || c <= before) goto done;
+            before = c;
+            const int td = s[2 + 2 * i] >> 4, ta = s[2 + 2 * i] & 15;
+            if (td > 3 || ta > 3) goto done;
+            if (a.ss == 0) {
+                if (!ah && (!tables[td].defined || tables[td].largest > 15)) goto done;
+                a.dc[i] = &tables[td];
+            } else {
+                if (known[c][0] < 0 || !tables[4 + ta].defined) goto done;
+                a.ac = &tables[4 + ta];
+            }
+            for (int k = a.ss; k <= a.se; k++) {
+                if (ah ? known[c][k] != ah : known[c][k] >= 0) goto done;
+                known[c][k] = (int8_t)a.al;
+            }
+            a.coef[i] = coef[c];
+            a.mask = mask[c];
+        }
+        /* Remove byte stuffing up to the next marker. */
+        size_t un = 0;
+        const uint8_t *end = src + n;
+        for (const uint8_t *q = src + p;;) {
+            const uint8_t *f = memchr(q, 0xFF, (size_t)(end - q));
+            if (!f || f + 1 >= end) goto done;
+            memcpy(clean + un, q, (size_t)(f - q) + 1);
+            un += (size_t)(f - q) + 1;
+            if (f[1] == 0) {
+                q = f + 2;
+                continue;
+            }
+            un--;
+            p = (size_t)(f - src);
+            break;
+        }
+        memset(clean + un, 0, PAD);
+        a.base = clean;
+        a.length = un;
+        if (un < 1) goto done;
+        if ((a.ss == 0 ? (ah ? dc_refine(&a) : dc_first(&a)) : (ah ? ac_refine(&a) : ac_first(&a)))) goto done;
+    }
+    for (int c = 0; c < nc; c++)
+        for (int k = 0; k < 64; k++)
+            if (known[c][k] != 0) goto done;
+    status = emit(j, reduced, rect, out, coef);
+done:
+    for (int i = 0; i < 3; i++) {
+        free(coef[i]);
+        free(mask[i]);
+    }
+    free(clean);
+    return status;
+}
+
 /* Returns 0 when `out` holds the rectangle, -1 when libjpeg must decode. */
 int pixstride_jpeg_fast(const unsigned char *src, size_t n, int shrink, const int *source,
                         const int *rect, int bands, unsigned char *out, size_t capacity) {
-    if (shrink != 2 && shrink != 4 && shrink != 8) return -1;
+    if (shrink != 1 && shrink != 2 && shrink != 4 && shrink != 8) return -1;
     if (n < 4 || src[0] != 0xFF || src[1] != 0xD8) return -1;
     Job *j = malloc(sizeof *j);
     if (!j) return -1;
     int status = -1, id[3], td[3], ta[3], have_q[4] = {0}, have_dc[2] = {0}, have_ac[2] = {0};
     uint8_t *clean = NULL;
     const uint8_t *scan = NULL;
+    PTable *tables = NULL;
+    int multi = 0;
     j->nc = j->width = j->height = 0;
     positions();
     for (size_t p = 2;;) {
@@ -644,7 +1145,9 @@ int pixstride_jpeg_fast(const unsigned char *src, size_t n, int shrink, const in
         if (len < 2 || p + 2 + len > n) goto done;
         const uint8_t *s = src + p + 4;
         const size_t sl = len - 2;
-        if (m == 0xC0) {
+        if (m == 0xC0 || m == 0xC2) {
+            multi = m == 0xC2;
+            if (multi && !(tables = calloc(8, sizeof *tables))) goto done;
             if (sl < 6 || s[0] != 8 || j->width) goto done;
             j->height = (s[1] << 8) | s[2];
             j->width = (s[3] << 8) | s[4];
@@ -666,9 +1169,13 @@ int pixstride_jpeg_fast(const unsigned char *src, size_t n, int shrink, const in
                 const int tc = q[0] >> 4, th = q[0] & 15;
                 int count = 0;
                 for (int i = 0; i < 16; i++) count += q[1 + i];
-                if (tc > 1 || th > 1 || count > 256 || e - q < 17 + count) goto done;
-                if (build(tc ? &j->ac[th] : &j->dc[th], q + 1, q + 17, count, tc, shrink == 8)) goto done;
-                (tc ? have_ac : have_dc)[th] = 1;
+                if (tc > 1 || th > (multi ? 3 : 1) || count > 256 || e - q < 17 + count) goto done;
+                if (multi) {
+                    if (pbuild(&tables[tc * 4 + th], q + 1, q + 17, count)) goto done;
+                } else {
+                    if (build(tc ? &j->ac[th] : &j->dc[th], q + 1, q + 17, count, tc, shrink == 8)) goto done;
+                    (tc ? have_ac : have_dc)[th] = 1;
+                }
                 q += 17 + count;
             }
         } else if (m == 0xDB) {
@@ -680,8 +1187,20 @@ int pixstride_jpeg_fast(const unsigned char *src, size_t n, int shrink, const in
                 have_q[t] = 1;
                 q += 65;
             }
+        } else if (m == 0xDA && multi) {
+            for (int i = 0; i < j->nc; i++)
+                if (!have_q[j->tq[i]]) goto done;
+            const int scale = 8 / shrink, ow = j->width / shrink, oh = j->height / shrink;
+            if (rect[0] < 0 || rect[1] < 0 || rect[2] < 1 || rect[3] < 1 || rect[2] > ow || rect[3] > oh ||
+                rect[0] > ow - rect[2] || rect[1] > oh - rect[3] ||
+                (size_t)rect[2] * rect[3] * bands != capacity)
+                goto done;
+            status = progressive(j, tables, src, n, p, id, scale, rect, out);
+            goto done;
         } else if (m == 0xDA) {
             const int nc = j->nc;
+            /* At full size libjpeg's own transform is the faster one. */
+            if (shrink == 1) goto done;
             if (!j->width || sl != 4 + 2 * (size_t)nc || s[0] != nc) goto done;
             for (int i = 0; i < nc; i++) {
                 td[i] = s[2 + 2 * i] >> 4;
@@ -702,8 +1221,8 @@ int pixstride_jpeg_fast(const unsigned char *src, size_t n, int shrink, const in
             if (sl >= 7 && !memcmp(s, "JFIF", 5) && s[5] != 1 && s[5] != 2) goto done;
         } else if (m == 0xEE) {
             goto done; /* Adobe: the colour transform is libjpeg's to read */
-        } else if (m < 0xE0 && m != 0xFE) {
-            goto done;
+        } else if (!(m >= 0xE1 && m <= 0xEF && m != 0xEE) && m != 0xFE) {
+            goto done; /* fill bytes and every other marker: libjpeg's to read */
         }
         p += 2 + len;
     }
@@ -769,6 +1288,7 @@ int pixstride_jpeg_fast(const unsigned char *src, size_t n, int shrink, const in
     }
 done:
     free(clean);
+    free(tables);
     free(j);
     return status ? -1 : 0;
 }

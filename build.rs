@@ -23,6 +23,9 @@ fn main() {
                 .includes(jpeg.include_paths)
                 .file(file)
                 .file(fast)
+                // The decoder declines a file whose terms exceed 32 bits, after
+                // having computed with them.
+                .flag_if_supported("-fwrapv")
                 .compile("pixstride_jpeg_region");
             pkg_config::probe_library("libjpeg").expect("cannot link discovered JPEG SDK");
             println!("cargo:rustc-cfg=pixstride_jpeg_region");
