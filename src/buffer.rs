@@ -5,6 +5,23 @@ use std::{
     ptr::NonNull,
 };
 const MAX_BUFFER: usize = 512 * 1024 * 1024;
+/// A vector of `len` zero bytes that the allocator hands over as zeroed
+/// memory, without writing it when the pages are new. None when it has none.
+#[cfg(feature = "native-codecs")]
+pub(crate) fn zeroed(len: usize) -> Option<Vec<u8>> {
+    if len == 0 {
+        return Some(Vec::new());
+    }
+    let layout = Layout::array::<u8>(len).ok()?;
+    // SAFETY: the layout has a nonzero size and byte alignment. A block that
+    // is not null holds len initialized bytes, which a Vec of that length and
+    // capacity may own and later free with the same layout.
+    unsafe {
+        let block = alloc_zeroed(layout);
+        (!block.is_null()).then(|| Vec::from_raw_parts(block, len, len))
+    }
+}
+
 pub struct Buffer {
     ptr: NonNull<u8>,
     len: usize,

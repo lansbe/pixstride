@@ -144,10 +144,7 @@ pub(super) fn try_process(
     if decoded.dimensions != [width as i32, height as i32] || decoded.pixels.len() != count {
         return Err("inconsistent PNG indices");
     }
-    let mut body = Vec::new();
-    body.try_reserve_exact(size)
-        .map_err(|_| "BMP allocation failed")?;
-    body.resize(size, 0);
+    let mut body = crate::zeroed(size).ok_or("BMP allocation failed")?;
     body[..2].copy_from_slice(b"BM");
     for (at, value) in [
         (2, size),

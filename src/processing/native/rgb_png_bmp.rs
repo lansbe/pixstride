@@ -68,10 +68,7 @@ pub(super) fn try_process(
     {
         return Err("inconsistent PNG RGB rows");
     }
-    let mut body = Vec::new();
-    body.try_reserve_exact(length)
-        .map_err(|_| "BMP allocation failed")?;
-    body.resize(length, 0);
+    let mut body = crate::zeroed(length).ok_or("BMP allocation failed")?;
     body[..54].copy_from_slice(&crate::image::bmp_header(width, height, length));
     let half_turn = request.options.rotation == Rotation::R180;
     let horizontal = request.options.flip_horizontal ^ half_turn;

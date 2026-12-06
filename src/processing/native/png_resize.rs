@@ -154,11 +154,7 @@ pub(super) fn resize(
     )
     .map_err(|_| "invalid alpha resize input")?;
     let len = target[0] as usize * target[1] as usize * 4;
-    let mut output = Vec::new();
-    output
-        .try_reserve_exact(len)
-        .map_err(|_| "alpha resize allocation failed")?;
-    output.resize(len, 0);
+    let output = crate::zeroed(len).ok_or("alpha resize allocation failed")?;
     let mut output =
         Image::from_vec_u8(target[0] as u32, target[1] as u32, output, PixelType::U8x4)
             .map_err(|_| "invalid alpha resize output")?;

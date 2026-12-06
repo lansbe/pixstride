@@ -116,11 +116,7 @@ fn response_frame(
     if size > limit as u64 {
         return Err("native frame exceeds limit");
     }
-    let mut bytes = Vec::new();
-    bytes
-        .try_reserve_exact(size as usize)
-        .map_err(|_| "native frame allocation failed")?;
-    bytes.resize(size as usize, 0);
+    let mut bytes = crate::zeroed(size as usize).ok_or("native frame allocation failed")?;
     read_exact(pipe, &mut bytes, deadline)?;
     if borrowed {
         write_all(input, &mut [IoSlice::new(RESPONSE_ACK)], deadline)?;

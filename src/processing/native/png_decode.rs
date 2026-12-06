@@ -250,11 +250,7 @@ fn decode_raster(
             }
         }
         source_id = reach.map(|(_, id)| id);
-        let mut pixels = Vec::new();
-        pixels
-            .try_reserve_exact(expected)
-            .map_err(|_| "PNG decode allocation failed")?;
-        pixels.resize(expected, 0);
+        let mut pixels = crate::zeroed(expected).ok_or("PNG decode allocation failed")?;
         let output = reader
             .next_frame(&mut pixels)
             .map_err(|_| "PNG frame decode failed")?;

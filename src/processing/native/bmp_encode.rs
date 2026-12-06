@@ -75,12 +75,7 @@ pub(super) fn save(image: &VipsImage) -> Result<Vec<u8>, Error> {
 }
 
 fn output_buffer(length: usize) -> Result<Vec<u8>, Error> {
-    let mut bytes = Vec::new();
-    bytes
-        .try_reserve_exact(length)
-        .map_err(|_| "BMP allocation failed")?;
-    bytes.resize(length, 0);
-    Ok(bytes)
+    crate::zeroed(length).ok_or("BMP allocation failed")
 }
 
 fn write_strips(image: &VipsImage, output: &mut [u8], stride: usize) -> Result<(), Error> {

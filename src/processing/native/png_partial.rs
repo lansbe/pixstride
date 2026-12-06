@@ -11,23 +11,6 @@ const PARTIAL: usize = 1 << 20;
 /// This reader's mark on the sources it has accepted in full.
 const READER: u64 = 0x504e_4721;
 
-/// A raster of zeros that the system hands over without writing it.
-fn zeroed(len: usize) -> Result<Vec<u8>, Error> {
-    let layout = std::alloc::Layout::array::<u8>(len).map_err(|_| "PNG raster exceeds limit")?;
-    if len == 0 {
-        return Ok(Vec::new());
-    }
-    // SAFETY: the layout has a nonzero size and byte alignment; the block is
-    // len initialized bytes that a Vec of that length and capacity may own.
-    unsafe {
-        let block = std::alloc::alloc_zeroed(layout);
-        if block.is_null() {
-            return Err("PNG decode allocation failed");
-        }
-        Ok(Vec::from_raw_parts(block, len, len))
-    }
-}
-
 /// Source rows that a resize followed by a crop anchored above the bottom
 /// edge can still reach: the rows under the kept area and the resampling
 /// support around them, with a margin. None when the request keeps the whole
@@ -97,7 +80,7 @@ pub(super) fn read(
     [width, height]: [usize; 2],
     rows: usize,
 ) -> Result<Vec<u8>, Error> {
-    let mut pixels = zeroed(width * height)?;
+    let mut pixels = crate::zeroed(width * height).ok_or("PNG decode allocation failed")?;
     for target in pixels.chunks_exact_mut(width).take(rows) {
         let row = reader
             .next_row()
