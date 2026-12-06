@@ -1,0 +1,15 @@
+v3-4k-output
+v3-s5-oriented-jpeg-mirror-resize-4
+v3-s5-oriented-jpeg-sharpen-4
+v3-s5-photo-avif-rotated-resize-4
+v3-s5-photo-avif-sharpen-4
+v3-s5-photo-jpeg-blur-4
+v3-s5-photo-jpeg-force-4
+v3-s5-photo-tiff-force-4
+v3-s6-oriented-jpeg-mirror-resize-4
+v3-s6-oriented-jpeg-sharpen-4
+v3-s6-photo-avif-rotated-resize-4
+v3-s6-photo-avif-sharpen-4
+v3-s6-photo-jpeg-blur-4
+v3-s6-photo-jpeg-force-4
+v3-s6-photo-tiff-force-4
