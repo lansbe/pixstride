@@ -8,7 +8,7 @@ use libvips::{
 // For large rasters the bounded libvips strip buffers cost less than a second
 // full RGB(A) frame. Small images retain the lower-overhead packed export.
 const STREAM_THRESHOLD: usize = 2 * 1024 * 1024;
-const ALPHA_OFFSET: usize = 14 + 124;
+pub(super) const ALPHA_OFFSET: usize = 14 + 124;
 
 pub(super) fn save(image: &VipsImage) -> Result<Vec<u8>, Error> {
     if let Some(bytes) = super::bmp_gray::try_save(image)? {
@@ -44,19 +44,7 @@ pub(super) fn save(image: &VipsImage) -> Result<Vec<u8>, Error> {
         .filter(|n| *n <= crate::MAX_FILE)
         .ok_or("native output exceeds limit")?;
     let mut bytes = output_buffer(length)?;
-    bytes[..2].copy_from_slice(b"BM");
-    bytes[2..6].copy_from_slice(&(length as u32).to_le_bytes());
-    bytes[10..14].copy_from_slice(&(ALPHA_OFFSET as u32).to_le_bytes());
-    bytes[14..18].copy_from_slice(&124u32.to_le_bytes());
-    bytes[18..22].copy_from_slice(&(width as u32).to_le_bytes());
-    bytes[22..26].copy_from_slice(&(height as u32).to_le_bytes());
-    bytes[26..28].copy_from_slice(&1u16.to_le_bytes());
-    bytes[28..30].copy_from_slice(&32u16.to_le_bytes());
-    bytes[30..34].copy_from_slice(&3u32.to_le_bytes());
-    bytes[34..38].copy_from_slice(&(raster as u32).to_le_bytes());
-    bytes[54..70].copy_from_slice(&crate::image::BMP_ALPHA_MASKS);
-    bytes[70..74].copy_from_slice(b"BGRs");
-    bytes[122..126].copy_from_slice(&4u32.to_le_bytes());
+    alpha_header(&mut bytes, width, height);
     if raster >= STREAM_THRESHOLD {
         write_strips(&image, &mut bytes[ALPHA_OFFSET..], stride)?;
         return Ok(bytes);
@@ -72,6 +60,26 @@ pub(super) fn save(image: &VipsImage) -> Result<Vec<u8>, Error> {
         }
     }
     Ok(bytes)
+}
+
+/// The 138-byte header of a 32-bit BMP with an alpha mask, for a buffer
+/// that holds the complete zeroed file.
+pub(super) fn alpha_header(bytes: &mut [u8], width: usize, height: usize) {
+    let length = bytes.len();
+    let raster = length - ALPHA_OFFSET;
+    bytes[..2].copy_from_slice(b"BM");
+    bytes[2..6].copy_from_slice(&(length as u32).to_le_bytes());
+    bytes[10..14].copy_from_slice(&(ALPHA_OFFSET as u32).to_le_bytes());
+    bytes[14..18].copy_from_slice(&124u32.to_le_bytes());
+    bytes[18..22].copy_from_slice(&(width as u32).to_le_bytes());
+    bytes[22..26].copy_from_slice(&(height as u32).to_le_bytes());
+    bytes[26..28].copy_from_slice(&1u16.to_le_bytes());
+    bytes[28..30].copy_from_slice(&32u16.to_le_bytes());
+    bytes[30..34].copy_from_slice(&3u32.to_le_bytes());
+    bytes[34..38].copy_from_slice(&(raster as u32).to_le_bytes());
+    bytes[54..70].copy_from_slice(&crate::image::BMP_ALPHA_MASKS);
+    bytes[70..74].copy_from_slice(b"BGRs");
+    bytes[122..126].copy_from_slice(&4u32.to_le_bytes());
 }
 
 fn output_buffer(length: usize) -> Result<Vec<u8>, Error> {

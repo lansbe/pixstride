@@ -8,7 +8,9 @@ use crate::{
 
 const OFFSET: usize = 1078;
 
-pub(super) fn eligible(r: &Request, mark: &[u8]) -> bool {
+/// A BMP response whose samples are the stored ones: no resize, colour
+/// management, padding, watermark, effect or byte target is asked for.
+pub(super) fn untouched(r: &Request, mark: &[u8]) -> bool {
     let (o, e) = (&r.options, &r.extra);
     r.format == Some(OutputFormat::Bmp)
         && r.strip_metadata
@@ -26,8 +28,6 @@ pub(super) fn eligible(r: &Request, mark: &[u8]) -> bool {
         && o.width == 0
         && o.height == 0
         && !o.enlarge
-        && o.crop.is_none()
-        && e.crop_size.is_none()
         && o.padding == Default::default()
         && o.background.is_none()
         && o.watermark.is_none()
@@ -44,6 +44,13 @@ pub(super) fn eligible(r: &Request, mark: &[u8]) -> bool {
         && !e.enforce_thumbnail
         && e.max_bytes == 0
         && r.effects == Default::default()
+}
+
+pub(super) fn eligible(r: &Request, mark: &[u8]) -> bool {
+    let o = &r.options;
+    untouched(r, mark)
+        && o.crop.is_none()
+        && r.extra.crop_size.is_none()
         && (o.rotation != Rotation::R0 || o.flip_horizontal || o.flip_vertical)
 }
 

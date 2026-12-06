@@ -43,6 +43,8 @@ mod pipe;
 #[cfg(feature = "native-codecs")]
 mod png_crop;
 #[cfg(feature = "native-codecs")]
+mod png_crop_bmp;
+#[cfg(feature = "native-codecs")]
 mod png_decode;
 #[cfg(feature = "native-codecs")]
 mod png_gray16;

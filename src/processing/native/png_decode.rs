@@ -331,7 +331,7 @@ pub(super) fn static_source(data: &[u8], r: &Request) -> Result<Option<VipsImage
     }))
 }
 
-fn bare_chunks(data: &[u8]) -> Result<bool, Error> {
+pub(super) fn bare_chunks(data: &[u8]) -> Result<bool, Error> {
     let mut at = 8;
     loop {
         let Some(header) = data.get(at..at + 8) else {
@@ -359,44 +359,15 @@ pub(super) fn crop_source(
     data: &[u8],
     r: &Request,
 ) -> Result<Option<super::engine::Prepared>, Error> {
-    use crate::request::OutputFormat;
-    let Some(crop) = r.options.crop else {
+    let Some(super::png_crop::Window {
+        source,
+        rect,
+        selected,
+        bands,
+    }) = super::png_crop::window(data, r)?
+    else {
         return Ok(None);
     };
-    if !r.strip_metadata
-        || !r.strip_color_profile
-        || r.extra.keep_copyright
-        || r.extra.preserve_hdr
-        || r.extra.raw
-        || r.extra.enforce_thumbnail
-        || r.extra.skip.contains(&OutputFormat::Png)
-        || r.effects.trim.is_some()
-        || r.extra.crop_smart
-        || !data.starts_with(b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR")
-        || (data.get(24) != Some(&8) && data.get(24..26) != Some(&[16, 0]))
-        || data.get(26..29) != Some(&[0, 0, 0])
-    {
-        return Ok(None);
-    }
-    let bands = match data[25] {
-        0 => 1,
-        2 | 3 => 3,
-        4 => 2,
-        6 => 4,
-        _ => return Ok(None),
-    };
-    let width = i32::from_be_bytes(data[16..20].try_into().unwrap());
-    let height = i32::from_be_bytes(data[20..24].try_into().unwrap());
-    super::engine::checked(width, height)?;
-    let source = [width, height];
-    let full = i64::from(width) * i64::from(height);
-    if full * bands < 1024 * 1024 {
-        return Ok(None);
-    }
-    let (rect, selected) = super::geometry::stored_crop(source, r, crop.gravity)?;
-    if i64::from(selected[0]) * i64::from(selected[1]) > full / 2 || !bare_chunks(data)? {
-        return Ok(None);
-    }
     let window = rect.map(|i| i as usize);
     let decoded = if let Some(pixels) = super::png_crop::direct_crop(data, r, source, window)? {
         Decoded {
