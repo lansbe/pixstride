@@ -21,7 +21,7 @@ jobs:
           - arch: arm64
             runner: ubuntu-24.04-arm
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 60
+    timeout-minutes: 80
     env:
       IMGPROXY: docker.io/darthsim/imgproxy:v4.0.26@sha256:f7011ddaba504ef0db94c6c7259568c8b58ae1031405397838afd6be7f079164
       SOURCE_RUN: '47646651122'
@@ -54,6 +54,15 @@ jobs:
             --seconds "$(cat .github/noise-lab/seconds)"
           { grep -m1 'model name' /proc/cpuinfo || true; nproc; uname -r; } > "$RUNNER_TEMP/noise/cpu.txt"
           ps -eo pid,psr,pcpu,cputime,cgroup:60,comm --sort=-cputime | head -40 > "$RUNNER_TEMP/noise/ps.txt"
+      - name: Host activity
+        if: always()
+        run: |
+          mkdir -p "$RUNNER_TEMP/noise"
+          systemctl list-timers --all --no-pager > "$RUNNER_TEMP/noise/timers.txt" || true
+          sudo journalctl -b --no-pager -o short-monotonic | tail -n 1500 > "$RUNNER_TEMP/noise/journal.txt" || true
+          cat /proc/uptime > "$RUNNER_TEMP/noise/uptime.txt"
+          date -u +%H:%M:%S >> "$RUNNER_TEMP/noise/uptime.txt"
+          ps -eo pid,psr,pcpu,cputime,lstart,cgroup:60,args --sort=-cputime | head -60 > "$RUNNER_TEMP/noise/ps-end.txt" || true
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:

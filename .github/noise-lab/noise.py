@@ -21,7 +21,7 @@ def per_cpu():
         if line.startswith('cpu') and line[3].isdigit():
             f = line.split()
             v = list(map(int, f[1:9]))
-            out[int(f[0][3:])] = (sum(v) - v[3] - v[4], v[7])
+            out[int(f[0][3:])] = (sum(v) - v[3] - v[4], v[7], v[5] + v[6])
     return out
 
 
@@ -143,12 +143,16 @@ def loop(phase, seconds, probe, others, path, sampler, out, cpus):
             ev = open_event
             open_event = None
             ev['median_ms'] = round(statistics.median(recent), 1)
-            ev['others_cpu_ms'] = {o['label']: round((usage(o) - ev.pop('others')[o['label']]) / 1e3, 1) for o in others}
+            base = ev.pop('others')
+            ev['others_cpu_ms'] = {o['label']: round((usage(o) - base[o['label']]) / 1e3, 1) for o in others}
+            ev['uptime_s'] = float(open('/proc/uptime').read().split()[0])
+            ev['clock'] = time.strftime('%H:%M:%S', time.gmtime())
             if w:
                 (t0, c0, p0), (t1, c1, p1) = w
                 ev['window_s'] = round(t1 - t0, 2)
                 ev['cpu_busy_ms'] = {c: round((c1[c][0] - c0[c][0]) * 1000 / hz) for c in c1}
                 ev['cpu_steal_ms'] = {c: round((c1[c][1] - c0[c][1]) * 1000 / hz) for c in c1}
+                ev['cpu_irq_ms'] = {c: round((c1[c][2] - c0[c][2]) * 1000 / hz) for c in c1}
                 top = sorted(((p1[p][1] - p0.get(p, (0, 0, 0))[1], p) for p in p1), reverse=True)[:10]
                 ev['top'] = [dict(pid=p, comm=p1[p][0], ms=round(d * 1000 / hz), last_cpu=p1[p][2], group=group_of(p))
                              for d, p in top if d > 0]
@@ -164,14 +168,46 @@ def loop(phase, seconds, probe, others, path, sampler, out, cpus):
 
 
 def confine(client):
-    units = [l.split()[0] for l in sh('systemctl', 'list-units', '--type=service', '--state=running',
-                                      '--plain', '--no-legend').splitlines() if l.strip()]
+    units = set()
+    for args in (('list-units', '--type=service', '--all'), ('list-timers', '--all')):
+        for l in sh('systemctl', *args, '--plain', '--no-legend').splitlines():
+            units |= {w for w in l.split() if w.endswith('.service')}
     done = []
-    for unit in ['user.slice'] + units:
+    for unit in ['user.slice'] + sorted(units):
         r = subprocess.run(['sudo', 'systemctl', 'set-property', '--runtime', unit, 'AllowedCPUs=' + client],
                            capture_output=True, text=True)
         done.append((unit, r.returncode, r.stderr.strip()[:80]))
+    mask = format(sum(1 << int(c) for c in client.split(',')), 'x')
+    r = subprocess.run(['sudo', 'sh', '-c', f'echo {mask} > /sys/devices/virtual/workqueue/cpumask'],
+                       capture_output=True, text=True)
+    done.append(('workqueue', r.returncode, r.stderr.strip()[:80]))
+    moved = 0
+    for irq in os.listdir('/proc/irq'):
+        if irq.isdigit():
+            r = subprocess.run(['sudo', 'sh', '-c', f'echo {client} > /proc/irq/{irq}/smp_affinity_list'],
+                               capture_output=True, text=True)
+            moved += r.returncode == 0
+    done.append(('irqs moved', moved, ''))
     return done
+
+
+class Churn(threading.Thread):
+    """Start and remove an idle container on the service processors, as a campaign does between cases."""
+
+    def __init__(self, image, fixtures, cpus):
+        super().__init__(daemon=True)
+        self.args, self.stop, self.count = (image, fixtures, cpus), False, 0
+
+    def run(self):
+        while not self.stop:
+            try:
+                server = start(f'churn-{self.count}', 'pixstride_default', *self.args)
+                R.request(server['port'], '/health')
+                subprocess.run(['docker', 'rm', '-f', server['name']], capture_output=True)
+                self.count += 1
+            except Exception:
+                pass
+            time.sleep(12)
 
 
 def allowed(cpus):
@@ -228,10 +264,15 @@ def main():
     events = open(out / 'events.jsonl', 'a')
     try:
         summary['phases'].append(loop('open', a.seconds, probe, others, path, sampler, events, cpus))
+        churn = Churn(a.probe, a.fixtures, cpus)
+        churn.start()
+        summary['phases'].append(loop('churn', a.seconds, probe, others, path, sampler, events, cpus))
         summary['confine'] = confine(','.join(map(str, client)))
         time.sleep(2)
         summary['allowed_after'] = allowed(cpus)
-        summary['phases'].append(loop('confined', a.seconds, probe, others, path, sampler, events, cpus))
+        summary['phases'].append(loop('confined-churn', a.seconds, probe, others, path, sampler, events, cpus))
+        churn.stop = True
+        summary['churned'] = churn.count
     finally:
         sampler.stop = True
         (out / 'summary.json').write_text(json.dumps(summary, indent=1))
