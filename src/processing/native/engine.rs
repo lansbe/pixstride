@@ -122,7 +122,7 @@ pub(super) fn initialize() -> Result<(), Error> {
         Vips::cache_set_max(0);
         Vips::cache_set_max_mem(0);
         Vips::cache_set_max_files(0);
-        Vips::concurrency_set(1);
+        Vips::concurrency_set(2);
         Ok(())
     })
 }
