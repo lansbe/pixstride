@@ -2,14 +2,24 @@
 
 V4 is a catalog of 25,000 signed HTTP image requests for comparing Pixstride with open-source imgproxy 4.0.26. Each request can be served by both with the same URL. V4 adds to [V3](BENCHMARKS_V3.md) and replaces nothing: the V3 catalog, fixtures, scripts, thresholds and results are unchanged.
 
-## Status: not yet run
+## Status: runnable, not yet run
 
-No V4 campaign has been collected and this document claims no result. What exists is the catalog, the fixture recipes and a validator. Before a campaign, these are still missing:
+No V4 request has been sent to imgproxy or to Pixstride, no V4 workflow run has started, and this document claims no result.
 
-- **Corpus.** The fixtures have not been generated at full size. Only the 220 fixtures of at most 1.1 megapixels were written, twice with identical bytes, using a synthetic stand-in for the two upstream photos. The six pixel-limit fixtures and scales 2 to 5 have never been written, so no corpus checksum exists.
-- **Reference preflight.** No V4 request has been sent to imgproxy or to Pixstride. Response dimensions come from a model of the resize plan (see [Validation](#validation)). A preflight equivalent to `scripts/benchmark_v3_reference.py` must confirm every request on imgproxy 4.0.26 first. Requests that either server refuses have to be replaced then.
-- **Runner and pins.** There is no V4 runner, report or `benchmarks/versions-v4.json`. The V3 collector only knows the MIME types of JPEG, PNG, WebP, BMP and AVIF. `MIMES` and `PIL_FORMATS` in `scripts/benchmark_v4_catalog.py` add GIF and TIFF for a V4 collector.
-- **Repository allowlist.** `.gitignore` lists public files one by one. `BENCHMARKS_V4.md` and `benchmarks/cases-v4.json` need their two lines there before they can be committed.
+What exists:
+
+- **Catalog, fixture recipes and validator.** `scripts/benchmark_v4_catalog.py`, `scripts/benchmark_v4_fixtures.py`, `scripts/benchmark_v4_check.py` and the lock `benchmarks/cases-v4.json`.
+- **Pins.** `benchmarks/versions-v4.json` pins imgproxy 4.0.26 and Pixstride 0.9.0 by image digest, Pillow 13.0.0 and the catalog lock. It has no `corpus_sha256` yet.
+- **Collector.** `scripts/benchmark_v4.py` runs the V3 protocol 3.2 collector on the V4 catalog. `scripts/benchmark_v4_binding.py` executes private copies of the V3 modules with the V4 catalog, pins and MIME tables, GIF and TIFF included. No V3 or V2 file is changed. `scripts/benchmark_v4_candidate.py` binds an unreleased build to the same pins.
+- **Reference preflight.** `scripts/benchmark_v4_reference.py` sends requests to warm servers, untimed, and lists every refused or mismatching workload.
+- **Report.** `scripts/benchmark_v4_report.py` scores both rules of [Qualification](#qualification).
+- **Workflow.** `.github/workflows/benchmark-v4.yml`, planned by `scripts/benchmark_v4_plan.py`. See [Run](#run).
+
+What has never been run:
+
+- **Corpus.** The fixtures have not been generated at full size. Only the 220 fixtures of at most 1.1 megapixels were written, twice with identical bytes, using a synthetic stand-in for the two upstream photos. The six pixel-limit fixtures and scales 2 to 5 have never been written, so no corpus checksum exists. Until one is pinned, measure mode and timed runs of unreleased builds refuse to start.
+- **Reference preflight.** Response dimensions come from a model of the resize plan (see [Validation](#validation)). The preflight must confirm every request on imgproxy 4.0.26 first. Requests that either server refuses have to be replaced then.
+- **Containers, cgroups and GitHub Actions.** The collector, the preflight and the report were exercised on macOS only, against stand-in HTTP services and synthetic shards. None has run against a container or a cgroup. GitHub has never loaded the workflow file, and no pinned image was pulled.
 
 ## How V4 differs from V3
 
@@ -96,6 +106,8 @@ Two rules can be reported from the same measurements:
 - **Strict win.** Pixstride wins a workload when it is better than imgproxy on CPU time, peak RAM, HTTP p50 and HTTP p95 in every paired comparison, with pixels inside the budget. Any tie or loss in one comparison loses the workload.
 - **Protocol 3.2 margins.** The [V3 thresholds](BENCHMARKS_V3.md#resource-qualification-in-protocol-32) apply unchanged: CPU time and peak RAM each at least 25% lower, p50 and p95 strictly faster, swap and disk I/O at least 25% lower or zero on both.
 
+A paired comparison is one architecture, one Pixstride mode (default or forced-native routing) and one repetition: twelve per workload in a campaign, four in a pilot. A workload that passes protocol 3.2 is always a strict win. The report gives both counts, the loss reasons of each rule, and both rules by output format, scale, category, source container, family and source kind. The workflow asks for the V3 campaign target under protocol 3.2: 95%, which is 23,750 of 25,000 workloads, jointly and on each of the seven metrics. The strict rule is reported as a count, without a target.
+
 ## Generate and validate
 
 ```sh
@@ -105,7 +117,47 @@ python3 scripts/benchmark_v4_fixtures.py --output <corpus> --cache <downloads>  
 python3 scripts/benchmark_v4_fixtures.py --output <corpus> --check
 ```
 
+`benchmark_v4_check.py` also checks `benchmarks/versions-v4.json` and the workflow (see [Validation](#validation)).
+
 The fixture generator downloads nothing new. It reuses the two pinned photos that V3 downloads, with other crops, sizes and encodings, and synthesizes the rest. Generating the corpus decodes and encodes about 600 megapixels, so it is a heavy job.
+
+## Run
+
+`.github/workflows/benchmark-v4.yml` starts from `workflow_dispatch`, with the inputs `mode` and `candidate`, or from a tag. A dispatch needs the workflow file on the default branch. A tag runs the commit it points to. With `candidate`, both native images are built from that commit and used in place of Pixstride 0.9.0.
+
+| Mode | Tags | What runs |
+|---|---|---|
+| `preflight` | `benchmark-v4-preflight-*`, `benchmark-v4-candidate-preflight-*` | Generates the corpus and prints its SHA-256 in the run summary. Then sends all 25,000 requests, untimed, to imgproxy and to both Pixstride modes on warm servers: 20 jobs, ten groups of 25 shards on each architecture. The artifact `v4-reference-contracts` lists every refused or mismatching workload. The run fails while that list is not empty. |
+| `pilot` | `benchmark-v4-pilot-*`, `benchmark-v4-candidate-pilot-*` | The twelve workloads of the lock's `pilot` list, as shard 0, once on each architecture, with the full timed protocol. Never qualifies. |
+| `measure` | `benchmark-v4-measure-*`, `benchmark-v4-candidate-measure-*` | 250 shards on 2 architectures, 3 repetitions: 1,500 jobs of 100 workloads, 10,800,000 timed responses when complete. |
+
+One job matrix holds at most 256 jobs, so each architecture and repetition is a job of its own with one entry per shard. The six jobs share their steps through a YAML anchor and run three shards at a time each. Runners, service limits, swap allowance, warmups, batches, engine order and the seven metrics are those of the V3 workflow.
+
+The order of a first campaign:
+
+1. Run `preflight`. Correct the catalog and repeat until no workload is listed. A catalog change needs `scripts/benchmark_v4_catalog.py --write` and the new `catalog_sha256` in `benchmarks/versions-v4.json`.
+2. Pin the corpus checksum that the last preflight printed: add `corpus_sha256` to `benchmarks/versions-v4.json`, or run `scripts/benchmark_v4_plan.py pin` on the `manifest.json` of the artifact `v4-corpus-manifest`. Commit it.
+3. Run `pilot`, then `measure`. Both refuse a corpus that differs from the pin. `measure` and every timed run of an unreleased build also refuse a missing pin.
+
+```sh
+gh workflow run benchmark-v4.yml -f mode=preflight -f candidate=false
+git tag benchmark-v4-preflight-1 && git push origin benchmark-v4-preflight-1    # the same, for a commit off the default branch
+```
+
+The scripts also run one at a time on native Linux with Docker, cgroup v2 and Pillow 13.0.0:
+
+```sh
+python3 scripts/benchmark_v4_reference.py run --fixtures <corpus> --shards 7 --output shard-7.json.gz    # imgproxy alone, one shard
+python3 scripts/benchmark_v4_reference.py run --fixtures <corpus> --shards 0-24 --output group-0.json.gz \
+    --engine imgproxy --engine pixstride_default --engine pixstride_native
+python3 scripts/benchmark_v4_reference.py merge --reports <files> --output contracts.json --markdown contracts.md
+python3 scripts/benchmark_v4.py --fixtures <corpus> --mode pilot --shard-index 0 --output report.json
+python3 scripts/benchmark_v4.py --fixtures <corpus> --mode measure --shard-index 17 --repetition 2 --output report.json
+python3 scripts/benchmark_v4_report.py --pilot --reports <amd64 report> <arm64 report> --output result.json --markdown result.md
+python3 scripts/benchmark_v4_plan.py pin --manifest <corpus>/manifest.json
+```
+
+The preflight records, for every response, the HTTP status, the content type and the decoded size next to the declared one. Its verdict is the collector's own response check. `merge` needs every shard of each architecture it is given, or `--allow-partial`. `--case <id>` restricts the preflight or the collector to named workloads. A collector report made that way is marked `partial-shard` and the report script refuses it. On a host without Linux cgroups the preflight still runs, as a contract check only.
 
 ### Validation
 
@@ -117,6 +169,8 @@ The fixture generator downloads nothing new. It reuses the two pinned photos tha
 - Every option name against the imgproxy open-source option list, the Pro-only list, and the option matrix of `COMPATIBILITY.md`. All 45 open-source options are either used (28) or excluded with a reason (17).
 - Every declared response size against a re-implementation of Pixstride's resize plan (`scale.rs`, `geometry.rs`), which follows imgproxy. The same model reproduces the declared size of all 10,000 V3 workloads, which V3 campaigns have confirmed on imgproxy.
 - Output limits per format, Pixstride's resize admission budget, a 32,767-pixel bound on vector renders, the pixel budgets, the exact flag, the coverage cells and the feature list.
+- `benchmarks/versions-v4.json`: the V3 fields, both images pinned by tag and digest, the catalog lock, and a corpus checksum that is either a SHA-256 or absent.
+- The workflow: one collect job for each architecture and repetition on the right runner, all sharing the planned matrix of 250 shards and the same steps; preflight groups that partition the shards; actions pinned to commits; read-only permissions; dispatch and `benchmark-v4-*` tags as the only triggers.
 
 ## Not generated, not covered, and assumptions
 
@@ -140,3 +194,6 @@ The fixture generator downloads nothing new. It reuses the two pinned photos tha
 - Pixstride's filter, trim and vector-render budgets and both servers' processing timeouts are not modelled.
 - Pixel agreement is unknown for CMYK JPEG, the embedded ICC profile, 32-bit BMP alpha, 16-bit sources, GIF quantization and `svg-text`, which uses the generic `sans-serif` family and depends on the fonts in each image.
 - The catalog uses integer arithmetic and fixed tables only, with no randomness. It was generated on macOS only; identical output on Linux is expected, not tested.
+- The corpus is generated once per workflow run on `ubuntu-24.04`. That two runs give the same bytes at full size, as the 220 small fixtures did on macOS, is expected, not tested. A different checksum stops a pilot or a campaign before any measurement.
+- Both servers run under the V3 service limits: two CPUs, 1 GiB of memory and the default processing timeouts. Whether the pixel-limit and large-output workloads fit is unknown.
+- Time and storage are not estimated: corpus generation, the size of the corpus artifact that every job downloads, and the duration of 1,500 shard jobs.

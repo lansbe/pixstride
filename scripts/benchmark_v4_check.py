@@ -1,18 +1,22 @@
 #!/usr/bin/env python3
-"""Prove the V4 catalog contract: size, identity, disjointness from V3, option support and coverage."""
+"""Prove the V4 catalog contract: size, identity, disjointness from V3, option support, coverage, pins and workflow."""
 from collections import Counter, defaultdict
+import json
 from math import ceil, floor
 import re
 import sys
 from xml.etree import ElementTree
 
-from benchmark_fixtures import ROOT
+from benchmark_fixtures import PILLOW_VERSION, ROOT
 import benchmark_v2_catalog as v2
 import benchmark_v3_catalog as v3
 import benchmark_v4_catalog as v4
 
 PARSER = ROOT / 'src/network/request'
 COMPATIBILITY = ROOT / 'COMPATIBILITY.md'
+VERSIONS = ROOT / 'benchmarks/versions-v4.json'
+WORKFLOW = ROOT / '.github/workflows/benchmark-v4.yml'
+DOCUMENT = ROOT / 'BENCHMARKS_V4.md'
 # The public imgproxy documentation (docs.imgproxy.net/usage/processing, read on 2026-12-05):
 # every processing option without the Pro badge, with its aliases ...
 IMGPROXY_OSS = (
@@ -427,6 +431,63 @@ def grid(title, rows, columns, cell):
         print('  ' + str(row).ljust(10) + ''.join(str(cell(row, column)).rjust(7) for column in columns))
 
 
+def runner_checks(lock):
+    """The image pins and the workflow that runs the catalog. Returns two summary lines."""
+    import benchmark_v4_plan as plan
+    pins = json.loads(VERSIONS.read_text())
+    digest, own, reference = r'@sha256:[0-9a-f]{64}', pins.get('pixstride', {}), pins.get('imgproxy', {})
+    check(set(pins) - {'corpus_sha256'} == {'schema_version', 'pixstride', 'imgproxy', 'pillow', 'catalog_sha256'}
+          and pins['schema_version'] == 1 and pins['pillow'] == PILLOW_VERSION,
+          'versions-v4.json: fields, schema version or Pillow version differ from the V3 pins')
+    check(pins.get('catalog_sha256') == lock, 'versions-v4.json does not pin the catalog lock')
+    check(set(reference) == {'version', 'image'} and re.fullmatch(
+        r'docker\.io/darthsim/imgproxy:v' + re.escape(str(reference.get('version'))) + digest, str(reference.get('image'))),
+          'versions-v4.json: imgproxy is not pinned by version tag and digest')
+    check(f'imgproxy {reference.get("version")}' in DOCUMENT.read_text(), 'BENCHMARKS_V4.md names another imgproxy version')
+    check(set(own) == {'version', 'revision', 'published', 'image'} and own['published'] is True
+          and re.fullmatch(r'[0-9a-f]{40}', str(own['revision']))
+          and re.fullmatch(r'ghcr\.io/lansbe/pixstride:' + re.escape(str(own['version'])) + digest, str(own['image'])),
+          'versions-v4.json: Pixstride is not a published release pinned by version, revision and digest')
+    corpus = pins.get('corpus_sha256')
+    check('corpus_sha256' not in pins or (isinstance(corpus, str) and re.fullmatch(r'[0-9a-f]{64}', corpus)),
+          'versions-v4.json: corpus_sha256 must be a SHA-256, or absent until a preflight has produced it')
+
+    text = WORKFLOW.read_text()
+    jobs = re.findall(r'^  collect-(\w+)-r(\d):\n(?:    .*\n)*?    env:\n      ARCH: (\w+)\n      REPETITION: (\d)\n', text, re.M)
+    wanted = sorted((arch, str(rep), arch, str(rep)) for arch, _ in plan.ARCHES for rep in plan.REPETITIONS)
+    check(sorted(jobs) == wanted and len(re.findall(r'^  collect-', text, re.M)) == len(wanted),
+          'workflow: the collect jobs are not one per architecture and repetition', sorted(jobs))
+    check(all(re.search(rf'^  collect-{arch}-r\d:\n(?:    .*\n)*?    runs-on: {re.escape(runner)}\n', text, re.M)
+              for arch, runner in plan.ARCHES), 'workflow: a collect job runs on the wrong runner')
+    shards = plan.collect_matrix('measure')['shard']
+    check(shards == list(range(v4.SHARDS)) and len(shards) <= plan.MATRIX_LIMIT,
+          'workflow: the planned shard matrix differs from the catalog shards or exceeds one job matrix')
+    check(text.count('matrix: ${{ fromJSON(needs.corpus.outputs.shards) }}') == 1 and 'benchmark_v4_plan.py jobs' in text
+          and text.count('strategy: *collect-strategy') == text.count('steps: *collect-steps') == len(wanted) - 1,
+          'workflow: the collect jobs do not all share the planned shard matrix and the same steps')
+    check(plan.collect_matrix('pilot') == dict(shard=[0]) and plan.repetitions('pilot') == plan.repetitions('preflight') == [1]
+          and plan.repetitions('measure') == list(plan.REPETITIONS) == [1, 2, 3], 'workflow: pilot is not one shard, one repetition')
+    groups = plan.reference_matrix()['include']
+    for arch, _ in plan.ARCHES:
+        covered = [shard for row in groups if row['arch'] == arch
+                   for shard in range(int(row['shards'].split('-')[0]), int(row['shards'].split('-')[1]) + 1)]
+        check(covered == list(range(v4.SHARDS)), f'workflow: the {arch} preflight groups do not partition the shards')
+    check(len(groups) <= plan.MATRIX_LIMIT, 'workflow: too many preflight groups for one job matrix')
+    uses = re.findall(r'^\s*- uses: (\S+)', text, re.M)
+    check(uses and all(re.fullmatch(r'[\w./-]+@[0-9a-f]{40}', action) for action in uses),
+          'workflow: an action is not pinned to a commit', [a for a in uses if not re.fullmatch(r'[\w./-]+@[0-9a-f]{40}', a)])
+    check(re.search(r'^permissions:\n  contents: read\n', text, re.M) and text.count('permissions:') == 1
+          and 'secrets.' not in text, 'workflow: permissions are wider than contents: read')
+    check(re.search(r'^on:\n  workflow_dispatch:\n', text, re.M) and re.search(r"^  push:\n    tags: \['benchmark-v4-", text, re.M)
+          and not re.search(r'^  (pull_request|schedule|workflow_run)', text, re.M)
+          and re.search(r'options: \[preflight, pilot, measure\]', text),
+          'workflow: triggers are not workflow_dispatch (preflight, pilot, measure) and benchmark-v4-* tags')
+    return (f'imgproxy {reference.get("version")}, Pixstride {own.get("version")}, Pillow {pins.get("pillow")}, corpus checksum '
+            + (corpus if corpus else 'not pinned: measure mode and timed runs of unreleased builds are refused'),
+            f'{len(wanted)} collect jobs x {len(shards)} shards = {len(wanted) * len(shards)} measured shard jobs; '
+            f'{len(groups)} preflight groups; {len(set(uses))} pinned actions')
+
+
 def main():
     cases, specs = v4.catalog(), v4.fixture_specs()
     v3_cases, v3_specs = v3.catalog(), v3.fixture_specs()
@@ -661,7 +722,14 @@ def main():
         vectors = []
         check(False, f'SVG recipes: {type(error).__name__}: {error}')
 
-    # 5. Summary.
+    # 5. Pins and workflow.
+    try:
+        pins_line, workflow_line = runner_checks(lock)
+    except Exception as error:  # a missing or malformed file is a violation, not a crash
+        pins_line = workflow_line = 'unavailable'
+        check(False, f'pins and workflow: {type(error).__name__}: {error}')
+
+    # 6. Summary.
     print(f'{v4.SUITE}: {len(cases)} workloads, {len(specs)} fixtures, {v4.SHARDS} shards, catalog sha256 {lock}')
     table('Category', dict(categories.most_common()), 6, 22)
     table('Source container', dict(Counter(by_name[c['source']]['format'] for c in cases).most_common()), 8, 13)
@@ -700,6 +768,8 @@ def main():
     print(f'\nParser: {len(RULES["groups"])} Pixstride option groups read from src/network/request; '
           f'{len(used)} used under {len(spellings)} spellings, {len(EXCLUDED)} excluded with a reason, '
           f'{len(set(spellings) & IMGPROXY_PRO)} Pro-only')
+    print(f'\nPins: {pins_line}')
+    print(f'Workflow: {workflow_line}')
     if FAILURES:
         print(f'\nFAILED: {len(FAILURES)} violations')
         for failure in FAILURES[:60]:

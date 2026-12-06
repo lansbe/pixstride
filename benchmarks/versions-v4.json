@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "pixstride": {
+    "version": "0.9.0",
+    "revision": "b628076d07df54ba1e5d94945d376437489e0398",
+    "published": true,
+    "image": "ghcr.io/lansbe/pixstride:0.9.0@sha256:f55cfd4d8a08edf5d969d14133046a91b21081946815455ab92b3ff5b68f74cc"
+  },
+  "imgproxy": {
+    "version": "4.0.26",
+    "image": "docker.io/darthsim/imgproxy:v4.0.26@sha256:f7011ddaba504ef0db94c6c7259568c8b58ae1031405397838afd6be7f079164"
+  },
+  "pillow": "13.0.0",
+  "catalog_sha256": "a79b29af01e29d421b7dfbb5f1a48e38f3f56d3286e117b926ec9f7b69f170bb"
+}
