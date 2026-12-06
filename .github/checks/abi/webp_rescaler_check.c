@@ -74,8 +74,9 @@ done:
     return okay;
 }
 
-int main(void) {
+static int run(unsigned *total) {
     unsigned count = 0;
+    state = 82931;
     for (int width = 1; width <= 96; ++width) {
         for (int target = 1; target <= width; ++target) {
             for (int channels = 1; channels <= 4; ++channels, ++count) {
@@ -100,6 +101,22 @@ int main(void) {
         int target = i % 3 == 0 ? 1 : i % 3 == 1 ? width : 1 + (int)(next_random() % (unsigned)width);
         if (!check(width, target, i % 4 + 1, i % 5)) return 1;
     }
-    printf("Verified %u horizontal WebP shrink rows\n", count);
+    *total += count;
+    return 0;
+}
+
+int main(void) {
+    unsigned count = 0, kernels = 1;
+    if (run(&count)) return 1;
+#if defined(__x86_64__) && defined(__GNUC__)
+    /* A machine with AVX-512 also runs the plan through the AVX2 kernel. */
+    if (WebPPlaneWide()) {
+        WebPPlaneNarrowOnly = 1;
+        if (WebPPlaneWide() || run(&count)) return 1;
+        ++kernels;
+    }
+#endif
+    printf("Verified %u horizontal WebP shrink rows (%u pass%s)\n", count, kernels,
+           kernels == 1 ? "" : "es");
     return 0;
 }
