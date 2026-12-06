@@ -1,0 +1,9 @@
+# options|source|format
+rs:force:5120:2880:1/q:83|v4-svg-geometry-685x548.svg|png
+rs:force:5120:2880:1|v4-svg-geometry-685x548.svg|webp
+rs:force:4096:2304:1/q:83|v4-svg-geometry-685x548.svg|jpg
+rs:force:4500:2532:1/q:83|v4-svg-geometry-685x548.svg|jpg
+rs:force:5120:4096:1/q:83|v4-svg-geometry-685x548.svg|jpg
+rs:fit:5120:5120:1/q:83|v4-svg-geometry-685x548.svg|jpg
+rs:fit:6016:6016:1/q:83|v4-svg-geometry-685x548.svg|jpg
+rs:force:5120:2880:1/q:83|v4-svg-geometry-685x548.svg|bmp

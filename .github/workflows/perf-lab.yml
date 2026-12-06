@@ -1,0 +1,50 @@
+name: Perf lab (development only)
+run-name: Perf lab ${{ github.ref_name }}
+on:
+  push:
+    branches: ['perf-lab/**']
+permissions:
+  contents: read
+concurrency:
+  group: perf-lab-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  lab:
+    name: Diagnose on native ${{ matrix.arch }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Generate the V4 corpus
+        run: |
+          python3 -m venv "$RUNNER_TEMP/bench-env"
+          python="$RUNNER_TEMP/bench-env/bin/python"
+          "$python" -m pip install --disable-pip-version-check --only-binary=:all: Pillow==13.0.0
+          "$python" scripts/benchmark_v4_fixtures.py --output "$RUNNER_TEMP/corpus" --cache "$RUNNER_TEMP/source-cache"
+      - name: Build the candidate
+        run: |
+          docker build --label "org.opencontainers.image.revision=$GITHUB_SHA" -t pixstride:lab . > "$RUNNER_TEMP/build.log" 2>&1 \
+            || { tail -n 200 "$RUNNER_TEMP/build.log"; exit 1; }
+          tail -n 5 "$RUNNER_TEMP/build.log"
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq strace || true
+      - name: Replay the refused workloads
+        run: |
+          "$RUNNER_TEMP/bench-env/bin/python" .github/perf-lab/diag.py "$RUNNER_TEMP/corpus" \
+            .github/perf-lab/v4-ids.txt .github/perf-lab/v4-probes.txt pixstride:lab "$RUNNER_TEMP/lab"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: perf-lab-${{ matrix.arch }}
+          path: ${{ runner.temp }}/lab/
+          retention-days: 7
