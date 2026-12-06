@@ -3,7 +3,7 @@
 set -eu
 apt-get update -qq
 apt-get install -y -qq --no-install-recommends build-essential ca-certificates cmake git ninja-build nasm pkg-config dpkg-dev clang libjpeg-turbo8-dev >/dev/null
-mkdir -p /opt/px/lib
+mkdir -p /opt/px/lib /runtime/lib
 cp /repo/scripts/build_native_jpeg.sh /repo/scripts/libjpeg-*.patch /repo/scripts/jpeg_refinement_mask.h /repo/.github/checks/abi/jpeg_refinement_check.c /usr/local/bin/
 sh /usr/local/bin/build_native_jpeg.sh /opt/px > /tmp/jpeg-build.log 2>&1 || { tail -40 /tmp/jpeg-build.log; exit 1; }
 cc --version | head -1
