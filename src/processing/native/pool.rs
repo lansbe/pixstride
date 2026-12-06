@@ -47,7 +47,7 @@ impl Worker {
             .env("VIPS_DISC_THRESHOLD", "1073741824")
             .env("MALLOC_ARENA_MAX", "2")
             .env("MALLOC_MMAP_THRESHOLD_", "4194304")
-            .env("MALLOC_TRIM_THRESHOLD_", "4194304")
+            .env("MALLOC_TRIM_THRESHOLD_", "67108864")
             .env("PIXSTRIDE_PROCESS_TIMEOUT", timeout.to_string());
         #[cfg(all(target_os = "linux", target_env = "gnu"))]
         command
