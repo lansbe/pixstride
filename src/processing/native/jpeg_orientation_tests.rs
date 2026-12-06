@@ -182,6 +182,36 @@ fn four_ink_jpeg_is_reduced_by_the_decoder_before_its_colour_conversion() {
 }
 
 #[test]
+fn a_large_jpeg_output_reads_its_source_inside_the_pipeline() {
+    if !super::super::jpeg_region::available() {
+        return;
+    }
+    let data = Arc::new(fixture(2600, 1700, 1, false));
+    let head = VipsImage::new_from_buffer(&data, "").unwrap();
+    let whole = head.write_to_memory();
+    // The owned decode carries no loader name; the libvips source does.
+    for (options, jpeg, streamed) in [
+        ("rs:force:2500:1650", true, true),
+        ("rs:force:2500:1650", false, false),
+        ("rs:force:1200:800", true, false),
+    ] {
+        let mut r = request(options);
+        if jpeg {
+            r.format = Some(request::OutputFormat::Jpeg);
+        }
+        let (image, _) = try_load(&data, &head, &r).unwrap().unwrap();
+        assert_eq!(
+            image.get_typeof("vips-loader").unwrap_or(0) != 0,
+            streamed,
+            "{options} {jpeg}"
+        );
+        if image.get_width() == 2600 {
+            same_pixels(&image.write_to_memory(), &whole);
+        }
+    }
+}
+
+#[test]
 fn reduced_exif_fill_preserves_decoder_samples_and_final_axis_gravity() {
     let data = fixture(151, 107, 6, false);
     let raw =

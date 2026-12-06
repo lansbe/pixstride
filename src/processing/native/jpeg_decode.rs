@@ -82,6 +82,17 @@ fn sequential(r: &Request) -> bool {
         && r.effects.pixelate <= 1
 }
 
+/// A JPEG of four megapixels or more keeps the write-behind thread busy for
+/// longer than the resize lasts. Decoded row by row inside the pipeline, the
+/// source is read while earlier strips are compressed, and no decoded copy of
+/// the whole source is held.
+fn feeds_large_jpeg(r: &Request, plan: &Plan, source: [i32; 2]) -> bool {
+    r.format
+        .is_none_or(|f| f == crate::request::OutputFormat::Jpeg)
+        && super::geometry::scaled_dimensions(source, plan.scale)
+            .is_ok_and(|[w, h]| i64::from(w) * i64::from(h) >= 4_000_000)
+}
+
 fn reads_all_rows(plan: &Plan, height: i32) -> bool {
     // Final fill/auto/min/zoom geometry can discard the decoder's last rows.
     // Only horizontal cropping is safe for a single-pass source; random access
@@ -434,6 +445,8 @@ pub(super) fn try_load(
         }
         #[cfg(not(pixstride_jpeg_region))]
         return Ok(None);
+    } else if access == Access::Sequential && feeds_large_jpeg(r, &p, source) {
+        load(data, shrink, access)?
     } else {
         load_plain(data, head, r, shrink, access)?
     };
