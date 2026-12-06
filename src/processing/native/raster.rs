@@ -20,6 +20,9 @@ impl AsRef<[u8]> for Memory {
         self
     }
 }
+// SAFETY of the contract: GLib allocated this block for this object alone,
+// and the encoder that consumes it is its last reader.
+impl crate::png_encode::Released for Memory {}
 impl Drop for Memory {
     fn drop(&mut self) {
         // SAFETY: uniquely owned memory returned by vips_image_write_to_memory.

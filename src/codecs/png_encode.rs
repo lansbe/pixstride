@@ -354,6 +354,59 @@ pub(crate) fn encode_pixels(
     source: impl AsRef<[u8]>,
     source_channels: usize,
 ) -> Result<Vec<u8>, Error> {
+    encode_source(width, height, source, source_channels, false)
+}
+
+/// A raster that its holder alone owns, in ordinary process memory, and that
+/// nothing reads after it is handed to [`encode_released`].
+#[cfg(any(feature = "native-codecs", test))]
+pub(crate) trait Released: AsRef<[u8]> {}
+
+/// As [`encode_pixels`], for a raster this call may consume: the pages of
+/// rows already filtered are given back to the system during the pass, so
+/// the raster and its filtered copy are never resident together.
+#[cfg(any(feature = "native-codecs", test))]
+pub(crate) fn encode_released(
+    width: usize,
+    height: usize,
+    source: impl Released,
+    source_channels: usize,
+) -> Result<Vec<u8>, Error> {
+    encode_source(width, height, source, source_channels, true)
+}
+
+/// Give the whole pages inside `base[from..to]` back to the system and
+/// return the offset up to which they were. Their content is lost.
+///
+/// # Safety
+/// The range lies in one live allocation of ordinary process memory that its
+/// holder owns alone, and no reference covers it now or reads it later.
+unsafe fn discard(base: *const u8, from: usize, to: usize) -> usize {
+    #[cfg(target_os = "linux")]
+    {
+        let page = usize::try_from(libc::sysconf(libc::_SC_PAGESIZE)).unwrap_or(0);
+        if !page.is_power_of_two() {
+            return from;
+        }
+        let address = base as usize;
+        let begin = (address + from).next_multiple_of(page);
+        let end = (address + to) & !(page - 1);
+        if end > begin {
+            libc::madvise(begin as *mut libc::c_void, end - begin, libc::MADV_DONTNEED);
+            return end - address;
+        }
+    }
+    let _ = (base, to);
+    from
+}
+
+fn encode_source(
+    width: usize,
+    height: usize,
+    source: impl AsRef<[u8]>,
+    source_channels: usize,
+    release: bool,
+) -> Result<Vec<u8>, Error> {
     let input = source.as_ref();
     if !matches!(source_channels, 1..=4) {
         return Err("PNG: unsupported input channels");
@@ -390,18 +443,38 @@ pub(crate) fn encode_pixels(
     raw.try_reserve_exact(raw_len)
         .map_err(|_| "PNG: allocation failed")?;
     let mut previous = zeros(stride)?;
+    // Rows are read through the pointer from here on: no reference to the
+    // raster is held across a release of its finished rows.
+    let base = input.as_ptr();
+    // SAFETY: the raster holds `height` rows of `input_stride` bytes and
+    // `source` keeps it alive; a row is requested before it is released.
+    let row_at =
+        |y: usize| unsafe { std::slice::from_raw_parts(base.add(y * input_stride), input_stride) };
+    // Row `y` is read once more, as the row above `y + 1`. Everything before
+    // it is finished; give it back a megabyte at a time.
+    let mut released = 0;
+    let mut finished = |y: usize| {
+        let done = y * input_stride;
+        if release && done - released >= 1 << 20 {
+            // SAFETY: `Released` vouches for the allocation; the only slices
+            // alive start at row `y` or later.
+            released = unsafe { discard(base, released, done) };
+        }
+    };
     if source_channels == channels {
-        for (y, row) in input.chunks_exact(input_stride).enumerate() {
+        for y in 0..height {
             let above = if y == 0 {
                 previous.as_slice()
             } else {
-                &input[(y - 1) * input_stride..y * input_stride]
+                row_at(y - 1)
             };
-            append_best_row(&mut raw, row, above, channels);
+            append_best_row(&mut raw, row_at(y), above, channels);
+            finished(y);
         }
     } else if opaque {
         let mut current = zeros(stride)?;
-        for row in input.chunks_exact(input_stride) {
+        for y in 0..height {
+            let row = row_at(y);
             if source_channels == 2 {
                 for (pixel, value) in row.as_chunks::<2>().0.iter().zip(&mut current) {
                     *value = pixel[0];
@@ -411,16 +484,18 @@ pub(crate) fn encode_pixels(
             }
             append_best_row(&mut raw, &current, &previous, channels);
             std::mem::swap(&mut current, &mut previous);
+            finished(y);
         }
     } else {
         for y in 0..height {
-            let row = &input[y * input_stride..(y + 1) * input_stride];
+            let row = row_at(y);
             let above = if y == 0 {
                 previous.as_slice()
             } else {
-                &input[(y - 1) * input_stride..y * input_stride]
+                row_at(y - 1)
             };
             append_best_row(&mut raw, row, above, channels);
+            finished(y);
         }
     }
     debug_assert_eq!(raw.len(), raw_len);
@@ -455,6 +530,36 @@ pub(crate) fn encode_pixels(
     write_chunk(&mut out, end, b"IEND", &[]);
     out.shrink_to_fit();
     Ok(out)
+}
+
+#[cfg(test)]
+mod released_tests {
+    use super::*;
+
+    impl Released for Vec<u8> {}
+
+    #[test]
+    fn a_consumed_raster_encodes_to_the_same_file_in_every_layout() {
+        // Tall enough for several megabytes, so finished rows are given back.
+        let (width, height) = (1024usize, 1400usize);
+        for channels in 1..=4 {
+            for opaque in [true, false] {
+                let alpha = channels == 2 || channels == 4;
+                let pixels: Vec<u8> = (0..width * height * channels)
+                    .map(|i| {
+                        if alpha && opaque && i % channels == channels - 1 {
+                            255
+                        } else {
+                            (i * 7 + i / 1021 + i / (width * channels) * 3) as u8
+                        }
+                    })
+                    .collect();
+                let kept = encode_pixels(width, height, &pixels, channels).unwrap();
+                let consumed = encode_released(width, height, pixels, channels).unwrap();
+                assert!(kept == consumed, "{channels} channels, opaque {opaque}");
+            }
+        }
+    }
 }
 
 #[cfg(test)]

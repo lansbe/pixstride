@@ -283,7 +283,7 @@ pub(super) fn save(
             <= crate::MAX_FILE as i64
     {
         let pixels = super::raster::detach(image)?;
-        let bytes = crate::png_encode::encode_pixels(
+        let bytes = crate::png_encode::encode_released(
             pixels.width,
             pixels.height,
             pixels.memory,
