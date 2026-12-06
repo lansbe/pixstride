@@ -116,16 +116,16 @@ pub(super) fn inflate_strips(
     carry: usize,
     consume: impl FnMut(usize, usize, &mut [u8]) -> Result<(), Error>,
 ) -> Result<(), Error> {
-    inflate_rows(input, height, height, row, carry, consume)
+    inflate_rows(input, height, None, row, carry, consume)
 }
 
-/// As [`inflate_strips`], ending after the strip that holds row `needed - 1`.
-/// Rows past it, the stream end and its checksum are then left unexamined:
-/// only for a stream whose identical bytes already passed in full.
+/// As [`inflate_strips`]. `passed` is for a stream whose identical bytes
+/// already passed in full: it holds the rows still wanted. The read ends after
+/// the strip with the last of them, and the checksum is not computed again.
 pub(super) fn inflate_rows(
     input: &[u8],
     height: usize,
-    needed: usize,
+    passed: Option<usize>,
     row: usize,
     carry: usize,
     mut consume: impl FnMut(usize, usize, &mut [u8]) -> Result<(), Error>,
@@ -144,8 +144,10 @@ pub(super) fn inflate_rows(
     } else {
         (input, None)
     };
+    let needed = passed.unwrap_or(height);
+    let checksum = checksum.filter(|_| passed.is_none());
     let mut adler = 1;
-    let mut decoder = Decompress::new(checksum.is_none());
+    let mut decoder = Decompress::new(!standard);
     let mut status = Status::Ok;
     for y in (0..height).step_by(batch) {
         let count = batch.min(height - y);

@@ -54,11 +54,10 @@ pub(super) fn direct_crop(
     // an eighth of the image lies there, ask whether these bytes passed before.
     let source_id = ((height - top - h) * 8 >= height).then(|| super::verified::fingerprint(data));
     let verified = source_id.as_ref().is_some_and(super::verified::passed);
-    let needed = if verified { top + h } else { height };
     png_payload::inflate_rows(
         &compressed,
         height,
-        needed,
+        verified.then_some(top + h),
         row,
         prefix,
         |y, count, rows| {
