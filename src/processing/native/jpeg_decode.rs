@@ -385,7 +385,12 @@ pub(super) fn try_load(
     head: &VipsImage,
     r: &Request,
 ) -> Result<Option<(VipsImage, Plan)>, Error> {
-    if !plain_pixels(head) {
+    // Four-ink samples become sRGB in `prepare`. Reduced by the decoder first,
+    // that conversion runs over a fraction of the stored pixels.
+    let inks = head.get_format().ok() == Some(BandFormat::Uchar)
+        && head.get_bands() == 4
+        && head.get_interpretation().ok() == Some(Interpretation::Cmyk);
+    if !plain_pixels(head) && !inks {
         return Ok(None);
     }
     let exif = if r.auto_rotate {
@@ -406,9 +411,15 @@ pub(super) fn try_load(
         return Ok(None);
     };
     if oriented {
+        if inks {
+            return Ok(None);
+        }
         return oriented_load(data, head, p, source, swap, r);
     }
     let shrink = jpeg_shrink(p.scale[0].max(p.scale[1]));
+    if inks && shrink == 1 {
+        return Ok(None);
+    }
     let access = if sequential(r) && reads_all_rows(&p, head.get_height()) {
         Access::Sequential
     } else {
