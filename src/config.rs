@@ -7,6 +7,23 @@ use std::{
     time::Duration,
 };
 
+/// Large AV1 frames are decoded on the processors one request may use: those
+/// available to the process, shared between the requests processed at once.
+/// Runs while the process still has a single thread.
+fn stage_decode_threads() {
+    const NAME: &str = "PIXSTRIDE_AV1_DECODE_THREADS";
+    if std::env::var_os(NAME).is_some() {
+        return;
+    }
+    let lanes = std::env::var("PIXSTRIDE_CONCURRENCY")
+        .ok()
+        .and_then(|v| v.parse::<usize>().ok())
+        .filter(|n| (1..=4).contains(n))
+        .unwrap_or(1);
+    let processors = std::thread::available_parallelism().map_or(1, usize::from);
+    std::env::set_var(NAME, (processors / lanes).clamp(1, 4).to_string());
+}
+
 pub fn run() -> Result<(), Error> {
     let args: Vec<String> = std::env::args().collect();
     let command = args.get(1).map(String::as_str).unwrap_or("serve");
@@ -21,6 +38,9 @@ pub fn run() -> Result<(), Error> {
     let _workers = crate::processing::native::Shutdown;
     if matches!(command, "serve" | "process" | "sign" | "healthcheck") {
         crate::config_sources::load()?;
+    }
+    if matches!(command, "serve" | "process") {
+        stage_decode_threads();
     }
     match command {
         "serve" if args.len() <= 2 => {

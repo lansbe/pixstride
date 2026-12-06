@@ -1443,10 +1443,20 @@ diff --git a/libvips/foreign/heifload.c b/libvips/foreign/heifload.c
  
  	if (vips_foreign_load_heif_set_page(heif, page, heif->thumbnail))
  		return -1;
-@@ -962,6 +1112,13 @@
+@@ -962,6 +1112,23 @@
  		struct heif_decoding_options *options;
  
  		options = heif_decoding_options_alloc();
++#if LIBHEIF_HAVE_VERSION(1, 23, 7)
++		/* dav1d decodes superblock rows on several threads. A small frame
++		 * costs more to hand out than it gains, so those stay on one. The
++		 * server sets the limit from the processors it may use. */
++		if ((gint64) heif->page_width * heif->page_height >= 1 << 19) {
++			const char *limit = g_getenv("PIXSTRIDE_AV1_DECODE_THREADS");
++			if (limit && limit[0] >= '2' && limit[0] <= '4' && !limit[1])
++				options->num_codec_threads = limit[0] - '0';
++		}
++#endif
 +#if LIBHEIF_HAVE_VERSION(1, 23, 7)
 +		const int planar = vips_heif_load_planes(heif, options);
 +		if (planar != 0) {
@@ -1457,7 +1467,7 @@ diff --git a/libvips/foreign/heifload.c b/libvips/foreign/heifload.c
  		error = heif_decode_image(heif->handle, &heif->img,
  			heif_colorspace_RGB,
  			chroma,
-@@ -976,6 +1133,9 @@
+@@ -976,6 +1143,9 @@
  		vips__heif_image_print(heif->img);
  #endif /*DEBUG*/
  	}
@@ -1467,7 +1477,7 @@ diff --git a/libvips/foreign/heifload.c b/libvips/foreign/heifload.c
  
  	if (!heif->data) {
  		int image_width = heif_image_get_width(heif->img,
-@@ -1002,9 +1162,19 @@
+@@ -1002,9 +1172,19 @@
  		}
  	}
  
@@ -1490,7 +1500,7 @@ diff --git a/libvips/foreign/heifload.c b/libvips/foreign/heifload.c
  
  	/* We may need to swap bytes and shift to fill 16 bits.
  	 */
-@@ -1013,9 +1183,7 @@
+@@ -1013,9 +1193,7 @@
  		int ne = VIPS_REGION_N_ELEMENTS(out_region);
  
  		int i;
@@ -1501,7 +1511,7 @@ diff --git a/libvips/foreign/heifload.c b/libvips/foreign/heifload.c
  		for (i = 0; i < ne; i++) {
  			/* We've asked for big endian, we must write native.
  			 */
-@@ -1026,6 +1194,48 @@
+@@ -1026,6 +1204,48 @@
  		}
  	}
  
@@ -1550,7 +1560,7 @@ diff --git a/libvips/foreign/heifload.c b/libvips/foreign/heifload.c
  	return 0;
  }
  
-@@ -1056,7 +1266,17 @@
+@@ -1056,7 +1276,17 @@
  	g_signal_connect(t[0], "minimise",
  		G_CALLBACK(vips_foreign_load_heif_minimise), heif);
  

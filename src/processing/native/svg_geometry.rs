@@ -116,10 +116,10 @@ pub(super) fn intrinsic_pixels(root: roxmltree::Node<'_, '_>) -> Option<[i32; 2]
         .then_some(dimensions)
 }
 
-/// The geometry subset only supports source-over painting. On the x86
-/// renderer an opaque backdrop stays opaque under every later shape.
-/// ARM's span blender can round alpha down even on an opaque destination.
-#[cfg(any(target_arch = "x86_64", test))]
+/// The geometry subset only supports source-over painting, and the renderer
+/// multiplies by alpha + 1: an opaque backdrop stays opaque under every later
+/// shape. The bundled NEON span blender is patched to the same product.
+#[cfg(any(target_arch = "x86_64", target_arch = "aarch64", test))]
 fn opaque_background(root: roxmltree::Node<'_, '_>, width: i32, height: i32) -> bool {
     fn plain(node: roxmltree::Node<'_, '_>) -> bool {
         ["opacity", "fill-opacity", "transform"]
@@ -336,7 +336,7 @@ pub(super) fn image(
         if !opaque || rect == full {
             break (pixels, opaque);
         }
-        #[cfg(target_arch = "x86_64")]
+        #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
         if opaque_background(doc.root_element(), w, h) {
             break (pixels, true);
         }
