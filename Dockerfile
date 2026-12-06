@@ -1,5 +1,5 @@
 FROM rust:1.100.0-slim-trixie@sha256:6f14b2b4b278ec0d50aa1d69541c304ce0f95e0f6268487aa9924af1c2e9aebe AS toolchain
-FROM ubuntu:26.04@sha256:d66b366dac61b575bee2aef07e9c26e8070096fbe84a3d4d3eb0da069b5d76db AS codecs-build
+FROM ubuntu:26.04@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd AS codecs-build
 RUN apt-get update && apt-get install -y --no-install-recommends \
     build-essential ca-certificates cmake curl git libdav1d-dev libde265-dev libsharpyuv-dev libx265-dev ninja-build nasm pkg-config \
     && rm -rf /var/lib/apt/lists/*
@@ -18,7 +18,7 @@ RUN sh /usr/local/bin/build_native_jpeg.sh /opt/pixstride-codecs
 COPY scripts/build_native_dav1d.sh scripts/dav1d-coefficient-sign.patch .github/checks/abi/dav1d_sign_check.c /usr/local/bin/
 RUN sh /usr/local/bin/build_native_dav1d.sh /opt/pixstride-codecs
 
-FROM ubuntu:26.04@sha256:d66b366dac61b575bee2aef07e9c26e8070096fbe84a3d4d3eb0da069b5d76db AS vips-build
+FROM ubuntu:26.04@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd AS vips-build
 COPY --from=toolchain /usr/local/cargo /usr/local/cargo
 COPY --from=toolchain /usr/local/rustup /usr/local/rustup
 ENV CARGO_HOME=/usr/local/cargo RUSTUP_HOME=/usr/local/rustup PATH=/usr/local/cargo/bin:$PATH
@@ -63,7 +63,7 @@ COPY scripts/build_native_svg.sh scripts/thorvg-fractional-rectangle.patch /src/
 COPY src/processing/native/svg_geometry.c /src/
 RUN sh /src/build_native_svg.sh /vector-runtime
 
-FROM ubuntu:26.04@sha256:d66b366dac61b575bee2aef07e9c26e8070096fbe84a3d4d3eb0da069b5d76db AS codec-runtime
+FROM ubuntu:26.04@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd AS codec-runtime
 # The base image includes Pebble, while Pixstride is the runtime entry point.
 RUN apt-get update && apt-get upgrade -y && apt-get install -y --no-install-recommends \
     libcurl4t64 ca-certificates libvips42t64 libdav1d7 libde265-0 libx265-215 libsharpyuv0 fonts-dejavu-core \
