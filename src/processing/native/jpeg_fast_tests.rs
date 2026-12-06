@@ -2,6 +2,16 @@
 use libvips::VipsImage;
 
 extern "C" {
+    fn pixstride_jpeg_fast_every(
+        src: *const u8,
+        n: usize,
+        shrink: i32,
+        source: *const i32,
+        rectangle: *const i32,
+        bands: i32,
+        out: *mut u8,
+        capacity: usize,
+    ) -> i32;
     fn pixstride_jpeg_fast(
         src: *const u8,
         n: usize,
@@ -95,7 +105,7 @@ fn reduced_decoder_equals_libjpeg_on_whole_images_and_rectangles() {
                 [w - 17, 0, 17, h],
                 [0, h - 2, w, 2],
             ] {
-                let fast = decode(pixstride_jpeg_fast, &data, shrink, rect, bands);
+                let fast = decode(pixstride_jpeg_fast_every, &data, shrink, rect, bands);
                 let reference = decode(
                     pixstride_read_jpeg_region_libjpeg,
                     &data,
@@ -121,7 +131,7 @@ fn reduced_decoder_declines_what_it_does_not_cover() {
     let plain = jpeg(3, "Q=92,subsample_mode=off");
     let full = |data: &[u8], shrink: i32| {
         let [w, h] = SIZE.map(|v| v / shrink);
-        decode(pixstride_jpeg_fast, data, shrink, [0, 0, w, h], 3)
+        decode(pixstride_jpeg_fast_every, data, shrink, [0, 0, w, h], 3)
     };
     assert!(full(&plain, 1).is_none());
     assert!(full(&jpeg(3, "Q=80,subsample_mode=on"), 2).is_none());
@@ -140,8 +150,8 @@ fn reduced_decoder_declines_what_it_does_not_cover() {
         longer.extend_from_slice(&[0x12, 0x34, 0x56, 0xFF, 0xD9]);
         assert!(full(&longer, shrink).is_none());
         let [w, h] = SIZE.map(|v| v / shrink);
-        assert!(decode(pixstride_jpeg_fast, &plain, shrink, [1, 0, w, h], 3).is_none());
-        assert!(decode(pixstride_jpeg_fast, &plain, shrink, [0, 0, w, h], 1).is_none());
+        assert!(decode(pixstride_jpeg_fast_every, &plain, shrink, [1, 0, w, h], 3).is_none());
+        assert!(decode(pixstride_jpeg_fast_every, &plain, shrink, [0, 0, w, h], 1).is_none());
     }
 }
 
@@ -175,7 +185,7 @@ fn damaged_scans_are_declined_or_decoded_as_libjpeg_decodes_them() {
             2 << (round / 2 % 3)
         };
         let [w, h] = SIZE.map(|v| v / shrink);
-        if let Some(fast) = decode(pixstride_jpeg_fast, &data, shrink, [0, 0, w, h], 3) {
+        if let Some(fast) = decode(pixstride_jpeg_fast_every, &data, shrink, [0, 0, w, h], 3) {
             let reference = decode(
                 pixstride_read_jpeg_region_libjpeg,
                 &data,
@@ -190,4 +200,26 @@ fn damaged_scans_are_declined_or_decoded_as_libjpeg_decodes_them() {
     // Most single-byte changes desynchronise the scan; none may be accepted
     // with other pixels than libjpeg's.
     assert!(accepted < 480);
+}
+
+#[test]
+fn only_the_sizes_measured_faster_than_libjpeg_are_taken() {
+    if !super::available() {
+        return;
+    }
+    let whole = |data: &[u8], shrink: i32| {
+        let [w, h] = SIZE.map(|v| v / shrink);
+        decode(pixstride_jpeg_fast, data, shrink, [0, 0, w, h], 3).is_some()
+    };
+    let baseline = jpeg(3, "Q=92,subsample_mode=off");
+    let progressive = jpeg(3, "Q=92,subsample_mode=off,interlace=true");
+    assert!(whole(&baseline, 8));
+    assert!(whole(&progressive, 8));
+    assert!(whole(&progressive, 4));
+    for shrink in [1, 2, 4] {
+        assert!(!whole(&baseline, shrink));
+    }
+    for shrink in [1, 2] {
+        assert!(!whole(&progressive, shrink));
+    }
 }

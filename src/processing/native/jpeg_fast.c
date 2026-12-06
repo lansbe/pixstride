@@ -1,9 +1,9 @@
-/* Decoder for large 4:4:4 or grayscale JPEG, baseline at 1/2, 1/4 and 1/8 and
- * progressive at every size.
+/* Decoder for large 4:4:4 or grayscale JPEG, baseline and progressive.
  *
  * It produces the samples libjpeg-turbo produces (slow integer IDCT, standard
  * YCbCr conversion) and declines every other file, and every file it finds
- * irregular, so that libjpeg keeps deciding what is valid.
+ * irregular, so that libjpeg keeps deciding what is valid. It also declines
+ * the sizes at which libjpeg-turbo is measured faster: see `faster`.
  *
  * Baseline entropy decoding reads two coefficients per table lookup. At 1/8
  * only the DC terms are needed: four decoders then walk four parts of the scan
@@ -23,7 +23,7 @@
 #define LOOK 11 /* bits of the value tables */
 #define SK 13   /* bits of the length-only tables */
 #define PAD 1024
-#define MIN_PIXELS 100000 /* below, building the tables costs more than it saves */
+#define MIN_PIXELS 250000 /* measured ahead from 604x453; the tables cost more on small files */
 #define MAX_PIXELS (1 << 26)
 
 typedef struct {
@@ -342,6 +342,12 @@ static void idct4(const int16_t *c, const uint16_t *q, uint8_t *o, size_t stride
     }
 }
 
+static inline v8 clamp(v8 x) {
+    x &= ~(x < 0);
+    const v8 over = x > 255;
+    return (x & ~over) | (over & 255);
+}
+
 /* Full size: jidctint.c. The intermediate rows are kept in 16 bits, which
  * `*wide` lets the caller verify. */
 typedef uint8_t b8 __attribute__((vector_size(8)));
@@ -425,11 +431,7 @@ static void idct8(const int16_t *c, const uint16_t *q, uint8_t *o, size_t stride
     for (int i = 0; i < 8; i++) in[i] = __builtin_convertvector(t[i], v8);
     islow(in, w, CONST_BITS + PASS1_BITS + 3);
     for (int i = 0; i < 8; i++) {
-        v8 x = (((w[i] & 1023) ^ 512) - 512) + 128;
-        x &= ~(x < 0);
-        const v8 over = x > 255;
-        x = (x & ~over) | (over & 255);
-        t[i] = __builtin_convertvector(x, s8);
+        t[i] = __builtin_convertvector(clamp((((w[i] & 1023) ^ 512) - 512) + 128), s8);
     }
     transpose(t);
     for (int i = 0; i < 8; i++) {
@@ -438,15 +440,33 @@ static void idct8(const int16_t *c, const uint16_t *q, uint8_t *o, size_t stride
     }
 }
 
+/* jdcolor.c: the standard YCbCr conversion in 16-bit fixed point. */
 static inline void rgb(const uint8_t *y, const uint8_t *cb, const uint8_t *cr, uint8_t *o, size_t n) {
-    for (size_t x = 0; x < n; x++) {
-        int l = y[x], u = cb[x] - 128, v = cr[x] - 128;
-        int r = l + ((91881 * v + 32768) >> 16);
-        int g = l + ((-22554 * u - 46802 * v + 32768) >> 16);
-        int b = l + ((116130 * u + 32768) >> 16);
-        o[3 * x] = r < 0 ? 0 : r > 255 ? 255 : (uint8_t)r;
-        o[3 * x + 1] = g < 0 ? 0 : g > 255 ? 255 : (uint8_t)g;
-        o[3 * x + 2] = b < 0 ? 0 : b > 255 ? 255 : (uint8_t)b;
+    size_t x = 0;
+    for (; x + 8 <= n; x += 8, o += 24) {
+        b8 a, b, c;
+        memcpy(&a, y + x, 8);
+        memcpy(&b, cb + x, 8);
+        memcpy(&c, cr + x, 8);
+        const v8 l = __builtin_convertvector(a, v8), u = __builtin_convertvector(b, v8) - 128,
+                 v = __builtin_convertvector(c, v8) - 128;
+        const b8 r = __builtin_convertvector(clamp(l + ((91881 * v + 32768) >> 16)), b8);
+        const b8 g = __builtin_convertvector(clamp(l + ((-22554 * u - 46802 * v + 32768) >> 16)), b8);
+        const b8 bl = __builtin_convertvector(clamp(l + ((116130 * u + 32768) >> 16)), b8);
+        for (int i = 0; i < 8; i++) {
+            o[3 * i] = r[i];
+            o[3 * i + 1] = g[i];
+            o[3 * i + 2] = bl[i];
+        }
+    }
+    for (; x < n; x++, o += 3) {
+        const int l = y[x], u = cb[x] - 128, v = cr[x] - 128;
+        const int r = l + ((91881 * v + 32768) >> 16);
+        const int g = l + ((-22554 * u - 46802 * v + 32768) >> 16);
+        const int b = l + ((116130 * u + 32768) >> 16);
+        o[0] = r < 0 ? 0 : r > 255 ? 255 : (uint8_t)r;
+        o[1] = g < 0 ? 0 : g > 255 ? 255 : (uint8_t)g;
+        o[2] = b < 0 ? 0 : b > 255 ? 255 : (uint8_t)b;
     }
 }
 
@@ -1124,9 +1144,18 @@ done:
     return status;
 }
 
-/* Returns 0 when `out` holds the rectangle, -1 when libjpeg must decode. */
-int pixstride_jpeg_fast(const unsigned char *src, size_t n, int shrink, const int *source,
-                        const int *rect, int bands, unsigned char *out, size_t capacity) {
+/* Whether this decoder is the faster one. Measured on Linux x86-64 and arm64
+ * against the libjpeg-turbo this project builds, which already reads paired
+ * coefficients, steps over discarded blocks and masks refinement scans:
+ * baseline at 1/8, time 0.65 (arm64) and 0.85 (x86-64) of libjpeg's;
+ * progressive at 1/4 and 1/8, 0.59 to 0.78. At the other sizes libjpeg's SIMD
+ * transforms outweigh the entropy decoding gained here. */
+static int faster(int progressive, int shrink) { return shrink >= (progressive ? 4 : 8); }
+
+/* Returns 0 when `out` holds the rectangle, -1 when libjpeg must decode.
+ * `every` also takes the sizes at which libjpeg is the faster one. */
+static int decode(const unsigned char *src, size_t n, int shrink, const int *source, const int *rect,
+                  int bands, unsigned char *out, size_t capacity, int every) {
     if (shrink != 1 && shrink != 2 && shrink != 4 && shrink != 8) return -1;
     if (n < 4 || src[0] != 0xFF || src[1] != 0xD8) return -1;
     Job *j = malloc(sizeof *j);
@@ -1195,12 +1224,11 @@ int pixstride_jpeg_fast(const unsigned char *src, size_t n, int shrink, const in
                 rect[0] > ow - rect[2] || rect[1] > oh - rect[3] ||
                 (size_t)rect[2] * rect[3] * bands != capacity)
                 goto done;
-            status = progressive(j, tables, src, n, p, id, scale, rect, out);
+            if (every || faster(1, shrink)) status = progressive(j, tables, src, n, p, id, scale, rect, out);
             goto done;
         } else if (m == 0xDA) {
             const int nc = j->nc;
-            /* At full size libjpeg's own transform is the faster one. */
-            if (shrink == 1) goto done;
+            if (shrink == 1 || !(every || faster(0, shrink))) goto done;
             if (!j->width || sl != 4 + 2 * (size_t)nc || s[0] != nc) goto done;
             for (int i = 0; i < nc; i++) {
                 td[i] = s[2 + 2 * i] >> 4;
@@ -1293,10 +1321,25 @@ done:
     return status ? -1 : 0;
 }
 
+int pixstride_jpeg_fast(const unsigned char *src, size_t n, int shrink, const int *source,
+                        const int *rect, int bands, unsigned char *out, size_t capacity) {
+    return decode(src, n, shrink, source, rect, bands, out, capacity, 0);
+}
+
+/* For the tests: every size this decoder can produce. */
+int pixstride_jpeg_fast_every(const unsigned char *src, size_t n, int shrink, const int *source,
+                              const int *rect, int bands, unsigned char *out, size_t capacity) {
+    return decode(src, n, shrink, source, rect, bands, out, capacity, 1);
+}
+
 #else
 int pixstride_jpeg_fast(const unsigned char *src, size_t n, int shrink, const int *source,
                         const int *rect, int bands, unsigned char *out, size_t capacity) {
     (void)src; (void)n; (void)shrink; (void)source; (void)rect; (void)bands; (void)out; (void)capacity;
     return -1;
+}
+int pixstride_jpeg_fast_every(const unsigned char *src, size_t n, int shrink, const int *source,
+                              const int *rect, int bands, unsigned char *out, size_t capacity) {
+    return pixstride_jpeg_fast(src, n, shrink, source, rect, bands, out, capacity);
 }
 #endif
