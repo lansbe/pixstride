@@ -30,9 +30,9 @@ int pixstride_jpeg_fast(const unsigned char *src, size_t n, int shrink,
                         const int *source, const int *rect, int bands,
                         unsigned char *out, size_t capacity);
 
-int pixstride_read_jpeg_region_libjpeg(const unsigned char *src, size_t n, int shrink,
-                                       const int *source, const int *rect, int bands,
-                                       unsigned char *out, size_t capacity) {
+static int read_region(const unsigned char *src, size_t n, int shrink,
+                       const int *source, const int *rect, int bands,
+                       unsigned char *out, size_t capacity, int verified) {
     struct Reader *reader = calloc(1, sizeof(*reader));
     if (!reader) return -1;
     struct jpeg_decompress_struct *j = &reader->jpeg;
@@ -78,6 +78,13 @@ int pixstride_read_jpeg_region_libjpeg(const unsigned char *src, size_t n, int s
     size_t stride = (size_t)w * bands;
     while (j->output_scanline < j->output_height) {
         unsigned y = j->output_scanline;
+        if (y == top+h && verified) {
+            /* Identical bytes already passed a complete decode in this
+             * process: the rows under the crop need no second examination. */
+            jpeg_abort_decompress(j);
+            status = 0;
+            goto done;
+        }
         if (y == top+h && j->output_height-y > 64) {
             /* Finish with real scanlines so the source trailer is consumed. */
             unsigned skip = j->output_height-y-32;
@@ -97,13 +104,21 @@ done:
     return status;
 }
 
+int pixstride_read_jpeg_region_libjpeg(const unsigned char *src, size_t n, int shrink,
+                                       const int *source, const int *rect, int bands,
+                                       unsigned char *out, size_t capacity) {
+    return read_region(src, n, shrink, source, rect, bands, out, capacity, 0);
+}
+
 /* The reduced-size decoder declines whatever it does not cover or finds
- * irregular; libjpeg then decodes, and remains the judge of a damaged file. */
+ * irregular; libjpeg then decodes, and remains the judge of a damaged file.
+ * `verified` states that libjpeg already judged these exact bytes sound.
+ * Returns 0 when libjpeg decoded, 1 when the reduced-size decoder did. */
 int pixstride_read_jpeg_region(const unsigned char *src, size_t n, int shrink,
                                const int *source, const int *rect, int bands,
-                               unsigned char *out, size_t capacity) {
-    if (!pixstride_jpeg_fast(src, n, shrink, source, rect, bands, out, capacity)) return 0;
-    return pixstride_read_jpeg_region_libjpeg(src, n, shrink, source, rect, bands, out, capacity);
+                               unsigned char *out, size_t capacity, int verified) {
+    if (!pixstride_jpeg_fast(src, n, shrink, source, rect, bands, out, capacity)) return 1;
+    return read_region(src, n, shrink, source, rect, bands, out, capacity, verified);
 }
 #else
 /* Other JPEG SDKs use the regular native decoder. */

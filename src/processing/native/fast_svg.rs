@@ -96,6 +96,12 @@ pub(super) fn try_process(data: &[u8], r: &Request) -> Result<Option<NativeResul
     if plan.scale[0] != plan.scale[1] {
         return Ok(None);
     }
+    // Plain geometry belongs to the bundled geometry renderer, which draws
+    // it several times faster; eligibility here already implies its own.
+    #[cfg(all(target_os = "linux", target_endian = "little"))]
+    if super::svg_geometry::draws(root) {
+        return Ok(None);
+    }
     let options = usvg::Options {
         dpi: 72.0,
         image_href_resolver: usvg::ImageHrefResolver {
@@ -176,7 +182,7 @@ mod tests {
             &Config::unsafe_local(),
         )
         .unwrap();
-        let source = br#"<svg xmlns="http://www.w3.org/2000/svg" width="4" height="2"><rect width="2" height="2" fill="red" opacity="0.5"/></svg>"#;
+        let source = br#"<svg xmlns="http://www.w3.org/2000/svg" width="4" height="2"><rect width="2" height="2" fill="red" stroke="none" opacity="0.5"/></svg>"#;
         let result = try_process(source, &r).unwrap().unwrap();
         assert_eq!(result.dimensions, [2, 1]);
         assert_eq!(result.origin, [4, 2]);
@@ -200,6 +206,20 @@ mod tests {
         assert!(try_process(huge, &r).is_err());
     }
 
+    #[cfg(all(target_os = "linux", target_endian = "little"))]
+    #[test]
+    fn plain_geometry_is_left_to_the_installed_geometry_renderer() {
+        let source = br#"<svg xmlns="http://www.w3.org/2000/svg" width="32" height="24"><rect width="32" height="24" fill="red"/></svg>"#;
+        let r = request::parse(
+            "/unsafe/rs:fit:16:16/plain/local:///fixture.svg@png",
+            &Config::unsafe_local(),
+        )
+        .unwrap();
+        let doc = roxmltree::Document::parse(std::str::from_utf8(source).unwrap()).unwrap();
+        let installed = super::super::svg_geometry::draws(doc.root_element());
+        assert_eq!(try_process(source, &r).unwrap().is_none(), installed);
+    }
+
     #[test]
     fn anisotropic_svg_uses_native_edge_resampling() {
         let source = br#"<svg xmlns="http://www.w3.org/2000/svg" width="32" height="24"><circle cx="16" cy="12" r="8" opacity=".5"/></svg>"#;
@@ -213,7 +233,7 @@ mod tests {
 
     #[test]
     fn lossless_svg_png_honors_exact_and_exceeded_byte_targets() {
-        let source = br#"<svg xmlns="http://www.w3.org/2000/svg" width="32" height="24"><rect width="32" height="24" fill="red"/></svg>"#;
+        let source = br#"<svg xmlns="http://www.w3.org/2000/svg" width="32" height="24"><rect width="32" height="24" fill="red" stroke="none"/></svg>"#;
         let mut r = request::parse(
             "/unsafe/plain/local:///fixture.svg@png",
             &Config::unsafe_local(),

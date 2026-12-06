@@ -142,3 +142,26 @@ fn windows_match_rgb_and_check_compressed_strips_beyond_the_crop() {
         }
     }
 }
+
+#[test]
+fn a_source_that_passed_skips_hidden_strips_and_a_damaged_one_is_always_refused() {
+    use super::super::verified::{fingerprint, passed};
+    let (bytes, _) = example(true, true);
+    let t = parse(&bytes).unwrap();
+    let crop = |bytes: &[u8]| cropped_strips(bytes, &t, 3, 1, 7, 3);
+    let first = crop(&bytes).unwrap();
+    assert!(passed(&fingerprint(&bytes)));
+    assert_eq!(crop(&bytes).unwrap(), first);
+    // The last strip lies under the crop. Damaged, it is found each time.
+    let mut damaged = bytes.clone();
+    damaged[t.strips.last().unwrap().end - 1] ^= 1;
+    for _ in 0..2 {
+        assert!(crop(&damaged).is_err());
+    }
+    assert!(!passed(&fingerprint(&damaged)));
+    // Uncompressed strips are checked by their sizes alone, every time.
+    let (plain, _) = example(true, false);
+    let layout = parse(&plain).unwrap();
+    cropped_strips(&plain, &layout, 3, 1, 7, 3).unwrap();
+    assert!(!passed(&fingerprint(&plain)));
+}

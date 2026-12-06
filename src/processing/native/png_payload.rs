@@ -114,6 +114,20 @@ pub(super) fn inflate_strips(
     height: usize,
     row: usize,
     carry: usize,
+    consume: impl FnMut(usize, usize, &mut [u8]) -> Result<(), Error>,
+) -> Result<(), Error> {
+    inflate_rows(input, height, height, row, carry, consume)
+}
+
+/// As [`inflate_strips`], ending after the strip that holds row `needed - 1`.
+/// Rows past it, the stream end and its checksum are then left unexamined:
+/// only for a stream whose identical bytes already passed in full.
+pub(super) fn inflate_rows(
+    input: &[u8],
+    height: usize,
+    needed: usize,
+    row: usize,
+    carry: usize,
     mut consume: impl FnMut(usize, usize, &mut [u8]) -> Result<(), Error>,
 ) -> Result<(), Error> {
     use flate2::{Decompress, FlushDecompress, Status};
@@ -162,6 +176,9 @@ pub(super) fn inflate_strips(
                 unsafe { ffi::libdeflate_adler32(adler, filtered.as_ptr().cast(), filtered.len()) };
         }
         consume(y, count, &mut rows[..end])?;
+        if y + count >= needed && y + count < height {
+            return Ok(());
+        }
     }
     if status != Status::StreamEnd {
         status = decoder

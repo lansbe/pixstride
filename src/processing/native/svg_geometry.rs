@@ -246,6 +246,12 @@ fn needs_reference_edges(r: &Request, pixels: usize) -> bool {
     coarse || (r.effects.sharpen_sigma > 0.0 && r.effects.blur_sigma <= 0.0)
 }
 
+/// Whether this renderer is installed and draws the whole document. It is
+/// several times faster than the general vector renderer on the same shapes.
+pub(super) fn draws(root: roxmltree::Node<'_, '_>) -> bool {
+    supported(root) && renderer().is_some()
+}
+
 pub(super) fn image(
     data: &[u8],
     original: &VipsImage,
