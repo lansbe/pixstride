@@ -78,6 +78,8 @@ jobs:
           cat /proc/uptime > "$RUNNER_TEMP/noise/uptime.txt"
           date -u +%H:%M:%S >> "$RUNNER_TEMP/noise/uptime.txt"
           ps -eo pid,psr,pcpu,cputime,lstart,cgroup:60,args --sort=-cputime | head -60 > "$RUNNER_TEMP/noise/ps-end.txt" || true
+          ps -eLo pid,ppid,tid,psr,comm,cgroup:50 > "$RUNNER_TEMP/noise/tree.txt" || true
+          for p in $(pgrep -f 'provjobd|Runner|dockerd|containerd|hosted-compute'); do echo "$p $(taskset -cp $p 2>&1)"; done > "$RUNNER_TEMP/noise/affinity.txt" || true
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:

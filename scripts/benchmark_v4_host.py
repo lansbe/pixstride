@@ -4,9 +4,11 @@
 The collector serves the three engines on the first two processors of the host and sends
 its requests from the others. Nothing else on a runner is bound: its services run where
 the kernel puts them, the two measured processors included. Run as root before the
-collector, this binds every user-space thread that exists to the client processors.
-What those threads start later inherits the binding. Containers are not concerned: each
-gets the measured processors from its own cpuset. Kernel threads are left alone.
+collector, this binds the user-space threads that exist to the client processors. What
+those threads start later inherits the binding. Kernel threads are left alone. So is
+the container runtime: a container inherits the binding of the process that starts it,
+and that binding would then disagree with the cpuset that gives the container the two
+measured processors.
 
 The collector is bound with everything else, so the layout is handed to it in
 BENCHMARK_V4_PROCESSORS and `claim` gives it back the whole of it.
@@ -18,6 +20,7 @@ import sys
 
 ENV = 'BENCHMARK_V4_PROCESSORS'
 PASSES = 3
+RUNTIME = ('docker', 'containerd')
 
 
 def layout(available):
@@ -30,12 +33,15 @@ def layout(available):
 
 
 def user_threads(proc=Path('/proc')):
-    """(thread id, process name) of every user-space thread. Kernel threads have no command line."""
+    """(thread id, process name) of every user-space thread outside the container runtime."""
     for entry in proc.iterdir():
         if not entry.name.isdigit():
             continue
         try:
+            # Kernel threads have no command line.
             if not (entry / 'cmdline').read_bytes():
+                continue
+            if any(name in (entry / 'cgroup').read_text() for name in RUNTIME):
                 continue
             name = (entry / 'comm').read_text().strip()
             threads = [int(task.name) for task in (entry / 'task').iterdir()]
