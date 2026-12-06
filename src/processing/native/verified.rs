@@ -83,6 +83,15 @@ fn digest(data: &[u8], secrets: &[u64; 6]) -> [u64; 2] {
     ]
 }
 
+impl Fingerprint {
+    /// The same bytes as judged by another reader: verdicts are not shared
+    /// between readers that could differ over an unusual file.
+    pub(super) fn judged_by(mut self, reader: u64) -> Self {
+        self.digest[0] = fold(self.digest[0] ^ reader, secrets()[4]);
+        self
+    }
+}
+
 pub(super) fn fingerprint(data: &[u8]) -> Fingerprint {
     Fingerprint {
         digest: digest(data, secrets()),

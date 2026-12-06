@@ -188,3 +188,121 @@ fn rejects_crc_truncation_and_source_budget_without_dropping_metadata() {
     r.strip_color_profile = false;
     assert!(decode(&source, &r).unwrap().is_none());
 }
+
+fn gray_noise(width: usize, height: usize) -> (Vec<u8>, Vec<u8>) {
+    let mut state = 0x2545_f491_4f6c_dd1du64;
+    let pixels: Vec<u8> = (0..width * height)
+        .map(|_| {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            (state >> 24) as u8
+        })
+        .collect();
+    let source = crate::png_encode::encode_pixels(width, height, &pixels[..], 1).unwrap();
+    (pixels, source)
+}
+
+#[test]
+fn a_fill_over_an_accepted_gray_source_reads_the_rows_in_reach_and_answers_alike() {
+    super::super::engine::initialize().unwrap();
+    let (width, height) = (1100, 1300);
+    let (pixels, source) = gray_noise(width, height);
+    let parse = |options: &str| {
+        let (options, format) = options.split_once('@').unwrap_or((options, "png"));
+        request::parse(
+            &format!("/unsafe/{options}/plain/local:///fixture.png@{format}"),
+            &Config::unsafe_local(),
+        )
+        .unwrap()
+    };
+    // The first decode of these bytes is complete whatever the request.
+    let first = decode(&source, &parse("rs:fill:200:60/g:no"))
+        .unwrap()
+        .unwrap();
+    assert_eq!(first.pixels, pixels);
+    for (options, partial) in [
+        ("rs:fill:200:60/g:no", true),
+        ("rs:fill:311:97/g:noea:0.1:0.1", true),
+        ("rs:fill:500:120/g:ce", true),
+        ("rs:fill:100:30/dpr:2/g:nowe", true),
+        ("rs:fill:120:300/g:no", false),
+        ("rs:fill:400:100/g:so", false),
+        ("rs:fill:200:60/g:no/bl:2", false),
+        ("rs:fill:200:60/g:no/rot:180", false),
+        ("rs:fit:200:60", false),
+    ] {
+        let r = parse(options);
+        let again = decode(&source, &r).unwrap().unwrap();
+        assert_eq!(again.dimensions, [width as i32, height as i32]);
+        let rows = super::super::geometry::rows_shown([width as i32, height as i32], &r).unwrap();
+        if partial {
+            let rows = rows.unwrap();
+            assert!((height - rows) * 8 >= height, "{options}");
+            assert_eq!(again.pixels[..rows * width], pixels[..rows * width]);
+            assert!(again.pixels[rows * width..].iter().all(|v| *v == 0));
+        } else {
+            assert!(again.pixels == pixels, "{options}");
+        }
+    }
+    // Responses: a source never seen is read whole, then in part.
+    let (_, fresh) = gray_noise(width, height + 1);
+    for (n, options) in [
+        "rs:fill:200:60/g:no",
+        "rs:fill:311:97/g:noea:0.1:0.1",
+        "rs:fill:500:120/g:ce",
+        "rs:fill:100:30/dpr:2/g:nowe",
+        "rs:fill:64:64/g:no",
+        "rs:fill:900:20/g:ce:0:-200",
+        // Every reduction from none to eightyfold, the kept area right
+        // above the first row left unread.
+        "rs:fill:1100:700/g:no",
+        "rs:fill:1000:500/g:no",
+        "rs:fill:733:333/g:no",
+        "rs:fill:550:211/g:no",
+        "rs:fill:367:150/g:nowe",
+        "rs:fill:97:31/g:noea",
+        "rs:fill:41:9/g:no",
+        "rs:fill:13:3/g:no",
+        "rs:fill:550:211/g:no/pd:3:5/bg:336699",
+        "rs:fill:300:100/g:no/q:60@jpg",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        // A private chunk leaves the pixels alone and makes these bytes new
+        // to the reader: every row is read.
+        let end = source.len() - 12;
+        let mut whole = source[..end].to_vec();
+        whole.resize(end + 15 + 12, 0);
+        let at = crate::png::write_chunk(&mut whole, end, b"xyZw", &[n as u8, 2, 3]);
+        crate::png::write_chunk(&mut whole, at, b"IEND", &[]);
+        let r = parse(options);
+        let complete = super::super::engine::process(whole, &r, &[]).unwrap();
+        let seen = super::super::engine::process(source.clone(), &r, &[]).unwrap();
+        assert!(complete.body == seen.body, "{options}");
+        let first = super::super::engine::process(fresh.clone(), &r, &[]).unwrap();
+        let second = super::super::engine::process(fresh.clone(), &r, &[]).unwrap();
+        assert!(first.body == second.body, "{options}");
+    }
+}
+
+#[test]
+fn a_damaged_gray_source_under_a_fill_is_refused_every_time() {
+    let (width, height) = (1100, 1300);
+    let (_, mut source) = gray_noise(width, height + 2);
+    let n = source.len();
+    // The stream's own checksum, with a chunk checksum that agrees.
+    source[n - 17] ^= 1;
+    let start = 33 + 4;
+    let crc = crc32fast::hash(&source[start..n - 16]);
+    source[n - 16..n - 12].copy_from_slice(&crc.to_be_bytes());
+    let r = request::parse(
+        "/unsafe/rs:fill:200:60/g:no/plain/local:///fixture.png@png",
+        &Config::unsafe_local(),
+    )
+    .unwrap();
+    for _ in 0..3 {
+        assert!(decode(&source, &r).is_err());
+    }
+}
