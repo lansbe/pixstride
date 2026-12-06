@@ -11,15 +11,17 @@ concurrency:
   cancel-in-progress: true
 jobs:
   hunt:
-    name: Hunt on native ${{ matrix.arch }}
+    name: Hunt on native ${{ matrix.arch }} ${{ matrix.replica }}
     strategy:
       fail-fast: false
       matrix:
         include:
-          - arch: amd64
-            runner: ubuntu-24.04
-          - arch: arm64
-            runner: ubuntu-24.04-arm
+          - {arch: amd64, runner: ubuntu-24.04, replica: 1}
+          - {arch: amd64, runner: ubuntu-24.04, replica: 2}
+          - {arch: amd64, runner: ubuntu-24.04, replica: 3}
+          - {arch: arm64, runner: ubuntu-24.04-arm, replica: 1}
+          - {arch: arm64, runner: ubuntu-24.04-arm, replica: 2}
+          - {arch: arm64, runner: ubuntu-24.04-arm, replica: 3}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 80
     env:
@@ -61,7 +63,7 @@ jobs:
           python="$RUNNER_TEMP/bench-env/bin/python"
           "$python" -m pip install --disable-pip-version-check --only-binary=:all: Pillow==13.0.0
           "$python" .github/noise-lab/replay.py --fixtures "$RUNNER_TEMP/corpus" --out "$RUNNER_TEMP/noise" \
-            --cases .github/noise-lab/cases --probe "$PROBE" --imgproxy "$IMGPROXY" \
+            --shards "$(cat .github/noise-lab/shards)" --probe "$PROBE" --imgproxy "$IMGPROXY" \
             --seconds "$(cat .github/noise-lab/seconds)"
           { grep -m1 'model name' /proc/cpuinfo || true; nproc; uname -r; } > "$RUNNER_TEMP/noise/cpu.txt"
           gzip -9 "$RUNNER_TEMP/noise/samples.jsonl"
@@ -77,6 +79,6 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:
-          name: noise-lab-${{ matrix.arch }}
+          name: noise-lab-${{ matrix.arch }}-${{ matrix.replica }}
           path: ${{ runner.temp }}/noise/
           retention-days: 7

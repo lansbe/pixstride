@@ -14,22 +14,27 @@ import benchmark_v3 as V3  # noqa: E402
 from benchmark import isolate_client  # noqa: E402
 from benchmark_runtime import Docker  # noqa: E402
 from benchmark_v2_collect import collect  # noqa: E402
-from benchmark_v3_catalog import verify_catalog  # noqa: E402
+from benchmark_v3_catalog import select_shard, verify_catalog  # noqa: E402
 
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--fixtures', required=True)
     ap.add_argument('--out', required=True)
-    ap.add_argument('--cases', required=True)
+    ap.add_argument('--cases')
+    ap.add_argument('--shards', help='whole shards in this order, e.g. 7,15,0,4; repeated until the time is up')
     ap.add_argument('--probe', required=True)
     ap.add_argument('--imgproxy', required=True)
     ap.add_argument('--seconds', type=float, required=True)
     a = ap.parse_args()
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
-    catalog = {c['id']: c for c in verify_catalog()}
-    ids = Path(a.cases).read_text().split()
+    everything = verify_catalog()
+    catalog = {c['id']: c for c in everything}
+    if a.shards:
+        ids = [c['id'] for shard in a.shards.split(',') for c in select_shard(everything, int(shard))]
+    else:
+        ids = Path(a.cases).read_text().split()
     settings = V3.protocol('measure')
     docker = Docker('docker')
     images = {'pixstride': {'reference': a.probe}, 'imgproxy': {'reference': a.imgproxy}}
