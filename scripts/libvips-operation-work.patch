@@ -3193,7 +3193,15 @@ index 1400f85..38e32f6 100644
      # CAIRO_FORMAT_RGBA128F added in cairo 1.17.2
 --- a/libvips/conversion/rot.c
 +++ b/libvips/conversion/rot.c
-@@ -95,6 +95,34 @@
+@@ -77,6 +77,7 @@
+ #include <vips/debug.h>
+ 
+ #include "pconversion.h"
++#include "reverse.h"
+ 
+ typedef struct _VipsRot {
+ 	VipsConversion parent_instance;
+@@ -95,6 +96,27 @@
  
  G_DEFINE_TYPE(VipsRot, vips_rot, VIPS_TYPE_CONVERSION);
  
@@ -3218,17 +3226,10 @@ index 1400f85..38e32f6 100644
 +    }
 +}
 +
-+static inline void
-+rot_packed_half(const VipsPel *restrict src, VipsPel *restrict dst, int w, int ps)
-+{
-+    for (int x = 0; x < w; ++x)
-+        memcpy(dst + x * ps, src + (w - 1 - x) * ps, ps);
-+}
-+
  static int
  vips_rot90_gen(VipsRegion *out_region,
  	void *seq, void *a, void *b, gboolean *stop)
-@@ -132,6 +160,19 @@
+@@ -132,6 +154,19 @@
  	ps = VIPS_IMAGE_SIZEOF_PEL(in);
  	ls = VIPS_REGION_LSKIP(ir);
  
@@ -3248,21 +3249,34 @@ index 1400f85..38e32f6 100644
  	/* Rotate the bit we now have.
  	 */
  	for (y = to; y < bo; y++) {
-@@ -206,6 +247,13 @@
+@@ -172,7 +207,7 @@
+ 	int to = r->top;
+ 	int bo = VIPS_RECT_BOTTOM(r);
+ 
+-	int x, y, i;
++	int y;
+ 
+ 	/* Pixel geometry.
+ 	 */
+@@ -206,15 +241,8 @@
  			need.left + need.width - 1,
  			need.top + need.height - (y - to) - 1);
  
-+		if (ps == 1 || ps == 3 || ps == 4) {
-+			const VipsPel *first = p - (ptrdiff_t)(r->width - 1) * ps;
-+			if (ps == 1) rot_packed_half(first, q, r->width, 1);
-+			else if (ps == 3) rot_packed_half(first, q, r->width, 3);
-+			else rot_packed_half(first, q, r->width, 4);
-+			continue;
-+		}
- 		/* Blap across!
- 		 */
- 		for (x = le; x < ri; x++) {
-@@ -256,6 +304,19 @@
+-		/* Blap across!
+-		 */
+-		for (x = le; x < ri; x++) {
+-			for (i = 0; i < ps; i++)
+-				q[i] = p[i];
+-
+-			q += ps;
+-			p -= ps;
+-		}
++		vips__reverse_pels(q, p - (ptrdiff_t) (r->width - 1) * ps,
++			r->width, ps);
+ 	}
+ 
+ 	return 0;
+@@ -256,6 +284,19 @@
  	 */
  	ps = VIPS_IMAGE_SIZEOF_PEL(in);
  	ls = VIPS_REGION_LSKIP(ir);
@@ -3282,6 +3296,143 @@ index 1400f85..38e32f6 100644
  
  	/* Rotate the bit we now have.
  	 */
+--- a/libvips/conversion/flip.c
++++ b/libvips/conversion/flip.c
+@@ -64,6 +64,7 @@
+ #include <vips/debug.h>
+ 
+ #include "pconversion.h"
++#include "reverse.h"
+ 
+ typedef struct _VipsFlip {
+ 	VipsConversion parent_instance;
+@@ -135,10 +136,9 @@
+ 	VipsRect *r = &out_region->valid;
+ 	VipsRect in;
+ 	VipsPel *p, *q;
+-	int x, y, z;
++	int y;
+ 
+ 	int le = r->left;
+-	int ri = VIPS_RECT_RIGHT(r);
+ 	int to = r->top;
+ 	int bo = VIPS_RECT_BOTTOM(r);
+ 
+@@ -168,17 +168,8 @@
+ 		p = VIPS_REGION_ADDR(ir, lastx, y);
+ 		q = VIPS_REGION_ADDR(out_region, le, y);
+ 
+-		for (x = le; x < ri; x++) {
+-			/* Copy the pel.
+-			 */
+-			for (z = 0; z < ps; z++)
+-				q[z] = p[z];
+-
+-			/* Skip forwards in out, back in in.
+-			 */
+-			q += ps;
+-			p -= ps;
+-		}
++		vips__reverse_pels(q, p - (ptrdiff_t) (r->width - 1) * ps,
++			r->width, ps);
+ 	}
+ 
+ 	return 0;
+diff --git a/libvips/conversion/reverse.h b/libvips/conversion/reverse.h
+new file mode 100644
+--- /dev/null
++++ b/libvips/conversion/reverse.h
+@@ -0,0 +1,90 @@
++/* Copy one row of packed pixels in reverse pixel order. Distributed with
++ * libvips under the same LGPL-2.1-or-later terms as rot.c and flip.c. */
++#ifndef VIPS_CONVERSION_REVERSE_H
++#define VIPS_CONVERSION_REVERSE_H
++
++#include <stddef.h>
++#include <string.h>
++
++#if defined(__aarch64__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
++#include <arm_neon.h>
++#define VIPS_REVERSE_TARGET
++#define VIPS_REVERSE_STEP(DST, SRC, ORDER) \
++	vst1q_u8((DST), vqtbl1q_u8(vld1q_u8((SRC)), vld1q_u8((ORDER))))
++static inline int
++vips__reverse_has_shuffle(void)
++{
++	return 1;
++}
++#elif defined(__x86_64__) && defined(__GNUC__)
++#include <immintrin.h>
++#define VIPS_REVERSE_TARGET __attribute__((target("ssse3")))
++#define VIPS_REVERSE_STEP(DST, SRC, ORDER) \
++	_mm_storeu_si128((__m128i *) (DST), \
++		_mm_shuffle_epi8(_mm_loadu_si128((const __m128i *) (SRC)), \
++			_mm_loadu_si128((const __m128i *) (ORDER))))
++static inline int
++vips__reverse_has_shuffle(void)
++{
++	static int available = -1;
++
++	if (available < 0)
++		available = __builtin_cpu_supports("ssse3") ? 1 : 0;
++	return available;
++}
++#endif
++
++#ifdef VIPS_REVERSE_TARGET
++/* One, three or four bytes a pixel, sixteen bytes a step. A three-byte
++ * step moves five pixels: it reads the byte before them and writes one
++ * byte past them, so it runs only while a pixel remains on each side.
++ */
++VIPS_REVERSE_TARGET static void
++vips__reverse_pels_shuffle(unsigned char *restrict dst,
++	const unsigned char *restrict src, int n, int ps)
++{
++	static const unsigned char order1[16] = {
++		15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0
++	};
++	static const unsigned char order3[16] = {
++		13, 14, 15, 10, 11, 12, 7, 8, 9, 4, 5, 6, 1, 2, 3, 0
++	};
++	static const unsigned char order4[16] = {
++		12, 13, 14, 15, 8, 9, 10, 11, 4, 5, 6, 7, 0, 1, 2, 3
++	};
++	int x = 0;
++
++	if (ps == 1)
++		for (; x + 16 <= n; x += 16)
++			VIPS_REVERSE_STEP(dst + x, src + (n - x - 16), order1);
++	else if (ps == 4)
++		for (; x + 4 <= n; x += 4)
++			VIPS_REVERSE_STEP(dst + (size_t) x * 4,
++				src + (size_t) (n - x - 4) * 4, order4);
++	else
++		for (; x + 6 <= n; x += 5)
++			VIPS_REVERSE_STEP(dst + (size_t) x * 3,
++				src + (size_t) (n - x - 5) * 3 - 1, order3);
++
++	for (; x < n; x++)
++		memcpy(dst + (size_t) x * ps, src + (size_t) (n - 1 - x) * ps, ps);
++}
++#endif
++
++/* @src and @dst each hold @n pixels of @ps bytes and do not overlap.
++ */
++static inline void
++vips__reverse_pels(unsigned char *restrict dst,
++	const unsigned char *restrict src, int n, int ps)
++{
++#ifdef VIPS_REVERSE_TARGET
++	if ((ps == 1 || ps == 3 || ps == 4) && vips__reverse_has_shuffle()) {
++		vips__reverse_pels_shuffle(dst, src, n, ps);
++		return;
++	}
++#endif
++	for (int x = 0; x < n; x++)
++		memcpy(dst + (size_t) x * ps, src + (size_t) (n - 1 - x) * ps, ps);
++}
++
++#endif /*VIPS_CONVERSION_REVERSE_H*/
 --- a/libvips/conversion/bandjoin.c
 +++ b/libvips/conversion/bandjoin.c
 @@ -101,6 +101,40 @@
