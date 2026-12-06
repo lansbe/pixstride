@@ -1148,17 +1148,21 @@ done:
  * Linux against the libjpeg-turbo this project builds (paired coefficients,
  * stepping over discarded blocks, masked refinement scans).
  * Progressive at 1/8: CPU 0.6 to 0.7 of libjpeg's on both architectures.
- * Progressive at 1/4: a gain on arm64 only; x86-64 loses a little.
+ * Progressive at 1/4: a gain on arm64. On x86-64 a gain at 601x601 (CPU
+ * 0.9 of libjpeg's request) and a loss at 1001x1001 (1.1), presumably once
+ * the coefficient planes outgrow the second-level cache; the limit between
+ * the two sizes is not measured more finely.
  * Baseline at 1/8: no CPU gain on x86-64 and 7 MiB more at the peak for a
  * 12-megapixel file (block positions of every lane), so libjpeg keeps it.
  * At the other sizes libjpeg's SIMD transforms outweigh the entropy decoding
  * gained here. */
-static int faster(int progressive, int shrink) {
+static int faster(int progressive, int shrink, int64_t pixels) {
     if (!progressive) return 0;
 #if defined(__aarch64__)
+    (void)pixels;
     return shrink >= 4;
 #else
-    return shrink >= 8;
+    return shrink >= 8 || (shrink == 4 && pixels <= (1 << 19));
 #endif
 }
 
@@ -1234,11 +1238,11 @@ static int decode(const unsigned char *src, size_t n, int shrink, const int *sou
                 rect[0] > ow - rect[2] || rect[1] > oh - rect[3] ||
                 (size_t)rect[2] * rect[3] * bands != capacity)
                 goto done;
-            if (every || faster(1, shrink)) status = progressive(j, tables, src, n, p, id, scale, rect, out);
+            if (every || faster(1, shrink, (int64_t)j->width * j->height)) status = progressive(j, tables, src, n, p, id, scale, rect, out);
             goto done;
         } else if (m == 0xDA) {
             const int nc = j->nc;
-            if (shrink == 1 || !(every || faster(0, shrink))) goto done;
+            if (shrink == 1 || !(every || faster(0, shrink, 0))) goto done;
             if (!j->width || sl != 4 + 2 * (size_t)nc || s[0] != nc) goto done;
             for (int i = 0; i < nc; i++) {
                 td[i] = s[2 + 2 * i] >> 4;
