@@ -2,9 +2,9 @@
 
 V4 is a catalog of 25,000 signed HTTP image requests for comparing Pixstride with open-source imgproxy 4.0.26. Each request can be served by both with the same URL. V4 adds to [V3](BENCHMARKS_V3.md) and replaces nothing: the V3 catalog, fixtures, scripts, thresholds and results are unchanged.
 
-## Status: preflight passed, nothing timed
+## Status: preflight and pilot passed, no campaign measured
 
-No V4 request has been timed, and this document claims no result.
+The 25,000 workloads have not been measured, and this document claims no result. A pilot of 12 workloads has run; it checks the machinery and qualifies nothing.
 
 What exists:
 
@@ -24,10 +24,12 @@ What has run on GitHub Actions, on 6 December 2026:
   - **Pixstride, 2.** The 685×548 SVG stretched to 5120×2880 and to 6016×3384 is refused by Pixstride's resize admission (HTTP 422); imgproxy serves both. The catalog now fills these two sizes instead. See [Not generated, not covered, and assumptions](#not-generated-not-covered-and-assumptions).
 - **Second reference preflight** (run 47616502723), on the corrected catalog and a later unreleased build (commit `3c42f70`). All 25,000 requests were served on both architectures by imgproxy 4.0.26 and by both Pixstride modes, with the declared content type and size. The list of workloads to correct is empty.
 
+- **Pilot** (run 47619273961), on an unreleased build (commit `434d3c7`). One repetition of 12 workloads, timed in containers on both architectures: 1,728 retained requests, scored by the V4 report. Every workload was served within its deadline with pixels inside its budget. 11 of the 12 were strict wins and 10 passed the protocol 3.2 margins. The strict loss is a CMYK JPEG resized to 512×384 as AVIF at quality 1 (`v4-s4-jpeg-cmyk-avif-quality-2`): Pixstride used about twice the CPU and latency of imgproxy on both architectures (231 ms against 108 ms on amd64, 174 ms against 87 ms on arm64). The other protocol loss is an SVG extended to an aspect ratio (`v4-s3-svg-text-extend-aspect-1`): on arm64 its CPU was about a quarter lower than imgproxy's and the report scored it short of the 25% margin. Twelve workloads say nothing about the other 24,988.
+
 What has not run:
 
-- **Pixstride 0.9.0.** Both preflights used unreleased builds. No V4 request has been sent to the released image, which has the trim defect: it would refuse those 87 requests.
-- **Pilot and measure modes.** The collector and the report were exercised on macOS only, against stand-in HTTP services and synthetic shards. No V4 request has been timed on a container or a cgroup.
+- **Pixstride 0.9.0.** The preflights and the pilot used unreleased builds. No V4 request has been sent to the released image, which has the trim defect: it would refuse those 87 requests.
+- **Measure mode.** No campaign of the 25,000 workloads has been timed.
 
 ## How V4 differs from V3
 
