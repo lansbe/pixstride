@@ -15,6 +15,7 @@ from benchmark import isolate_client  # noqa: E402
 from benchmark_runtime import Docker  # noqa: E402
 from benchmark_v2_collect import collect  # noqa: E402
 from benchmark_v3_catalog import select_shard, verify_catalog  # noqa: E402
+import benchmark_v4_host  # noqa: E402
 
 
 def main():
@@ -38,6 +39,7 @@ def main():
     settings = V3.protocol('measure')
     docker = Docker('docker')
     images = {'pixstride': {'reference': a.probe}, 'imgproxy': {'reference': a.imgproxy}}
+    benchmark_v4_host.claim()
     available = sorted(os.sched_getaffinity(0))
     cpus = available[:2]
     owner = uuid.uuid4().hex[:12]

@@ -57,6 +57,8 @@ jobs:
             sudo mkswap "$RUNNER_TEMP/v3-swap"
             sudo swapon "$RUNNER_TEMP/v3-swap"
           fi
+      - name: Keep the runner's own processes off the two measured processors
+        run: sudo --preserve-env=GITHUB_ENV python3 scripts/benchmark_v4_host.py
       - name: Replay
         run: |
           python3 -m venv "$RUNNER_TEMP/bench-env"
