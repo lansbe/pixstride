@@ -51,6 +51,8 @@ mod png_identity;
 #[cfg(feature = "native-codecs")]
 mod png_index;
 #[cfg(feature = "native-codecs")]
+mod png_partial;
+#[cfg(feature = "native-codecs")]
 mod png_payload;
 #[cfg(feature = "native-codecs")]
 mod png_resize;

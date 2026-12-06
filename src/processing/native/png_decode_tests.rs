@@ -235,7 +235,8 @@ fn a_fill_over_an_accepted_gray_source_reads_the_rows_in_reach_and_answers_alike
         let r = parse(options);
         let again = decode(&source, &r).unwrap().unwrap();
         assert_eq!(again.dimensions, [width as i32, height as i32]);
-        let rows = super::super::geometry::rows_shown([width as i32, height as i32], &r).unwrap();
+        let rows =
+            super::super::png_partial::rows_shown([width as i32, height as i32], &r).unwrap();
         if partial {
             let rows = rows.unwrap();
             assert!((height - rows) * 8 >= height, "{options}");

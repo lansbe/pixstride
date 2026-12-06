@@ -203,54 +203,6 @@ pub(super) fn stored_crop(
     Ok((rect, selected))
 }
 
-/// Source rows that a resize followed by a crop anchored above the bottom
-/// edge can still reach: the rows under the kept area and the resampling
-/// support around them, with a margin. None when the request keeps the whole
-/// height or does more than resize and crop.
-pub(super) fn rows_shown([width, height]: [i32; 2], r: &Request) -> Result<Option<usize>, Error> {
-    let o = &r.options;
-    let e = &r.extra;
-    if o.crop.is_some()
-        || o.rotation != plan::Rotation::R0
-        || o.flip_horizontal
-        || o.flip_vertical
-        || e.smart
-        || e.fill_down
-        || e.extend
-        || e.extend_aspect
-        || e.enforce_thumbnail
-        || e.encoding.linear
-        || r.effects != crate::effects::Effects::default()
-        || r.watermark.is_some()
-    {
-        return Ok(None);
-    }
-    let resize = super::scale::Plan::new(width, height, r, false)?;
-    if resize.scale.iter().any(|scale| *scale > 1.0) || resize.target[1] == 0 {
-        return Ok(None);
-    }
-    let resized = scaled_dimensions([width, height], resize.scale)?;
-    let kept = [
-        if resize.target[0] == 0 {
-            resized[0]
-        } else {
-            resize.target[0].min(resized[0])
-        },
-        resize.target[1].min(resized[1]),
-    ];
-    let offsets = e
-        .offsets
-        .map(|n| if n.abs() < 1.0 { n } else { n * resize.dpr });
-    let Ok([_, top]) = crop_origin(resized, kept, o.gravity, offsets) else {
-        return Ok(None);
-    };
-    // Lanczos3 reaches three output rows on each side, the block average
-    // before it less than one more: eight rows and two blocks cover both.
-    let step = 1.0 / resize.scale[1];
-    let rows = (f64::from(top + kept[1] + 8) * step).ceil() + 2.0 * step.ceil() + 16.0;
-    Ok((rows < f64::from(height)).then_some(rows as usize))
-}
-
 pub(super) fn crop_axis_origin(base: i32, child: i32, align: plan::Alignment, offset: f64) -> i32 {
     let offset = if offset.abs() < 1.0 {
         offset * f64::from(base)

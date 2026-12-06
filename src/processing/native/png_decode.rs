@@ -139,28 +139,6 @@ fn bare_raster(data: &[u8], r: &Request) -> Result<Option<Decoded>, Error> {
     }))
 }
 
-/// Smallest raster worth a partial read, and this reader's mark on the
-/// sources it has accepted in full.
-const PARTIAL: usize = 1 << 20;
-const READER: u64 = 0x504e_4721;
-
-/// A raster of zeros that the system hands over without writing it.
-fn zeroed(len: usize) -> Result<Vec<u8>, Error> {
-    let layout = std::alloc::Layout::array::<u8>(len).map_err(|_| "PNG raster exceeds limit")?;
-    if len == 0 {
-        return Ok(Vec::new());
-    }
-    // SAFETY: the layout has a nonzero size and byte alignment; the block is
-    // len initialized bytes that a Vec of that length and capacity may own.
-    unsafe {
-        let block = std::alloc::alloc_zeroed(layout);
-        if block.is_null() {
-            return Err("PNG decode allocation failed");
-        }
-        Ok(Vec::from_raw_parts(block, len, len))
-    }
-}
-
 fn decode_raster(
     data: &[u8],
     r: &Request,
@@ -256,37 +234,22 @@ fn decode_raster(
         }
         ([w as i32, h as i32], kept)
     } else {
-        // A fill that leaves the bottom of a large gray raster out of the
-        // picture decodes those rows only to judge the file. For bytes this
-        // reader has already accepted in full, stop under the rows in reach.
-        let shown = if bands == 1 && !indexed && expected >= PARTIAL {
-            super::geometry::rows_shown([width as i32, height as i32], r)?
-                .filter(|rows| (height - rows) * 8 >= height)
+        let reach = if bands == 1 && !indexed {
+            super::png_partial::reach(data, [width, height], r)?
         } else {
             None
         };
-        source_id = shown.map(|_| super::verified::fingerprint(data).judged_by(READER));
-        if let Some(rows) =
-            shown.filter(|_| source_id.as_ref().is_some_and(super::verified::passed))
-        {
-            let mut pixels = zeroed(expected)?;
-            for target in pixels.chunks_exact_mut(width).take(rows) {
-                let row = reader
-                    .next_row()
-                    .map_err(|_| "PNG row decode failed")?
-                    .ok_or("missing PNG row")?;
-                if row.data().len() != width {
-                    return Err("invalid PNG row length");
-                }
-                target.copy_from_slice(row.data());
+        if let Some((rows, id)) = &reach {
+            if super::verified::passed(id) {
+                return Ok(Some(Decoded {
+                    dimensions: [width as i32, height as i32],
+                    bands: 1,
+                    pixels: super::png_partial::read(&mut reader, [width, height], *rows)?,
+                    indexed: false,
+                }));
             }
-            return Ok(Some(Decoded {
-                dimensions: [width as i32, height as i32],
-                bands: 1,
-                pixels,
-                indexed: false,
-            }));
         }
+        source_id = reach.map(|(_, id)| id);
         let mut pixels = Vec::new();
         pixels
             .try_reserve_exact(expected)
