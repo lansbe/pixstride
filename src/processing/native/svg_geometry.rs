@@ -221,9 +221,10 @@ fn opaque_background(root: roxmltree::Node<'_, '_>, width: i32, height: i32) -> 
         })
 }
 
-/// Rasters below this many pixels are small enough for edge pixels to weigh
-/// on the whole image.
-const SMALL_RASTER: usize = 1 << 17;
+/// Rasters rendered below this many pixels are small enough for edge pixels
+/// to weigh on the whole image. Measured: outside the reference's tolerance
+/// up to 129x97, inside it from 201x151.
+const SMALL_RASTER: usize = 1 << 14;
 
 /// Whether the response depends on the exact antialiasing of librsvg.
 ///

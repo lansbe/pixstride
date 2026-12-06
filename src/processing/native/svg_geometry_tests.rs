@@ -184,7 +184,7 @@ fn small_rasters_with_a_step_that_magnifies_edges_are_left_to_librsvg() {
             pixels,
         )
     };
-    let small = 388 * 291;
+    let small = 129 * 97;
     for (options, format) in [
         ("rs:force:52:39:1/q:1", "avif"),
         ("rs:force:84:63:1/q:35", "avif"),
@@ -193,7 +193,7 @@ fn small_rasters_with_a_step_that_magnifies_edges_are_left_to_librsvg() {
         ("rs:force:56:34:1/sh:0.8", "png"),
     ] {
         assert!(needs(options, format, small), "{options} {format}");
-        assert!(!needs(options, format, 604 * 453), "{options} {format}");
+        assert!(!needs(options, format, 201 * 151), "{options} {format}");
     }
     for (options, format) in [
         ("rs:force:52:39:1", "avif"),
