@@ -1,0 +1,67 @@
+--- a/jchuff.c
++++ b/jchuff.c
+@@ -792,7 +792,55 @@
+ 
+ 
+ /* Process a single block's worth of coefficients */
++
++#if defined(__GNUC__) && (defined(__x86_64__) || defined(__aarch64__))
++
++/* Count the same symbols as the loop of the other branch, in the same
++ * order, visiting only the nonzero coefficients.  One bit per zigzag
++ * position marks them; the distance between two set bits is the run. */
++
++LOCAL(void)
++htest_one_block(j_compress_ptr cinfo, JCOEFPTR block, int last_dc_val,
++                long dc_counts[], long ac_counts[])
++{
++  unsigned long long nonzero = 0;
++  int temp, nbits, k, r, previous = 0;
++
++  temp = block[0] - last_dc_val;
++  if (temp < 0)
++    temp = -temp;
++  nbits = temp ? 32 - __builtin_clz((unsigned int)temp) : 0;
++  if (nbits > MAX_COEF_BITS + 1)
++    ERREXIT(cinfo, JERR_BAD_DCT_COEF);
++  dc_counts[nbits]++;
++
++  for (k = 1; k < DCTSIZE2; k++)
++    nonzero |= (unsigned long long)(block[jpeg_natural_order[k]] != 0) << k;
++
++  while (nonzero) {
++    k = __builtin_ctzll(nonzero);
++    nonzero &= nonzero - 1;
++    r = k - previous - 1;
++    previous = k;
++    temp = block[jpeg_natural_order[k]];
++    if (temp < 0)
++      temp = -temp;
++    nbits = 32 - __builtin_clz((unsigned int)temp);
++    if (nbits > MAX_COEF_BITS)
++      ERREXIT(cinfo, JERR_BAD_DCT_COEF);
++    if (r > 15) {
++      ac_counts[0xF0] += r >> 4;
++      r &= 15;
++    }
++    ac_counts[(r << 4) + nbits]++;
++  }
+ 
++  if (previous != DCTSIZE2 - 1)
++    ac_counts[0]++;
++}
++
++#else
++
+ LOCAL(void)
+ htest_one_block(j_compress_ptr cinfo, JCOEFPTR block, int last_dc_val,
+                 long dc_counts[], long ac_counts[])
+@@ -860,6 +908,8 @@
+     ac_counts[0]++;
+ }
+ 
++#endif
++
+ 
+ /*
+  * Trial-encode one MCU's worth of Huffman-compressed coefficients.

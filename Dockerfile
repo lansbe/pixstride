@@ -13,7 +13,7 @@ RUN --network=none export PKG_CONFIG_PATH=/opt/pixstride-codecs/lib/pkgconfig LD
 
 COPY scripts/build_native_webp.sh scripts/libwebp-encoder-work.patch scripts/libwebp-tile-entropy.patch scripts/libwebp-histogram-ranges.patch scripts/libwebp-lossless-clustering.patch scripts/libwebp-planar-rescaler.patch scripts/libwebp-alpha-rows.patch .github/checks/abi/webp_alpha_rows_check.c .github/checks/abi/webp_histogram_check.c .github/checks/abi/webp_tile_entropy_check.c .github/checks/abi/webp_prediction_check.c .github/checks/abi/webp_writer_check.c .github/checks/abi/webp_rescaler_check.c /usr/local/bin/
 RUN sh /usr/local/bin/build_native_webp.sh /opt/pixstride-codecs
-COPY scripts/build_native_jpeg.sh scripts/libjpeg-progressive-refinement.patch scripts/libjpeg-discarded-blocks.patch scripts/libjpeg-paired-coefficients.patch scripts/jpeg_refinement_mask.h .github/checks/abi/jpeg_refinement_check.c /usr/local/bin/
+COPY scripts/build_native_jpeg.sh scripts/libjpeg-progressive-refinement.patch scripts/libjpeg-discarded-blocks.patch scripts/libjpeg-paired-coefficients.patch scripts/libjpeg-symbol-counts.patch scripts/jpeg_refinement_mask.h .github/checks/abi/jpeg_refinement_check.c /usr/local/bin/
 RUN sh /usr/local/bin/build_native_jpeg.sh /opt/pixstride-codecs
 COPY scripts/build_native_dav1d.sh scripts/dav1d-coefficient-sign.patch .github/checks/abi/dav1d_sign_check.c /usr/local/bin/
 RUN sh /usr/local/bin/build_native_dav1d.sh /opt/pixstride-codecs

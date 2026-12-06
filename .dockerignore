@@ -78,6 +78,7 @@
 !scripts/libjpeg-progressive-refinement.patch
 !scripts/libjpeg-discarded-blocks.patch
 !scripts/libjpeg-paired-coefficients.patch
+!scripts/libjpeg-symbol-counts.patch
 !scripts/libvips-operation-work.patch
 !scripts/quantizr-palette-search.patch
 !scripts/native_codecs_check.py
