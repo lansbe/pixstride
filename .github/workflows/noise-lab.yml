@@ -47,13 +47,24 @@ jobs:
           echo "PROBE=$(sed -n 's/^Loaded image ID: //p;s/^Loaded image: //p' "$RUNNER_TEMP/load.txt" | tail -n 1)" >> "$GITHUB_ENV"
           docker pull -q "$IMGPROXY"
           ls "$RUNNER_TEMP/corpus" | head
-      - name: Hunt
+      - name: Provide the swap allowance of the campaign
         run: |
-          python3 .github/noise-lab/noise.py --fixtures "$RUNNER_TEMP/corpus" --out "$RUNNER_TEMP/noise" \
-            --case "$(cat .github/noise-lab/case)" --probe "$PROBE" --imgproxy "$IMGPROXY" \
+          if [[ $(awk '/^SwapTotal:/ {print $2}' /proc/meminfo) -lt 1048576 ]]; then
+            sudo install -m 600 /dev/null "$RUNNER_TEMP/v3-swap"
+            sudo dd if=/dev/zero of="$RUNNER_TEMP/v3-swap" bs=1M count=1025 status=none
+            sudo mkswap "$RUNNER_TEMP/v3-swap"
+            sudo swapon "$RUNNER_TEMP/v3-swap"
+          fi
+      - name: Replay
+        run: |
+          python3 -m venv "$RUNNER_TEMP/bench-env"
+          python="$RUNNER_TEMP/bench-env/bin/python"
+          "$python" -m pip install --disable-pip-version-check --only-binary=:all: Pillow==13.0.0
+          "$python" .github/noise-lab/replay.py --fixtures "$RUNNER_TEMP/corpus" --out "$RUNNER_TEMP/noise" \
+            --cases .github/noise-lab/cases --probe "$PROBE" --imgproxy "$IMGPROXY" \
             --seconds "$(cat .github/noise-lab/seconds)"
           { grep -m1 'model name' /proc/cpuinfo || true; nproc; uname -r; } > "$RUNNER_TEMP/noise/cpu.txt"
-          ps -eo pid,psr,pcpu,cputime,cgroup:60,comm --sort=-cputime | head -40 > "$RUNNER_TEMP/noise/ps.txt"
+          gzip -9 "$RUNNER_TEMP/noise/samples.jsonl"
       - name: Host activity
         if: always()
         run: |
