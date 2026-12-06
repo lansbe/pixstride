@@ -477,6 +477,9 @@ pub(super) fn process(mut data: Vec<u8>, r: &Request, mark: &[u8]) -> Result<Nat
 #[cfg(test)]
 #[path = "scaled_pipeline_tests.rs"]
 mod scaled_pipeline_tests;
+#[cfg(test)]
+#[path = "trim_tests.rs"]
+mod trim_tests;
 
 #[cfg(test)]
 #[path = "bmp_load_tests.rs"]

@@ -39,15 +39,37 @@ fn prepare(mut image: VipsImage, r: &Request) -> Result<VipsImage, Error> {
     }
     if let Some(trim) = r.effects.trim {
         let options = VOption::new().set("threshold", f64::from(trim.threshold));
+        // The edge is judged as imgproxy judges it: in sRGB, transparent
+        // pixels over magenta. The area found is cut from the image itself.
+        let mut judged = None;
+        if image.get_interpretation().ok() != Some(Interpretation::Srgb) {
+            judged = Some(
+                image
+                    .colourspace(Interpretation::Srgb)
+                    .map_err(|_| "native trim colour conversion failed")?,
+            );
+        }
+        if judged.as_ref().unwrap_or(&image).hasalpha() {
+            judged = Some(
+                judged
+                    .as_ref()
+                    .unwrap_or(&image)
+                    .flatten_with_opts(
+                        VOption::new().set("background", [255.0, 0.0, 255.0].as_slice()),
+                    )
+                    .map_err(|_| "native trim flatten failed")?,
+            );
+        }
+        let judged = judged.as_ref().unwrap_or(&image);
         let background = if let Some(c) = trim.color {
-            c.map(f64::from).to_vec()
+            c[..3].iter().copied().map(f64::from).collect()
         } else {
-            image
+            judged
                 .getpoint(0, 0)
                 .map_err(|_| "native trim sample failed")?
         };
         let options = options.set("background", background.as_slice());
-        let (mut x, mut y, mut w, mut h) = image
+        let (mut x, mut y, mut w, mut h) = judged
             .find_trim_with_opts(options)
             .map_err(|_| "native trim failed")?;
         if w > 0 && h > 0 {

@@ -26,6 +26,10 @@ Notable changes are recorded here for users, following [Keep a Changelog](https:
 - Reductions of RGBA PNG to JPEG that drop the pixel count at least eightfold average whole pixel blocks before the Lanczos pass, the split libvips uses, instead of running Lanczos over the full source. Pixels can differ slightly from 0.9.0.
 - AVIF encoders reuse the quantizer tables of recent encodes, and libvips detects the CPU's vector targets once per process instead of once per operation, and finds each operation class by name once instead of searching all classes for every call. Output bytes are unchanged.
 
+### Fixed
+
+- Trim (`t`, `trim`) on an image with transparency was refused by the native engine: the corner colour it compared with carried the alpha value, which the comparison does not take, and on Linux the codec worker could end instead of answering. The edge is now judged as imgproxy judges it, in sRGB with transparent pixels over magenta, and the area found is cut from the image itself, alpha included. An explicit trim colour is compared by its red, green and blue values. Found by the V4 reference preflight.
+
 ## [0.9.0] - 2026-12-04
 
 ### Added
