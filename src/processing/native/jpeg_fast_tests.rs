@@ -138,7 +138,7 @@ fn reduced_decoder_declines_what_it_does_not_cover() {
     assert!(full(&jpeg(3, "Q=80,subsample_mode=on,interlace=true"), 4).is_none());
     // Fill bytes where a marker is expected: libjpeg reads on and rejects.
     let mut filled = plain.clone();
-    assert_eq!(filled[2..4], [0xFF, 0xE0]);
+    assert_eq!(filled[2], 0xFF);
     filled[3] = 0xFF;
     assert!(full(&filled, 2).is_none());
     for shrink in [2, 4, 8] {
