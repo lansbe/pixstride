@@ -1,5 +1,6 @@
 /* libvips provides full-width strips in order, with one active writer. Store
  * them in final BMP row order while earlier graph regions can be released. */
+#include <string.h>
 #include <vips/vips.h>
 
 #if defined(__ARM_NEON)
@@ -9,6 +10,20 @@
 /* BGR/BGRA input and RGB/RGBA output use the same red/blue exchange.
  * The validated unpacked strips never overlap, including for 32-bit BMPs
  * whose fourth channel is padding. */
+static void swap_pixels(const unsigned char *restrict src, unsigned char *restrict dst,
+    int pixels, int input_bands, int output_bands)
+{
+    for (int x = 0; x < pixels; ++x) {
+        dst[0] = src[2];
+        dst[1] = src[1];
+        dst[2] = src[0];
+        if (output_bands == 4)
+            dst[3] = src[3];
+        src += input_bands;
+        dst += output_bands;
+    }
+}
+
 #if defined(__linux__) && defined(__x86_64__) && defined(__GNUC__)
 #include <immintrin.h>
 
@@ -49,6 +64,29 @@ swap_bmp_vectors(const unsigned char *restrict src, unsigned char *restrict dst,
         _mm512_mask_storeu_epi8(dst, tail_out, _mm512_permutexvar_epi8(shuffle, v));
     }
 }
+
+/* Without AVX-512: sixteen bytes hold five packed pixels and one byte more,
+ * or four padded ones. A step is taken only while six pixels remain, so the
+ * bytes it writes past its own pixels belong to the row and are written
+ * again by the next step or by the last pixels. */
+__attribute__((target("ssse3"))) static void
+swap_bmp_shuffle(const unsigned char *restrict src, unsigned char *restrict dst, int pixels,
+                 int input_bands, int output_bands) {
+    static const unsigned char order[3][16] = {
+        {2, 1, 0, 5, 4, 3, 8, 7, 6, 11, 10, 9, 14, 13, 12, 15},
+        {2, 1, 0, 6, 5, 4, 10, 9, 8, 14, 13, 12, 128, 128, 128, 128},
+        {2, 1, 0, 3, 6, 5, 4, 7, 10, 9, 8, 11, 14, 13, 12, 15}};
+    const __m128i shuffle = _mm_loadu_si128(
+        (const __m128i *) order[input_bands == 3 ? 0 : (output_bands == 3 ? 1 : 2)]);
+    const int step = input_bands == 3 ? 5 : 4;
+    for (; pixels >= 6; pixels -= step) {
+        _mm_storeu_si128((__m128i *) dst,
+            _mm_shuffle_epi8(_mm_loadu_si128((const __m128i *) src), shuffle));
+        src += step * input_bands;
+        dst += step * output_bands;
+    }
+    swap_pixels(src, dst, pixels, input_bands, output_bands);
+}
 #endif
 
 static inline void swap_channels(const unsigned char *restrict src,
@@ -58,6 +96,10 @@ static inline void swap_channels(const unsigned char *restrict src,
     if (pixels >= 16 && __builtin_cpu_supports("avx512vbmi") &&
         __builtin_cpu_supports("avx512bw")) {
         swap_bmp_vectors(src, dst, pixels, input_bands, output_bands);
+        return;
+    }
+    if (pixels >= 6 && __builtin_cpu_supports("ssse3")) {
+        swap_bmp_shuffle(src, dst, pixels, input_bands, output_bands);
         return;
     }
 #endif
@@ -89,15 +131,54 @@ static inline void swap_channels(const unsigned char *restrict src,
         dst += 48;
     }
 #endif
-    for (int x = 0; x < pixels; ++x) {
-        dst[0] = src[2];
-        dst[1] = src[1];
-        dst[2] = src[0];
-        if (output_bands == 4)
-            dst[3] = src[3];
-        src += input_bands;
-        dst += output_bands;
+    swap_pixels(src, dst, pixels, input_bands, output_bands);
+}
+
+/* Compare every exchange this processor can run with the pixel loop, on rows
+ * of 0 to 80 pixels between guard bytes. Returns the number of kernels, or -1. */
+static int same_exchange(void (*kernel)(const unsigned char *restrict, unsigned char *restrict,
+    int, int, int), int smallest)
+{
+    enum { MOST = 80, GUARD = 16 };
+    static const int layouts[3][2] = { { 3, 3 }, { 4, 4 }, { 4, 3 } };
+    unsigned char src[MOST * 4], expected[MOST * 4], actual[MOST * 4 + 2 * GUARD];
+    for (int i = 0; i < MOST * 4; ++i)
+        src[i] = (unsigned char) (i * 37 + 11);
+    for (int layout = 0; layout < 3; ++layout)
+        for (int pixels = smallest; pixels <= MOST; ++pixels) {
+            const int in = layouts[layout][0], out = layouts[layout][1];
+            /* The row ends with its buffer, where a sanitizer sees a longer read. */
+            const unsigned char *row = src + MOST * 4 - pixels * in;
+            memset(actual, 0xa7, sizeof(actual));
+            swap_pixels(row, expected, pixels, in, out);
+            kernel(row, actual + GUARD, pixels, in, out);
+            for (int i = 0; i < (int) sizeof(actual); ++i) {
+                const int inside = i >= GUARD && i < GUARD + pixels * out;
+                if (actual[i] != (inside ? expected[i - GUARD] : 0xa7))
+                    return 0;
+            }
+        }
+    return 1;
+}
+
+int pixstride_bmp_exchange_check(void)
+{
+    int kernels = 1;
+    if (!same_exchange(swap_channels, 0))
+        return -1;
+#if defined(__linux__) && defined(__x86_64__) && defined(__GNUC__)
+    if (__builtin_cpu_supports("avx512vbmi") && __builtin_cpu_supports("avx512bw")) {
+        if (!same_exchange(swap_bmp_vectors, 16))
+            return -1;
+        ++kernels;
     }
+    if (__builtin_cpu_supports("ssse3")) {
+        if (!same_exchange(swap_bmp_shuffle, 0))
+            return -1;
+        ++kernels;
+    }
+#endif
+    return kernels;
 }
 
 typedef struct {

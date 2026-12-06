@@ -116,6 +116,21 @@ fn write_strips(image: &VipsImage, output: &mut [u8], stride: usize) -> Result<(
 mod tests {
     use super::*;
     #[test]
+    fn every_red_blue_exchange_matches_the_pixel_loop() {
+        unsafe extern "C" {
+            fn pixstride_bmp_exchange_check() -> std::ffi::c_int;
+        }
+        // SAFETY: the check works on its own fixed buffers.
+        let kernels = unsafe { pixstride_bmp_exchange_check() };
+        assert!(
+            kernels >= 1,
+            "a red and blue exchange differs from the pixel loop"
+        );
+        // An AMD64 Linux build always has the SSSE3 exchange besides the dispatcher.
+        #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+        assert!(kernels >= 2 || !std::is_x86_feature_detected!("ssse3"));
+    }
+    #[test]
     fn strips_match_packed_rows_for_rgb_and_rgba_with_odd_stride() {
         super::super::engine::initialize().unwrap();
         let (width, height) = (513, 137);
