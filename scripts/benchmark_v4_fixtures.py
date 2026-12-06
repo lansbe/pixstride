@@ -476,7 +476,9 @@ def inspect_fixture(path, spec):
                            im.mode != 'RGB' or kind not in JPEG_SAMPLING or im.layer[0][1:3] == JPEG_SAMPLING[kind]]
             elif fmt == 'webp':
                 checks += [kind not in WEBP_CHUNK or raw[12:16] == WEBP_CHUNK[kind],
-                           ('A' in im.getbands()) == kind.endswith('-alpha')]
+                           # The animation encoder may blend later frames over the first one,
+                           # which marks the file as carrying alpha on some builds of libwebp.
+                           kind == 'webp-animated' or ('A' in im.getbands()) == kind.endswith('-alpha')]
             elif fmt == 'avif':
                 checks.append(('A' in im.getbands()) == (kind == 'avif-alpha'))
             elif fmt == 'gif':
