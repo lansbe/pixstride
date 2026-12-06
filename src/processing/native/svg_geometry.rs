@@ -221,6 +221,30 @@ fn opaque_background(root: roxmltree::Node<'_, '_>, width: i32, height: i32) -> 
         })
 }
 
+/// Rasters below this many pixels are small enough for edge pixels to weigh
+/// on the whole image.
+const SMALL_RASTER: usize = 1 << 17;
+
+/// Whether the response depends on the exact antialiasing of librsvg.
+///
+/// This renderer and librsvg agree to about one level in 255 on average, and
+/// differ by more on shape edges. Two steps magnify that: an AVIF or WebP
+/// encoder at a low quality quantises so coarsely that a small change of
+/// input moves whole blocks, and a sharpen without a blur before it steepens
+/// every edge. On a small raster the result then leaves the reference's
+/// output by several levels, so librsvg renders those requests itself.
+fn needs_reference_edges(r: &Request, pixels: usize) -> bool {
+    use crate::request::OutputFormat::{Avif, Webp};
+    if pixels >= SMALL_RASTER {
+        return false;
+    }
+    let coarse = r
+        .format
+        .filter(|format| matches!(format, Avif | Webp))
+        .is_some_and(|format| super::encode::quality(r, format) <= 35);
+    coarse || (r.effects.sharpen_sigma > 0.0 && r.effects.blur_sigma <= 0.0)
+}
+
 pub(super) fn image(
     data: &[u8],
     original: &VipsImage,
@@ -235,10 +259,13 @@ pub(super) fn image(
     {
         return Ok(None);
     }
+    let (w, h) = (original.get_width(), original.get_height());
+    if needs_reference_edges(r, w as usize * h as usize) {
+        return Ok(None);
+    }
     let Some(render) = renderer() else {
         return Ok(None);
     };
-    let (w, h) = (original.get_width(), original.get_height());
     super::engine::checked(w, h)?;
     let size = (w as usize) * (h as usize) * 4;
     if size > crate::MAX_FILE {

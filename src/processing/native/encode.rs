@@ -66,6 +66,26 @@ pub(super) fn webp_preset(value: &str) -> i32 {
     }
 }
 
+/// The quality the encoder of `format` receives for this request.
+pub(super) fn quality(r: &Request, format: OutputFormat) -> u8 {
+    r.quality
+        .filter(|&q| q > 0)
+        .or_else(|| {
+            r.extra
+                .format_quality
+                .iter()
+                .find(|(f, _)| *f == format)
+                .map(|(_, q)| *q)
+                .filter(|q| *q > 0)
+        })
+        .unwrap_or(match format {
+            OutputFormat::Webp => 79,
+            OutputFormat::Avif => 63,
+            OutputFormat::Jxl => 77,
+            _ => 80,
+        })
+}
+
 fn omit_still_metadata(r: &Request, format: OutputFormat, height: i32, page_height: i32) -> bool {
     r.strip_metadata
         && r.strip_color_profile
@@ -279,23 +299,7 @@ pub(super) fn save(
     if format == OutputFormat::Bmp && r.extra.max_bytes == 0 {
         return super::bmp_encode::save(&image);
     }
-    let quality = r
-        .quality
-        .filter(|&q| q > 0)
-        .or_else(|| {
-            r.extra
-                .format_quality
-                .iter()
-                .find(|(f, _)| *f == format)
-                .map(|(_, q)| *q)
-                .filter(|q| *q > 0)
-        })
-        .unwrap_or(match format {
-            OutputFormat::Webp => 79,
-            OutputFormat::Avif => 63,
-            OutputFormat::Jxl => 77,
-            _ => 80,
-        });
+    let quality = quality(r, format);
     let stripped = if omit_still_metadata(r, format, image.get_height(), page_height)
         && matches!(format, OutputFormat::Webp | OutputFormat::Avif)
         && ["orientation", "gif-loop", "loop"]

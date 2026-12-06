@@ -173,3 +173,36 @@ fn installed_renderer_keeps_fractional_edges_and_channel_order() {
         assert!((125..=130).contains(&alpha) && red >= 250 && green == 0 && blue == 0);
     }
 }
+
+#[test]
+fn small_rasters_with_a_step_that_magnifies_edges_are_left_to_librsvg() {
+    use crate::request::{self, Config};
+    let needs = |options: &str, format: &str, pixels: usize| {
+        let url = format!("/unsafe/{options}/plain/local:///fixture.svg@{format}");
+        needs_reference_edges(
+            &request::parse(&url, &Config::unsafe_local()).unwrap(),
+            pixels,
+        )
+    };
+    let small = 388 * 291;
+    for (options, format) in [
+        ("rs:force:52:39:1/q:1", "avif"),
+        ("rs:force:84:63:1/q:35", "avif"),
+        ("rs:force:52:39:1/q:1", "webp"),
+        ("rs:force:56:34:1/sh:0.8/q:61", "avif"),
+        ("rs:force:56:34:1/sh:0.8", "png"),
+    ] {
+        assert!(needs(options, format, small), "{options} {format}");
+        assert!(!needs(options, format, 604 * 453), "{options} {format}");
+    }
+    for (options, format) in [
+        ("rs:force:52:39:1", "avif"),
+        ("rs:force:52:39:1/q:36", "webp"),
+        ("rs:force:52:39:1/q:1", "jpg"),
+        ("rs:force:52:39:1/q:1", "png"),
+        ("rs:force:34:21:1/bl:0.8/sh:0.8/q:61", "avif"),
+        ("rs:force:34:21:1/bl:0.8", "png"),
+    ] {
+        assert!(!needs(options, format, small), "{options} {format}");
+    }
+}
