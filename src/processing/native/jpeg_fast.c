@@ -20,7 +20,7 @@
 #define LOOK 11 /* bits of the value tables */
 #define SK 13   /* bits of the length-only tables */
 #define PAD 1024
-#define MIN_PIXELS (1 << 19)
+#define MIN_PIXELS 100000 /* below, building the tables costs more than it saves */
 #define MAX_PIXELS (1 << 26)
 
 typedef struct {

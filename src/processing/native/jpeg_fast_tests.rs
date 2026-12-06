@@ -24,16 +24,8 @@ extern "C" {
     ) -> i32;
 }
 
-type Decoder = unsafe extern "C" fn(
-    *const u8,
-    usize,
-    i32,
-    *const i32,
-    *const i32,
-    i32,
-    *mut u8,
-    usize,
-) -> i32;
+type Decoder =
+    unsafe extern "C" fn(*const u8, usize, i32, *const i32, *const i32, i32, *mut u8, usize) -> i32;
 
 const SIZE: [i32; 2] = [1024, 640];
 
@@ -95,7 +87,13 @@ fn reduced_decoder_equals_libjpeg_on_whole_images_and_rectangles() {
                 [0, h - 2, w, 2],
             ] {
                 let fast = decode(pixstride_jpeg_fast, &data, shrink, rect, bands);
-                let reference = decode(pixstride_read_jpeg_region_libjpeg, &data, shrink, rect, bands);
+                let reference = decode(
+                    pixstride_read_jpeg_region_libjpeg,
+                    &data,
+                    shrink,
+                    rect,
+                    bands,
+                );
                 assert!(reference.is_some());
                 assert_eq!(fast, reference, "{bands} bands, 1/{shrink}, {rect:?}");
             }
@@ -153,7 +151,13 @@ fn damaged_scans_are_declined_or_decoded_as_libjpeg_decodes_them() {
         let shrink = 2 << (round % 3);
         let [w, h] = SIZE.map(|v| v / shrink);
         if let Some(fast) = decode(pixstride_jpeg_fast, &data, shrink, [0, 0, w, h], 3) {
-            let reference = decode(pixstride_read_jpeg_region_libjpeg, &data, shrink, [0, 0, w, h], 3);
+            let reference = decode(
+                pixstride_read_jpeg_region_libjpeg,
+                &data,
+                shrink,
+                [0, 0, w, h],
+                3,
+            );
             assert_eq!(Some(fast), reference, "mutation {round} at {at}");
             accepted += 1;
         }
