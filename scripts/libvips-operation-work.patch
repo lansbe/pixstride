@@ -4020,7 +4020,7 @@ diff --git a/libvips/convolution/convi.c b/libvips/convolution/convi.c
 diff --git a/libvips/resample/reducev_hwy.cpp b/libvips/resample/reducev_hwy.cpp
 --- a/libvips/resample/reducev_hwy.cpp
 +++ b/libvips/resample/reducev_hwy.cpp
-@@ -54,6 +54,46 @@
+@@ -54,6 +54,148 @@
  
  #ifdef HAVE_HWY
  
@@ -4062,23 +4062,131 @@ diff --git a/libvips/resample/reducev_hwy.cpp b/libvips/resample/reducev_hwy.cpp
 +		dst[x] = VIPS_CLIP(0, sum >> VIPS_INTERPOLATE_SHIFT, 255);
 +	}
 +}
++#if defined(__linux__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
++#include <asm/hwcap.h>
++#include <sys/auxv.h>
++#define PIXSTRIDE_REDUCEV_DOT
++
++static inline bool
++pixstride_reducev_has_dot()
++{
++	static const bool available = (getauxval(AT_HWCAP2) & HWCAP2_I8MM) != 0;
++	return available;
++}
++
++/* Four rows a step: their bytes are interleaved so that each 32-bit lane
++ * holds one sample of each row, and a mixed-sign dot product multiplies the
++ * lane by four weights at once. A weight is split into a signed low byte and
++ * a high byte. Both sums are exact, so the result is that of the row loop,
++ * which costs four widening multiplies for every sixteen samples of a row.
++ * The one to three rows left after the last group of four use those.
++ */
++enum { PIXSTRIDE_REDUCEV_GROUPS = 16 };
++
++__attribute__((target("+i8mm")))
++static bool
++pixstride_reducev_dot(uint8_t *__restrict__ dst, const uint8_t *src,
++	int taps, int width, int stride, const int16_t *weights)
++{
++	const int groups = taps / 4;
++	uint32_t low[PIXSTRIDE_REDUCEV_GROUPS], high[PIXSTRIDE_REDUCEV_GROUPS];
++	int x = 0;
++
++	if (groups < 1 || groups > PIXSTRIDE_REDUCEV_GROUPS)
++		return false;
++	for (int g = 0; g < groups; ++g) {
++		low[g] = high[g] = 0;
++		for (int k = 0; k < 4; ++k) {
++			const int w = weights[4 * g + k];
++			const int lo = ((w & 255) ^ 128) - 128;
++			const int hi = (w - lo) / 256;
++			if (hi > INT8_MAX || hi < INT8_MIN)
++				return false;
++			low[g] |= (uint32_t) (uint8_t) lo << (8 * k);
++			high[g] |= (uint32_t) (uint8_t) hi << (8 * k);
++		}
++	}
++	for (; width - x >= 16; x += 16) {
++		const uint8_t *p = src + x;
++		int32x4_t l0 = vdupq_n_s32(0), l1 = l0, l2 = l0, l3 = l0;
++		int32x4_t h0 = l0, h1 = l0, h2 = l0, h3 = l0;
++		for (int g = 0; g < groups; ++g, p += (size_t) 4 * stride) {
++			const uint8x16_t r0 = vld1q_u8(p);
++			const uint8x16_t r1 = vld1q_u8(p + stride);
++			const uint8x16_t r2 = vld1q_u8(p + (size_t) 2 * stride);
++			const uint8x16_t r3 = vld1q_u8(p + (size_t) 3 * stride);
++			const uint16x8_t a = vreinterpretq_u16_u8(vzip1q_u8(r0, r1));
++			const uint16x8_t b = vreinterpretq_u16_u8(vzip2q_u8(r0, r1));
++			const uint16x8_t c = vreinterpretq_u16_u8(vzip1q_u8(r2, r3));
++			const uint16x8_t d = vreinterpretq_u16_u8(vzip2q_u8(r2, r3));
++			const uint8x16_t q0 = vreinterpretq_u8_u16(vzip1q_u16(a, c));
++			const uint8x16_t q1 = vreinterpretq_u8_u16(vzip2q_u16(a, c));
++			const uint8x16_t q2 = vreinterpretq_u8_u16(vzip1q_u16(b, d));
++			const uint8x16_t q3 = vreinterpretq_u8_u16(vzip2q_u16(b, d));
++			const int8x16_t wl = vreinterpretq_s8_u32(vdupq_n_u32(low[g]));
++			const int8x16_t wh = vreinterpretq_s8_u32(vdupq_n_u32(high[g]));
++			l0 = vusdotq_s32(l0, q0, wl);
++			l1 = vusdotq_s32(l1, q1, wl);
++			l2 = vusdotq_s32(l2, q2, wl);
++			l3 = vusdotq_s32(l3, q3, wl);
++			h0 = vusdotq_s32(h0, q0, wh);
++			h1 = vusdotq_s32(h1, q1, wh);
++			h2 = vusdotq_s32(h2, q2, wh);
++			h3 = vusdotq_s32(h3, q3, wh);
++		}
++		l0 = vaddq_s32(l0, vshlq_n_s32(h0, 8));
++		l1 = vaddq_s32(l1, vshlq_n_s32(h1, 8));
++		l2 = vaddq_s32(l2, vshlq_n_s32(h2, 8));
++		l3 = vaddq_s32(l3, vshlq_n_s32(h3, 8));
++		for (int t = 4 * groups; t < taps; ++t, p += stride) {
++			const uint8x16_t row = vld1q_u8(p);
++			const int16x8_t lo = vreinterpretq_s16_u16(vmovl_u8(vget_low_u8(row)));
++			const int16x8_t hi = vreinterpretq_s16_u16(vmovl_high_u8(row));
++			l0 = vmlal_n_s16(l0, vget_low_s16(lo), weights[t]);
++			l1 = vmlal_high_n_s16(l1, lo, weights[t]);
++			l2 = vmlal_n_s16(l2, vget_low_s16(hi), weights[t]);
++			l3 = vmlal_high_n_s16(l3, hi, weights[t]);
++		}
++		const uint16x8_t lo = vcombine_u16(
++			vqrshrun_n_s32(l0, VIPS_INTERPOLATE_SHIFT),
++			vqrshrun_n_s32(l1, VIPS_INTERPOLATE_SHIFT));
++		const uint16x8_t hi = vcombine_u16(
++			vqrshrun_n_s32(l2, VIPS_INTERPOLATE_SHIFT),
++			vqrshrun_n_s32(l3, VIPS_INTERPOLATE_SHIFT));
++		vst1q_u8(dst + x, vcombine_u8(vqmovn_u16(lo), vqmovn_u16(hi)));
++	}
++	for (; x < width; ++x) {
++		int sum = VIPS_INTERPOLATE_SCALE / 2;
++		for (int t = 0; t < taps; ++t)
++			sum += src[(size_t) t * stride + x] * weights[t];
++		dst[x] = VIPS_CLIP(0, sum >> VIPS_INTERPOLATE_SHIFT, 255);
++	}
++	return true;
++}
++#endif /*__linux__*/
 +#endif
 +
  #undef HWY_TARGET_INCLUDE
  #define HWY_TARGET_INCLUDE "libvips/resample/reducev_hwy.cpp"
  #include <hwy/foreach_target.h>
-@@ -94,5 +134,11 @@
+@@ -94,6 +236,17 @@
  vips_reducev_uchar_hwy(VipsPel *pout, VipsPel *pin,
  	int32_t n, int32_t ne, int32_t lskip, const int16_t *HWY_RESTRICT k)
  {
 +#if HWY_ARCH_ARM_A64 && HWY_TARGET != HWY_SCALAR
 +	if (Lanes(du8) == 16 && ne >= 16) {
++#ifdef PIXSTRIDE_REDUCEV_DOT
++		if (pixstride_reducev_has_dot() &&
++			pixstride_reducev_dot(pout, pin, n, ne, lskip, k))
++			return;
++#endif
 +		pixstride_reducev_neon(pout, pin, n, ne, lskip, k);
 +		return;
 +	}
 +#endif
  #if HWY_TARGET != HWY_SCALAR
  	const auto l1 = lskip / sizeof(uint8_t);
+ 
 diff --git a/libvips/colour/LabQ2sRGB.c b/libvips/colour/LabQ2sRGB.c
 --- a/libvips/colour/LabQ2sRGB.c
 +++ b/libvips/colour/LabQ2sRGB.c
