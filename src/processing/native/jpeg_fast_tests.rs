@@ -213,10 +213,9 @@ fn only_the_sizes_measured_faster_than_libjpeg_are_taken() {
     };
     let baseline = jpeg(3, "Q=92,subsample_mode=off");
     let progressive = jpeg(3, "Q=92,subsample_mode=off,interlace=true");
-    assert!(whole(&baseline, 8));
     assert!(whole(&progressive, 8));
-    assert!(whole(&progressive, 4));
-    for shrink in [1, 2, 4] {
+    assert_eq!(whole(&progressive, 4), cfg!(target_arch = "aarch64"));
+    for shrink in [1, 2, 4, 8] {
         assert!(!whole(&baseline, shrink));
     }
     for shrink in [1, 2] {

@@ -1144,13 +1144,23 @@ done:
     return status;
 }
 
-/* Whether this decoder is the faster one. Measured on Linux x86-64 and arm64
- * against the libjpeg-turbo this project builds, which already reads paired
- * coefficients, steps over discarded blocks and masks refinement scans:
- * baseline at 1/8, time 0.65 (arm64) and 0.85 (x86-64) of libjpeg's;
- * progressive at 1/4 and 1/8, 0.59 to 0.78. At the other sizes libjpeg's SIMD
- * transforms outweigh the entropy decoding gained here. */
-static int faster(int progressive, int shrink) { return shrink >= (progressive ? 4 : 8); }
+/* Whether this decoder is the better one, measured in the whole server on
+ * Linux against the libjpeg-turbo this project builds (paired coefficients,
+ * stepping over discarded blocks, masked refinement scans).
+ * Progressive at 1/8: CPU 0.6 to 0.7 of libjpeg's on both architectures.
+ * Progressive at 1/4: a gain on arm64 only; x86-64 loses a little.
+ * Baseline at 1/8: no CPU gain on x86-64 and 7 MiB more at the peak for a
+ * 12-megapixel file (block positions of every lane), so libjpeg keeps it.
+ * At the other sizes libjpeg's SIMD transforms outweigh the entropy decoding
+ * gained here. */
+static int faster(int progressive, int shrink) {
+    if (!progressive) return 0;
+#if defined(__aarch64__)
+    return shrink >= 4;
+#else
+    return shrink >= 8;
+#endif
+}
 
 /* Returns 0 when `out` holds the rectangle, -1 when libjpeg must decode.
  * `every` also takes the sizes at which libjpeg is the faster one. */
