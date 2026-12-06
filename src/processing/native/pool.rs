@@ -36,7 +36,7 @@ impl Worker {
             "VIPS_PLUGIN_PATH",
             "FONTCONFIG_PATH",
             "FONTCONFIG_FILE",
-            "PIXSTRIDE_AV1_DECODE_THREADS",
+            "PIXSTRIDE_DECODE_THREADS",
         ] {
             if let Some(value) = std::env::var_os(name) {
                 command.env(name, value);

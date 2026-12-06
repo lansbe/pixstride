@@ -1452,7 +1452,7 @@ diff --git a/libvips/foreign/heifload.c b/libvips/foreign/heifload.c
 +		 * costs more to hand out than it gains, so those stay on one. The
 +		 * server sets the limit from the processors it may use. */
 +		if ((gint64) heif->page_width * heif->page_height >= 1 << 19) {
-+			const char *limit = g_getenv("PIXSTRIDE_AV1_DECODE_THREADS");
++			const char *limit = g_getenv("PIXSTRIDE_DECODE_THREADS");
 +			if (limit && limit[0] >= '2' && limit[0] <= '4' && !limit[1])
 +				options->num_codec_threads = limit[0] - '0';
 +		}

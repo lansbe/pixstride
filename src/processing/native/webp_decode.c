@@ -15,7 +15,8 @@ int pixstride_webp_header(const unsigned char *input, size_t length, int shape[3
 
 int pixstride_read_webp(const unsigned char *input, size_t length,
                         const int original[2], const int output[2],
-                        int bands, int scaled, int crop_left, unsigned char *pixels, size_t capacity)
+                        int bands, int scaled, int crop_left, int threads,
+                        unsigned char *pixels, size_t capacity)
 {
     WebPDecoderConfig config;
     if (!WebPInitDecoderConfig(&config) ||
@@ -35,6 +36,9 @@ int pixstride_read_webp(const unsigned char *input, size_t length,
         config.options.crop_width = output[0];
         config.options.crop_height = original[1];
     }
+    /* A lossy frame then filters its rows on a second thread; the pixels
+     * are the same. */
+    config.options.use_threads = threads > 1;
     config.options.use_scaling = scaled;
     config.options.scaled_width = output[0];
     config.options.scaled_height = output[1];

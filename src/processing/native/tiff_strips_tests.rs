@@ -165,3 +165,27 @@ fn a_source_that_passed_skips_hidden_strips_and_a_damaged_one_is_always_refused(
     cropped_strips(&plain, &layout, 3, 1, 7, 3).unwrap();
     assert!(!passed(&fingerprint(&plain)));
 }
+
+#[test]
+fn paired_expansion_matches_the_pixels_whatever_the_batch_and_reports_a_damaged_strip() {
+    for le in [true, false] {
+        let (bytes, target) = example(le, true);
+        let t = parse(&bytes).unwrap();
+        let strip = t.rows * t.width * t.bands;
+        let size = t.width * t.height * t.bands;
+        assert!((1..t.strips.len()).all(|i| i * strip >= t.strips[i - 1].end));
+        // One strip at a time, two, and every strip in a single batch.
+        for batch in [1, t.strips[1].end - t.strips[0].start, usize::MAX] {
+            let mut data = bytes.clone();
+            data.resize(size.max(data.len()), 0);
+            inflate_pairs(&mut data[..size], &t, strip, batch).unwrap();
+            assert_eq!(&data[..size], &target[..], "batch {batch}");
+        }
+        for at in 0..t.strips.len() {
+            let mut data = bytes.clone();
+            data[t.strips[at].end - 1] ^= 1;
+            data.resize(size.max(data.len()), 0);
+            assert!(inflate_pairs(&mut data[..size], &t, strip, usize::MAX).is_err());
+        }
+    }
+}

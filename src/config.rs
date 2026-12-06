@@ -7,11 +7,11 @@ use std::{
     time::Duration,
 };
 
-/// Large AV1 frames are decoded on the processors one request may use: those
-/// available to the process, shared between the requests processed at once.
-/// Runs while the process still has a single thread.
+/// Large AVIF and WebP frames are decoded on the processors one request may
+/// use: those available to the process, shared between the requests processed
+/// at once. Runs while the process still has a single thread.
 fn stage_decode_threads() {
-    const NAME: &str = "PIXSTRIDE_AV1_DECODE_THREADS";
+    const NAME: &str = "PIXSTRIDE_DECODE_THREADS";
     if std::env::var_os(NAME).is_some() {
         return;
     }

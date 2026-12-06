@@ -22,6 +22,7 @@ extern "C" {
         bands: i32,
         scaled: i32,
         crop_left: i32,
+        threads: i32,
         pixels: *mut u8,
         size: usize,
     ) -> i32;
@@ -208,6 +209,13 @@ fn decoded_image(
     pixels
         .try_reserve_exact(n)
         .map_err(|_| "WebP raster allocation failed")?;
+    // A second thread costs more to start than a small frame takes to decode.
+    let large = i64::from(original[0]) * i64::from(original[1]) >= 1 << 19;
+    let threads = if large {
+        super::shared::decode_threads() as i32
+    } else {
+        1
+    };
     // SAFETY: on success libwebp initialized exactly the checked RGB(A) buffer.
     // All borrowed arguments remain valid for the synchronous decode.
     unsafe {
@@ -219,6 +227,7 @@ fn decoded_image(
             bands,
             i32::from(scaled),
             crop_left,
+            threads,
             pixels.as_mut_ptr(),
             n,
         ) != 0
