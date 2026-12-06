@@ -43,7 +43,7 @@ impl Worker {
             }
         }
         command
-            .env("VIPS_CONCURRENCY", "1")
+            .env("VIPS_CONCURRENCY", "2")
             .env("VIPS_DISC_THRESHOLD", "1073741824")
             .env("MALLOC_ARENA_MAX", "2")
             .env("MALLOC_MMAP_THRESHOLD_", "4194304")
