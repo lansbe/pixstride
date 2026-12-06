@@ -2,7 +2,7 @@
 
 V4 is a catalog of 25,000 signed HTTP image requests for comparing Pixstride with open-source imgproxy 4.0.26. Each request can be served by both with the same URL. V4 adds to [V3](BENCHMARKS_V3.md) and replaces nothing: the V3 catalog, fixtures, scripts, thresholds and results are unchanged.
 
-## Status: preflight run once, nothing timed
+## Status: preflight passed, nothing timed
 
 No V4 request has been timed, and this document claims no result.
 
@@ -15,19 +15,19 @@ What exists:
 - **Report.** `scripts/benchmark_v4_report.py` scores both rules of [Qualification](#qualification).
 - **Workflow.** `.github/workflows/benchmark-v4.yml`, planned by `scripts/benchmark_v4_plan.py`. See [Run](#run).
 
-What has run, once, on GitHub Actions (run 47610553352, 6 December 2026):
+What has run on GitHub Actions, on 6 December 2026:
 
-- **Corpus.** All 418 fixtures were generated at full size on `ubuntu-24.04`. Their checksum, `cd023db2c7c5c9606dc102cdc8e76ce43e931f47c0412b35e704b4cfbc6a3f89`, is now pinned.
-- **Reference preflight.** All 25,000 requests of the first catalog went, untimed, to imgproxy 4.0.26 and to both modes of an unreleased Pixstride build (commit `60cf205`), on both architectures. Each architecture gave the same verdicts. 24,857 workloads were served by all three with the declared content type and size. 143 were refused by one side:
+- **Corpus.** All 418 fixtures were generated at full size on `ubuntu-24.04`, in two runs, with the same checksum: `cd023db2c7c5c9606dc102cdc8e76ce43e931f47c0412b35e704b4cfbc6a3f89`. It is pinned.
+- **First reference preflight** (run 47610553352). All 25,000 requests of the first catalog went, untimed, to imgproxy 4.0.26 and to both modes of an unreleased Pixstride build (commit `60cf205`), on both architectures. Each architecture gave the same verdicts. 24,857 workloads were served by all three with the declared content type and size. 143 were refused by one side:
   - **imgproxy, 54.** A gray PNG with alpha asked as BMP, without a background or a filter, gets HTTP 500. Pixstride serves these. The catalog now asks them as TIFF, which has the same pixel class and budget. The 22 requests of that kind that set a background or a filter are served by imgproxy and still ask for BMP.
-  - **Pixstride, 87.** Trim on a source with alpha, or on an SVG, ended the worker (HTTP 422). This was a defect of the build, corrected in the source since: the 87 requests were replayed on a later build (commit `1fedf73`) and all returned HTTP 200 with the declared size.
+  - **Pixstride, 87.** Trim on a source with alpha, or on an SVG, ended the worker (HTTP 422). This was a defect of the build, corrected in the source since.
   - **Pixstride, 2.** The 685×548 SVG stretched to 5120×2880 and to 6016×3384 is refused by Pixstride's resize admission (HTTP 422); imgproxy serves both. The catalog now fills these two sizes instead. See [Not generated, not covered, and assumptions](#not-generated-not-covered-and-assumptions).
+- **Second reference preflight** (run 47616502723), on the corrected catalog and a later unreleased build (commit `3c42f70`). All 25,000 requests were served on both architectures by imgproxy 4.0.26 and by both Pixstride modes, with the declared content type and size. The list of workloads to correct is empty.
 
 What has not run:
 
-- **The corrected catalog.** The 56 changed requests have not been sent to imgproxy. A preflight of the corrected catalog must return an empty list before anything is timed.
-- **Pixstride 0.9.0.** The preflight used an unreleased build. No V4 request has been sent to the released image, which has the trim defect.
-- **Pilot and measure modes.** The collector and the report were exercised on macOS only, against stand-in HTTP services and synthetic shards.
+- **Pixstride 0.9.0.** Both preflights used unreleased builds. No V4 request has been sent to the released image, which has the trim defect: it would refuse those 87 requests.
+- **Pilot and measure modes.** The collector and the report were exercised on macOS only, against stand-in HTTP services and synthetic shards. No V4 request has been timed on a container or a cgroup.
 
 ## How V4 differs from V3
 
@@ -207,6 +207,6 @@ The preflight records, for every response, the HTTP status, the content type and
 - Pixstride's filter, trim and vector-render budgets and both servers' processing timeouts are not modelled.
 - Pixel agreement is unknown for CMYK JPEG, the embedded ICC profile, 32-bit BMP alpha, 16-bit sources, GIF quantization and `svg-text`, which uses the generic `sans-serif` family and depends on the fonts in each image.
 - The catalog uses integer arithmetic and fixed tables only, with no randomness. The lock is written on macOS; the workflow regenerates the catalog on Linux and compares it with the lock before anything else.
-- The corpus is generated once per workflow run on `ubuntu-24.04`. One run at full size gave the pinned checksum. That a second run gives the same bytes, as the 220 small fixtures did on macOS, is expected, not tested. A different checksum stops a pilot or a campaign before any measurement.
-- Both servers run under the V3 service limits: two CPUs, 1 GiB of memory and the default processing timeouts. Every pixel-limit and large-output workload was answered inside them in the untimed preflight, apart from the two refusals above. Timed runs have not been tried.
+- The corpus is generated once per workflow run on `ubuntu-24.04`. Two runs at full size gave the pinned checksum. A different checksum stops a pilot or a campaign before any measurement.
+- Both servers run under the V3 service limits: two CPUs, 1 GiB of memory and the default processing timeouts. Every pixel-limit and large-output workload of the corrected catalog was answered inside them in the untimed preflight. Timed runs have not been tried.
 - Time and storage are not estimated: corpus generation, the size of the corpus artifact that every job downloads, and the duration of 1,500 shard jobs.
