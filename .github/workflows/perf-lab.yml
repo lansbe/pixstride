@@ -1,0 +1,55 @@
+name: Perf lab (development only)
+run-name: Perf lab ${{ github.ref_name }}
+on:
+  push:
+    branches: ['perf-lab/**']
+permissions:
+  contents: read
+concurrency:
+  group: perf-lab-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  micro:
+    name: Decoder timing on native ${{ matrix.arch }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+            extra: -mavx2
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+            extra: -mcpu=native
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Generate the frozen corpus
+        run: |
+          python3 -m venv "$RUNNER_TEMP/bench-env"
+          python="$RUNNER_TEMP/bench-env/bin/python"
+          "$python" -m pip install --disable-pip-version-check --only-binary=:all: Pillow==13.0.0
+          "$python" scripts/benchmark_v3_fixtures.py --output "$RUNNER_TEMP/corpus" --cache "$RUNNER_TEMP/source-cache"
+      - name: Time the decoder against libjpeg-turbo
+        run: |
+          lscpu | grep -E "Model name|Flags" | cut -c1-400
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq gcc clang libjpeg-turbo8-dev
+          gcc --version | head -1; clang --version | head -1
+          cd .github/perf-lab/micro
+          F=../../../src/processing/native/jpeg_fast.c
+          gcc -O3 -fwrapv ft6.c $F -ljpeg -o gcc_plain
+          clang -O3 -fwrapv ft6.c $F -ljpeg -o clang_plain
+          gcc -O3 -fwrapv ${{ matrix.extra }} ft6.c $F -ljpeg -o gcc_extra
+          clang -O3 -fwrapv ${{ matrix.extra }} ft6.c $F -ljpeg -o clang_extra
+          gcc -O3 -fwrapv ft6.c noidct.c -ljpeg -o gcc_noidct
+          gcc -O3 -fwrapv ft6.c norgb.c -ljpeg -o gcc_norgb
+          for f in v3-photo-jpeg-4004x3003.jpg v3-photo-jpeg-2404x1803.jpg v3-earth-progressive-1001x1001.jpg; do
+            for b in gcc_plain clang_plain gcc_extra clang_extra gcc_noidct gcc_norgb; do
+              echo "== $f $b"
+              ./$b "$RUNNER_TEMP/corpus/$f" 0 | grep -E "full|mismatches"
+            done
+          done
