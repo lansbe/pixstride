@@ -11,5 +11,6 @@
     "image": "docker.io/darthsim/imgproxy:v4.0.26@sha256:f7011ddaba504ef0db94c6c7259568c8b58ae1031405397838afd6be7f079164"
   },
   "pillow": "13.0.0",
-  "catalog_sha256": "a79b29af01e29d421b7dfbb5f1a48e38f3f56d3286e117b926ec9f7b69f170bb"
+  "corpus_sha256": "cd023db2c7c5c9606dc102cdc8e76ce43e931f47c0412b35e704b4cfbc6a3f89",
+  "catalog_sha256": "63b89851a1dae110311548b1d7e39b54589a8f3591bf7042eddb643f2d8f1ba6"
 }

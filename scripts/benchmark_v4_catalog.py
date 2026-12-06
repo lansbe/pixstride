@@ -34,6 +34,11 @@ PIXEL_BUDGET = {'avif': 400_000, 'gif': 400_000, 'webp': 1_600_000, 'bmp': 16_00
                 'tiff': 16_000_000, 'png': 16_000_000, 'jpg': 21_000_000}
 DIMENSION_LIMIT = {'jpg': 65_500, 'webp': 16_383, 'avif': 8_192, 'gif': 65_535,
                    'png': 100_000, 'bmp': 100_000, 'tiff': 100_000}
+# imgproxy 4.0.26 answers HTTP 500 to a gray PNG with alpha asked as BMP, unless the request
+# also sets a background or a filter (reference preflight 47610553352). Pixstride serves all
+# of them. Without such an option the kind takes TIFF, of the same class and budget.
+UNSERVED = {('png-gray-alpha8', 'bmp'): 'tiff'}
+SERVED_WITH = {'bg', 'background', 'bl', 'blur', 'sh', 'sharpen', 'pix', 'pixelate'}
 # Prime units: every matrix source has the exact aspect ratio of its kind.
 UNITS = (23, 59, 137, 347, 757)
 # name, container, width units, height units, then frames / bit depth / EXIF orientation.
@@ -464,6 +469,8 @@ def matrix_workload(spec, family, v, ki, fi):
     if fmt not in allowed or not fits(fmt, w, h):
         fitting = [f for f in allowed if fits(f, w, h)]
         fmt = fitting[m % len(fitting)]
+    if not SERVED_WITH.intersection(op.split(':')[0] for op in ops):
+        fmt = UNSERVED.get((kind, fmt), fmt)
     if suffix and fmt in LOSSY:
         ops.append(f'q:{QUALITIES[(m + fi) % len(QUALITIES)]}')
     key = f'v4-s{s}-{kind}-{family}-{v + 1}'
@@ -555,11 +562,15 @@ def edge_workloads(specs):
         spec = matrix[kind, scale]
         n += 1
         color = COLORS[n % 8]
+        # A vector is drawn at one scale, then its other axis is resampled. Stretched to 16:9 at
+        # these two sizes, that resample leaves Pixstride's resize admission (HTTP 422, reference
+        # preflight 47610553352; imgproxy serves it). A vector fills them instead: drawn, then cut.
+        wide, cut = ('fill', 3) if spec['format'] == 'svg' else ('force', 2)
         for family, ops, fmt, size, passes, flags in (
-                ('large-5k-jpeg', ['rs:force:5120:2880:1'], 'jpg', (5120, 2880), 2, {}),
+                ('large-5k-jpeg', [f'rs:{wide}:5120:2880:1'], 'jpg', (5120, 2880), cut, {}),
                 ('large-5k-portrait-png', ['rs:force:2880:5120:1'], 'png', (2880, 5120), 2, {}),
                 ('large-fill-bmp', ['rs:fill:4096:3072:1', 'g:' + CARDINAL[n % 5]], 'bmp', (4096, 3072), 3, {}),
-                ('large-6k-jpeg', ['rs:force:6016:3384:1'], 'jpg', (6016, 3384), 2, {}),
+                ('large-6k-jpeg', [f'rs:{wide}:6016:3384:1'], 'jpg', (6016, 3384), cut, {}),
                 ('large-fill-tiff', ['rs:fill:4500:3000:1', 'g:' + DIAGONAL[n % 4]], 'tiff', (4500, 3000), 3, {}),
                 ('large-blur-jpeg', ['rs:force:4096:2304:1', 'bl:' + BLUR_LIGHT[n % 4]], 'jpg', (4096, 2304), 4,
                  {'filtered': True}),

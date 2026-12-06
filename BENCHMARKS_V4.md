@@ -2,24 +2,32 @@
 
 V4 is a catalog of 25,000 signed HTTP image requests for comparing Pixstride with open-source imgproxy 4.0.26. Each request can be served by both with the same URL. V4 adds to [V3](BENCHMARKS_V3.md) and replaces nothing: the V3 catalog, fixtures, scripts, thresholds and results are unchanged.
 
-## Status: runnable, not yet run
+## Status: preflight run once, nothing timed
 
-No V4 request has been sent to imgproxy or to Pixstride, no V4 workflow run has started, and this document claims no result.
+No V4 request has been timed, and this document claims no result.
 
 What exists:
 
 - **Catalog, fixture recipes and validator.** `scripts/benchmark_v4_catalog.py`, `scripts/benchmark_v4_fixtures.py`, `scripts/benchmark_v4_check.py` and the lock `benchmarks/cases-v4.json`.
-- **Pins.** `benchmarks/versions-v4.json` pins imgproxy 4.0.26 and Pixstride 0.9.0 by image digest, Pillow 13.0.0 and the catalog lock. It has no `corpus_sha256` yet.
+- **Pins.** `benchmarks/versions-v4.json` pins imgproxy 4.0.26 and Pixstride 0.9.0 by image digest, Pillow 13.0.0, the catalog lock and the corpus checksum.
 - **Collector.** `scripts/benchmark_v4.py` runs the V3 protocol 3.2 collector on the V4 catalog. `scripts/benchmark_v4_binding.py` executes private copies of the V3 modules with the V4 catalog, pins and MIME tables, GIF and TIFF included. No V3 or V2 file is changed. `scripts/benchmark_v4_candidate.py` binds an unreleased build to the same pins.
 - **Reference preflight.** `scripts/benchmark_v4_reference.py` sends requests to warm servers, untimed, and lists every refused or mismatching workload.
 - **Report.** `scripts/benchmark_v4_report.py` scores both rules of [Qualification](#qualification).
 - **Workflow.** `.github/workflows/benchmark-v4.yml`, planned by `scripts/benchmark_v4_plan.py`. See [Run](#run).
 
-What has never been run:
+What has run, once, on GitHub Actions (run 47610553352, 6 December 2026):
 
-- **Corpus.** The fixtures have not been generated at full size. Only the 220 fixtures of at most 1.1 megapixels were written, twice with identical bytes, using a synthetic stand-in for the two upstream photos. The six pixel-limit fixtures and scales 2 to 5 have never been written, so no corpus checksum exists. Until one is pinned, measure mode and timed runs of unreleased builds refuse to start.
-- **Reference preflight.** Response dimensions come from a model of the resize plan (see [Validation](#validation)). The preflight must confirm every request on imgproxy 4.0.26 first. Requests that either server refuses have to be replaced then.
-- **Containers, cgroups and GitHub Actions.** The collector, the preflight and the report were exercised on macOS only, against stand-in HTTP services and synthetic shards. None has run against a container or a cgroup. GitHub has never loaded the workflow file, and no pinned image was pulled.
+- **Corpus.** All 418 fixtures were generated at full size on `ubuntu-24.04`. Their checksum, `cd023db2c7c5c9606dc102cdc8e76ce43e931f47c0412b35e704b4cfbc6a3f89`, is now pinned.
+- **Reference preflight.** All 25,000 requests of the first catalog went, untimed, to imgproxy 4.0.26 and to both modes of an unreleased Pixstride build (commit `60cf205`), on both architectures. Each architecture gave the same verdicts. 24,857 workloads were served by all three with the declared content type and size. 143 were refused by one side:
+  - **imgproxy, 54.** A gray PNG with alpha asked as BMP, without a background or a filter, gets HTTP 500. Pixstride serves these. The catalog now asks them as TIFF, which has the same pixel class and budget. The 22 requests of that kind that set a background or a filter are served by imgproxy and still ask for BMP.
+  - **Pixstride, 87.** Trim on a source with alpha, or on an SVG, ended the worker (HTTP 422). This was a defect of the build, corrected in the source since: the 87 requests were replayed on a later build (commit `1fedf73`) and all returned HTTP 200 with the declared size.
+  - **Pixstride, 2.** The 685×548 SVG stretched to 5120×2880 and to 6016×3384 is refused by Pixstride's resize admission (HTTP 422); imgproxy serves both. The catalog now fills these two sizes instead. See [Not generated, not covered, and assumptions](#not-generated-not-covered-and-assumptions).
+
+What has not run:
+
+- **The corrected catalog.** The 56 changed requests have not been sent to imgproxy. A preflight of the corrected catalog must return an empty list before anything is timed.
+- **Pixstride 0.9.0.** The preflight used an unreleased build. No V4 request has been sent to the released image, which has the trim defect.
+- **Pilot and measure modes.** The collector and the report were exercised on macOS only, against stand-in HTTP services and synthetic shards.
 
 ## How V4 differs from V3
 
@@ -71,12 +79,12 @@ Across them: all five resizing types; the nine compass gravities, smart gravity 
 | Scale | JPEG | PNG | WebP | AVIF | BMP | GIF | TIFF | Total |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
 | 0 | 147 | 190 | 93 | 78 | 174 | 62 | 176 | 920 |
-| 1 | 692 | 721 | 723 | 711 | 694 | 564 | 695 | 4,800 |
-| 2 | 690 | 722 | 721 | 722 | 691 | 564 | 690 | 4,800 |
-| 3 | 698 | 727 | 723 | 714 | 694 | 556 | 698 | 4,810 |
-| 4 | 737 | 759 | 724 | 663 | 739 | 498 | 720 | 4,840 |
-| 5 | 765 | 789 | 681 | 629 | 755 | 466 | 745 | 4,830 |
-| Total | 3,729 | 3,908 | 3,665 | 3,517 | 3,747 | 2,710 | 3,724 | 25,000 |
+| 1 | 692 | 721 | 723 | 711 | 684 | 564 | 705 | 4,800 |
+| 2 | 690 | 722 | 721 | 722 | 682 | 564 | 699 | 4,800 |
+| 3 | 698 | 727 | 723 | 714 | 685 | 556 | 707 | 4,810 |
+| 4 | 737 | 759 | 724 | 663 | 727 | 498 | 732 | 4,840 |
+| 5 | 765 | 789 | 681 | 629 | 741 | 466 | 759 | 4,830 |
+| Total | 3,729 | 3,908 | 3,665 | 3,517 | 3,693 | 2,710 | 3,778 | 25,000 |
 
 By source container: JPEG 7,710, PNG 4,700, SVG 3,030, WebP 2,690, AVIF 2,120, TIFF 2,090, GIF 1,580, BMP 1,080.
 
@@ -184,16 +192,21 @@ The preflight records, for every response, the HTTP status, the content type and
 
 **Open-source options left out.** Watermark and presets need server configuration that the harness does not set. The five `max_*` security options need `IMGPROXY_ALLOW_SECURITY_OPTIONS`. `max_bytes` runs a server-specific quality search. `skip_processing` and `raw` return the source bytes. `enforce_thumbnail` needs embedded thumbnails. `preserve_hdr` needs a comparison deeper than eight bits. `cachebuster`, `expires`, `filename` and `return_attachment` do not change pixels. `format` is replaced by the `@extension` suffix, as in V3.
 
+**Requests one server refuses.** V4 holds only requests that both servers answer. The preflight found two classes that one of them refuses, and the catalog avoids both:
+
+- imgproxy 4.0.26 answers HTTP 500 to a gray PNG with alpha asked as BMP when the request sets neither a background nor a filter. V4 asks those 54 requests as TIFF.
+- Pixstride refuses a resize whose intermediate (source rows × target width) exceeds 16,000,000 pixels. A vector is drawn at one scale before its other axis is resampled, so stretching the 685×548 SVG to 5120×2880 or 6016×3384 resamples a 5120×4096 or 6016×4813 render and is refused with HTTP 422. imgproxy serves both. V4 fills these two sizes from the SVG instead (`rs:fill`), which draws and cuts without resampling. No V4 request measures a vector stretched beyond that limit.
+
 **Animation.** Both servers keep one frame by default, so the animated WebP and GIF sources measure the first frame only.
 
 **Assumptions the preflight must settle.**
 
-- The imgproxy option list was read from the current public documentation, not from the 4.0.26 source. No imgproxy was run.
+- The imgproxy option list was read from the current public documentation, not from the 4.0.26 source.
 - The V3 cross-check covers V3's options. Sizes for `fill-down`, `auto`, `min-width`, `min-height`, `extend_aspect_ratio` and `trim` rest on the Pixstride source and the imgproxy documentation alone.
 - Trim workloads force the final size, so the response size does not depend on the detected box. The trimmed content can still differ between servers.
 - Pixstride's filter, trim and vector-render budgets and both servers' processing timeouts are not modelled.
 - Pixel agreement is unknown for CMYK JPEG, the embedded ICC profile, 32-bit BMP alpha, 16-bit sources, GIF quantization and `svg-text`, which uses the generic `sans-serif` family and depends on the fonts in each image.
-- The catalog uses integer arithmetic and fixed tables only, with no randomness. It was generated on macOS only; identical output on Linux is expected, not tested.
-- The corpus is generated once per workflow run on `ubuntu-24.04`. That two runs give the same bytes at full size, as the 220 small fixtures did on macOS, is expected, not tested. A different checksum stops a pilot or a campaign before any measurement.
-- Both servers run under the V3 service limits: two CPUs, 1 GiB of memory and the default processing timeouts. Whether the pixel-limit and large-output workloads fit is unknown.
+- The catalog uses integer arithmetic and fixed tables only, with no randomness. The lock is written on macOS; the workflow regenerates the catalog on Linux and compares it with the lock before anything else.
+- The corpus is generated once per workflow run on `ubuntu-24.04`. One run at full size gave the pinned checksum. That a second run gives the same bytes, as the 220 small fixtures did on macOS, is expected, not tested. A different checksum stops a pilot or a campaign before any measurement.
+- Both servers run under the V3 service limits: two CPUs, 1 GiB of memory and the default processing timeouts. Every pixel-limit and large-output workload was answered inside them in the untimed preflight, apart from the two refusals above. Timed runs have not been tried.
 - Time and storage are not estimated: corpus generation, the size of the corpus artifact that every job downloads, and the duration of 1,500 shard jobs.

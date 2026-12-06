@@ -1,7 +1,7 @@
 {
   "case_count": 25000,
-  "cases_sha256": "3e800328ef2746e729e838ac9c439be0fc8f39288f6816bf31e6f057b089ad4e",
-  "catalog_sha256": "a79b29af01e29d421b7dfbb5f1a48e38f3f56d3286e117b926ec9f7b69f170bb",
+  "cases_sha256": "65408ecd2467c6c96902948f7ed215c7d498167a86d46406e677e97df679f7cf",
+  "catalog_sha256": "63b89851a1dae110311548b1d7e39b54589a8f3591bf7042eddb643f2d8f1ba6",
   "category_counts": {
     "block-boundary": 360,
     "extreme-aspect": 200,
@@ -111,11 +111,11 @@
   "fixtures_sha256": "1c94a7329921160c00d35db0aecfc5ccd282d3249a17572ddd78b5e39e64e2d9",
   "format_counts": {
     "avif": 3517,
-    "bmp": 3747,
+    "bmp": 3693,
     "gif": 2710,
     "jpg": 3729,
     "png": 3908,
-    "tiff": 3724,
+    "tiff": 3778,
     "webp": 3665
   },
   "input_kind_counts": {

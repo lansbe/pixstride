@@ -330,6 +330,11 @@ def predict(source, st, vector=False):
         render = tuple(max(1, ceil(edge * max(scale))) for edge in full)
         if max(render) > SVG_SURFACE or render[0] * render[1] > MAX_PIXELS:
             raise ValueError(f'vector render {render[0]}x{render[1]} outside the renderer limits')
+        # The uniform render, not the document, is what the other axis is resampled from.
+        drawn = tuple(max(1, ceil(edge * max(scale))) for edge in (w, h))
+        if resized != drawn and not work_fits(drawn, resized):
+            raise ValueError(f'vector render {drawn[0]}x{drawn[1]} resized to {resized[0]}x{resized[1]} '
+                             'exceeds the Pixstride resize budget')
     elif resized != (w, h) and not work_fits((w, h), resized):
         raise ValueError(f'resize {w}x{h} to {resized[0]}x{resized[1]} exceeds the Pixstride resize budget')
     w, h = resized
