@@ -16,15 +16,22 @@ static void init_engine(void)
 /* The canvas keeps the coverage spans of every shape until it is drawn:
  * about 60 kB a shape on 1080 rows. Drawn as horizontal bands through the
  * canvas viewport, only the spans of one band exist at a time. The transform
- * is the same for every band, so the pixels are those of a single pass. */
+ * is the same for every band, so the pixels are those of a single pass.
+ *
+ * Every band flattens all the paths of the document again, while the spans
+ * it saves are those of the part it draws. A window onto a fraction of the
+ * raster therefore gets that fraction of the bands, down to a single pass. */
 enum { BAND_ROWS = 128, MOST_BANDS = 8 };
 
 __attribute__((visibility("default")))
-int pixstride_svg_band_rows_v1(int height)
+int pixstride_svg_band_rows_v1(int width, int height, int target_width, int target_height)
 {
-    int bands = (height + BAND_ROWS - 1) / BAND_ROWS;
-    if (bands > MOST_BANDS) bands = MOST_BANDS;
-    return bands > 1 ? (height + bands - 1) / bands : height;
+    const int64_t raster = (int64_t) width * height;
+    const int64_t window = (int64_t) target_width * target_height;
+    const int64_t most = raster > 0 ? (window * MOST_BANDS + raster / 2) / raster : 1;
+    int bands = (target_height + BAND_ROWS - 1) / BAND_ROWS;
+    if (bands > most) bands = (int) most;
+    return bands > 1 ? (target_height + bands - 1) / bands : target_height;
 }
 
 __attribute__((visibility("default")))
@@ -40,7 +47,7 @@ int pixstride_svg_render_window_v1(const char *svg, uint32_t size, uint32_t *rgb
     Tvg_Paint picture = tvg_picture_new();
     int status = -1;
     float original_width = 0, original_height = 0;
-    const int rows = pixstride_svg_band_rows_v1(target_height);
+    const int rows = pixstride_svg_band_rows_v1(width, height, target_width, target_height);
     /* The viewport of the first band is set before the canvas has a paint. */
     if (!canvas || !picture ||
         tvg_swcanvas_set_target(canvas, rgba, target_width, target_width, target_height,

@@ -10,7 +10,7 @@
 
 int pixstride_svg_render_window_v1(const char *svg, uint32_t size, uint32_t *rgba, int width,
                                    int height, int x, int y, int target_width, int target_height);
-int pixstride_svg_band_rows_v1(int height);
+int pixstride_svg_band_rows_v1(int width, int height, int target_width, int target_height);
 
 static uint32_t state = 90217;
 static double next(double low, double high)
@@ -111,6 +111,7 @@ int main(void)
         {800, 600, 0, 0, 800, 600},     {1333, 1000, 0, 0, 1333, 1000}, {411, 700, 0, 0, 411, 700},
         {97, 200, 0, 0, 97, 200},       {640, 129, 0, 0, 640, 129},     {2400, 1800, 0, 0, 2400, 1800},
         {1600, 1200, 300, 250, 700, 600}, {900, 2000, 0, 0, 900, 2000},
+        {1000, 800, 100, 150, 800, 600}, {2000, 1500, 500, 400, 400, 300},
     };
     static char svg[65536];
     const uint32_t size = (uint32_t) document(svg, sizeof(svg));
@@ -131,13 +132,18 @@ int main(void)
         }
         for (size_t p = 0; p < pixels; p++)
             partial += (whole[p] >> 24) != 0 && (whole[p] >> 24) != 255;
-        banded += pixstride_svg_band_rows_v1(r[5]) < r[5];
+        banded += pixstride_svg_band_rows_v1(r[0], r[1], r[4], r[5]) < r[5];
         free(bands);
         free(whole);
     }
-    /* The comparison means nothing without bands and translucent pixels. */
-    if (banded < 7 || partial < 10000 || pixstride_svg_band_rows_v1(128) != 128 ||
-        pixstride_svg_band_rows_v1(129) != 65 || pixstride_svg_band_rows_v1(4000) != 500)
+    /* The comparison means nothing without bands and translucent pixels. A
+     * whole raster gets up to eight bands, a window its share of them. */
+    if (banded != 9 || partial < 10000 || pixstride_svg_band_rows_v1(90, 128, 90, 128) != 128 ||
+        pixstride_svg_band_rows_v1(90, 129, 90, 129) != 65 ||
+        pixstride_svg_band_rows_v1(3000, 4000, 3000, 4000) != 500 ||
+        pixstride_svg_band_rows_v1(1600, 1200, 700, 600) != 300 ||
+        pixstride_svg_band_rows_v1(1000, 800, 800, 600) != 120 ||
+        pixstride_svg_band_rows_v1(4004, 3003, 1440, 1080) != 1080)
         return 1;
     printf("%d banded SVG renders match a single pass (%d translucent pixels)\n", banded, partial);
     return 0;
