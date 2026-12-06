@@ -13,8 +13,10 @@ pub(super) const OUTPUT_LIMIT: usize = crate::MAX_FILE + 37;
 // For a spliced file the kernel may hold live file pages until the child reads
 // them. Signal when all source bytes are private so the parent can check its
 // snapshot before granting the worker the final (watermark) frame.
-#[cfg(target_os = "linux")]
 pub(super) const ACK_SOURCE: u64 = 1 << 63;
+// The source is an open file on the descriptor socket, not bytes in the pipe.
+// The worker reads it into its own memory and signals in the same way.
+pub(super) const DESCRIPTOR_SOURCE: u64 = 1 << 62;
 
 fn frame_size(input: &mut impl Read) -> Result<Option<u64>, Error> {
     let mut size = [0; 8];
@@ -46,20 +48,37 @@ pub(super) fn frame(input: &mut impl Read, limit: usize) -> Result<Option<Vec<u8
         .transpose()
 }
 
-#[cfg(target_os = "linux")]
 pub(super) fn source_frame(
     input: &mut impl Read,
     out: &mut impl Write,
+    descriptors: Option<&std::os::unix::net::UnixStream>,
     persistent: bool,
 ) -> Result<Vec<u8>, Error> {
+    use super::handoff::{body, CHANGED, READY};
     let size = frame_size(input)?.ok_or("truncated native request")?;
-    let flagged = persistent && size & ACK_SOURCE != 0;
-    let size = if flagged { size ^ ACK_SOURCE } else { size };
-    let source = frame_body(input, size, crate::MAX_FILE)?;
-    if flagged {
-        out.write_all(b"S")
+    let flags = if persistent {
+        size & (ACK_SOURCE | DESCRIPTOR_SOURCE)
+    } else {
+        0
+    };
+    let size = size ^ flags;
+    let mut signal = |byte| {
+        out.write_all(&[byte])
             .and_then(|_| out.flush())
-            .map_err(|_| "native source acknowledgement failed")?;
+            .map_err(|_| "native source acknowledgement failed")
+    };
+    let source = if flags & DESCRIPTOR_SOURCE != 0 {
+        let socket = descriptors.ok_or("native source descriptor missing")?;
+        let Some(source) = body(socket, size)? else {
+            signal(CHANGED)?;
+            return Err("source file changed while reading");
+        };
+        source
+    } else {
+        frame_body(input, size, crate::MAX_FILE)?
+    };
+    if flags != 0 {
+        signal(READY)?;
     }
     Ok(source)
 }
@@ -219,13 +238,11 @@ pub(super) fn run(persistent: bool) -> Result<(), Error> {
         && std::env::var_os("PIXSTRIDE_WORKER_RESPONSE_PAGES").is_some_and(|v| v == "1");
     let mut input = std::io::stdin().lock();
     let mut out = std::io::stdout().lock();
+    let descriptors = persistent.then(super::handoff::inherited).flatten();
     while let Some(options) = frame(&mut input, 65536)? {
         let request: Request =
             serde_json::from_slice(&options).map_err(|_| "invalid native request")?;
-        #[cfg(target_os = "linux")]
-        let source = source_frame(&mut input, &mut out, persistent)?;
-        #[cfg(not(target_os = "linux"))]
-        let source = required(&mut input, crate::MAX_FILE)?;
+        let source = source_frame(&mut input, &mut out, descriptors.as_ref(), persistent)?;
         let mark = required(&mut input, 16 * 1024 * 1024)?;
         renew_cpu_budget(persistent)?;
         output(
