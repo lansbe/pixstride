@@ -121,7 +121,7 @@ diff --git a/libvips/resample/reduceh.cpp b/libvips/resample/reduceh.cpp
  	double *matrixf[VIPS_TRANSFORM_SCALE + 1];
 +#ifdef VIPS_REDUCEH_DOT_TARGET
 +	ReducehDotRow dot_row;
-+	ReducehWeights *dot_weights;
++	const void *dot_weights;
 +#endif
  
  	/* Deprecated.
@@ -356,7 +356,7 @@ diff --git a/libvips/resample/reduceh.cpp b/libvips/resample/reduceh.cpp
  
  	/* Add new pixels around the input so we can interpolate at the edges.
  	 */
-@@ -527,6 +678,28 @@ vips_reduceh_build(VipsObject *object)
+@@ -527,6 +678,46 @@ vips_reduceh_build(VipsObject *object)
  		(in->Bands == 4 || in->Bands == 3) &&
  		vips_vector_isenabled()) {
  		generate = vips_reduceh_uchar_vector_gen;
@@ -381,6 +381,24 @@ diff --git a/libvips/resample/reduceh.cpp b/libvips/resample/reduceh.cpp
 +                }
 +            }
 +        }
++#ifdef VIPS_REDUCEH_PAIR_TARGET
++        // Without the byte dot product, or with weights it cannot hold.
++        if (!reduceh->dot_row && reduceh_has_pairs()) {
++            ReducehDotRow row = in->Bands == 3 ? reduceh_pair_row<3>(reduceh->n_point)
++                                        : reduceh_pair_row<4>(reduceh->n_point);
++            const size_t groups = (reduceh->n_point + 3) / 4;
++            // Four taps fill four doubles: the pairs fit the same table.
++            if (row && groups * sizeof(ReducehPairs) <= step * sizeof(double)) {
++                static_assert(alignof(ReducehPairs) <= alignof(double), "table alignment");
++                auto *packed = new (matrixf) ReducehPairs[groups * (VIPS_TRANSFORM_SCALE + 1)];
++                for (int phase = 0; phase <= VIPS_TRANSFORM_SCALE; ++phase)
++                    reduceh_pack_pairs(reduceh->matrixs[phase], reduceh->n_point,
++                        packed + phase * groups);
++                reduceh->dot_weights = packed;
++                reduceh->dot_row = row;
++            }
++        }
++#endif
 +#endif
  		g_info("reduceh: using vector path");
  	}
@@ -389,7 +407,7 @@ diff --git a/libvips/resample/reduceh_dot.hpp b/libvips/resample/reduceh_dot.hpp
 new file mode 100644
 --- /dev/null
 +++ b/libvips/resample/reduceh_dot.hpp
-@@ -0,0 +1,139 @@
+@@ -0,0 +1,236 @@
 +/* Exact mixed-byte dot products for horizontal reduction. Distributed with
 + * libvips under the same LGPL-2.1-or-later terms as reduceh.cpp. */
 +#pragma once
@@ -411,9 +429,14 @@ new file mode 100644
 +#elif defined(__linux__) && defined(__x86_64__) && defined(__GNUC__)
 +#include <immintrin.h>
 +#define VIPS_REDUCEH_DOT_TARGET __attribute__((target("avx512vnni,avx512vl,ssse3,sse4.1")))
++#define VIPS_REDUCEH_PAIR_TARGET __attribute__((target("avx2")))
 +static bool reduceh_has_dot() {
 +    static const bool available = __builtin_cpu_supports("avx512vnni") &&
 +        __builtin_cpu_supports("avx512vl");
++    return available;
++}
++static bool reduceh_has_pairs() {
++    static const bool available = __builtin_cpu_supports("avx2");
 +    return available;
 +}
 +#endif
@@ -445,14 +468,15 @@ new file mode 100644
 +    return true;
 +}
 +
-+using ReducehDotRow = void (*)(uint8_t *, const uint8_t *, int, const ReducehWeights *, double, double);
++using ReducehDotRow = void (*)(uint8_t *, const uint8_t *, int, const void *, double, double);
 +
 +// Interleave four adjacent samples of the same channel in each dot-product lane.
 +template<int bands, int taps>
 +VIPS_REDUCEH_DOT_TARGET static void
 +reduceh_dot_pixels(uint8_t *dst, const uint8_t *input, int width,
-+    const ReducehWeights *table, double position, double scale) {
++    const void *packed, double position, double scale) {
 +    constexpr int count = (taps + 3) / 4;
++    const auto *table = static_cast<const ReducehWeights *>(packed);
 +    alignas(16) static constexpr uint8_t shuffle3[16] = {0,3,6,9,1,4,7,10,2,5,8,11,128,128,128,128};
 +    alignas(16) static constexpr uint8_t shuffle4[16] = {0,4,8,12,1,5,9,13,2,6,10,14,3,7,11,15};
 +#ifdef __aarch64__
@@ -528,6 +552,97 @@ new file mode 100644
 +        default: return nullptr;
 +    }
 +}
++
++#ifdef VIPS_REDUCEH_PAIR_TARGET
++// Without the byte dot product: sixteen-bit weights, two taps a lane. The low
++// half of a group multiplies its first two taps, the high half its last two.
++struct ReducehPairs {
++    int16_t weights[16];
++};
++
++static void reduceh_pack_pairs(const int16_t *weights, int taps, ReducehPairs *out) {
++    const int groups = (taps + 3) / 4;
++    for (int g = 0; g < groups; ++g) {
++        const int start = std::min(4 * g, taps - 4);
++        int16_t tap[4];
++        for (int k = 0; k < 4; ++k)
++            tap[k] = start + k < 4 * g ? 0 : weights[start + k];
++        for (int lane = 0; lane < 4; ++lane) {
++            out[g].weights[2 * lane] = tap[0];
++            out[g].weights[2 * lane + 1] = tap[1];
++            out[g].weights[8 + 2 * lane] = tap[2];
++            out[g].weights[8 + 2 * lane + 1] = tap[3];
++        }
++    }
++}
++
++template<int bands, int taps>
++VIPS_REDUCEH_PAIR_TARGET static void
++reduceh_pair_pixels(uint8_t *dst, const uint8_t *input, int width,
++    const void *packed, double position, double scale) {
++    constexpr int count = (taps + 3) / 4;
++    const auto *table = static_cast<const ReducehPairs *>(packed);
++    // Each lane widens two samples of one channel; 128 clears a byte.
++    alignas(32) static constexpr uint8_t shuffle3[32] = {
++        0,128,3,128, 1,128,4,128, 2,128,5,128, 128,128,128,128,
++        6,128,9,128, 7,128,10,128, 8,128,11,128, 128,128,128,128};
++    alignas(32) static constexpr uint8_t shuffle4[32] = {
++        0,128,4,128, 1,128,5,128, 2,128,6,128, 3,128,7,128,
++        8,128,12,128, 9,128,13,128, 10,128,14,128, 11,128,15,128};
++    const auto shuffle = _mm256_load_si256(
++        reinterpret_cast<const __m256i *>(bands == 3 ? shuffle3 : shuffle4));
++    const auto half = _mm_set1_epi32(VIPS_INTERPOLATE_SCALE / 2);
++    for (int x = 0; x < width; ++x, position += scale, dst += bands) {
++        const int sx = int(position * (2 * VIPS_TRANSFORM_SCALE));
++        const int phase = ((sx & (2 * VIPS_TRANSFORM_SCALE - 1)) + 1) >> 1;
++        const ReducehPairs *weights = table + count * phase;
++        const uint8_t *src = input + int(position) * bands;
++        auto sum = _mm256_setzero_si256();
++#pragma GCC unroll 12
++        for (int g = 0; g < count; ++g) {
++            const int offset = bands * std::min(4 * g, taps - 4);
++            const int start = std::min(offset, taps * bands - 16);
++            const auto order = _mm256_add_epi8(shuffle, _mm256_set1_epi8(char(offset - start)));
++            const auto samples = _mm256_broadcastsi128_si256(
++                _mm_loadu_si128(reinterpret_cast<const __m128i *>(src + start)));
++            sum = _mm256_add_epi32(sum, _mm256_madd_epi16(_mm256_shuffle_epi8(samples, order),
++                _mm256_loadu_si256(reinterpret_cast<const __m256i *>(weights + g))));
++        }
++        const auto folded = _mm_add_epi32(half,
++            _mm_add_epi32(_mm256_castsi256_si128(sum), _mm256_extracti128_si256(sum, 1)));
++        const auto rounded = _mm_srai_epi32(folded, VIPS_INTERPOLATE_SHIFT);
++        const auto words = _mm_packs_epi32(rounded, rounded);
++        const uint32_t pixel = _mm_cvtsi128_si32(_mm_packus_epi16(words, words));
++        if (bands == 3) {
++            dst[0] = uint8_t(pixel);
++            dst[1] = uint8_t(pixel >> 8);
++            dst[2] = uint8_t(pixel >> 16);
++        }
++        else
++            memcpy(dst, &pixel, sizeof(pixel));
++    }
++}
++
++template<int bands>
++static ReducehDotRow reduceh_pair_row(int taps) {
++    switch (taps) {
++        case 7: return reduceh_pair_pixels<bands, 7>;
++        case 9: return reduceh_pair_pixels<bands, 9>;
++        case 11: return reduceh_pair_pixels<bands, 11>;
++        case 13: return reduceh_pair_pixels<bands, 13>;
++        case 15: return reduceh_pair_pixels<bands, 15>;
++        case 17: return reduceh_pair_pixels<bands, 17>;
++        case 19: return reduceh_pair_pixels<bands, 19>;
++        case 21: return reduceh_pair_pixels<bands, 21>;
++        case 23: return reduceh_pair_pixels<bands, 23>;
++        case 25: return reduceh_pair_pixels<bands, 25>;
++        case 27: return reduceh_pair_pixels<bands, 27>;
++        case 31: return reduceh_pair_pixels<bands, 31>;
++        case 47: return reduceh_pair_pixels<bands, 47>;
++        default: return nullptr;
++    }
++}
++#endif
 +#endif
 diff --git a/libvips/resample/reducev.cpp b/libvips/resample/reducev.cpp
 --- a/libvips/resample/reducev.cpp
