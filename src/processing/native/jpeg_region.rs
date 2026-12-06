@@ -97,3 +97,7 @@ pub(super) fn decode(
     }
     Ok(Some(image))
 }
+
+#[cfg(test)]
+#[path = "jpeg_fast_tests.rs"]
+mod fast_tests;

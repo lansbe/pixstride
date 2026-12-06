@@ -16,10 +16,13 @@ fn main() {
             .probe("libjpeg")
         {
             let file = "src/processing/native/jpeg_region.c";
+            let fast = "src/processing/native/jpeg_fast.c";
             println!("cargo:rerun-if-changed={file}");
+            println!("cargo:rerun-if-changed={fast}");
             cc::Build::new()
                 .includes(jpeg.include_paths)
                 .file(file)
+                .file(fast)
                 .compile("pixstride_jpeg_region");
             pkg_config::probe_library("libjpeg").expect("cannot link discovered JPEG SDK");
             println!("cargo:rustc-cfg=pixstride_jpeg_region");

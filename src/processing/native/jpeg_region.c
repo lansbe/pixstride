@@ -26,9 +26,13 @@ static void warning(j_common_ptr ptr, int level) {
     if (level < 0) failed(ptr);
 }
 
-int pixstride_read_jpeg_region(const unsigned char *src, size_t n, int shrink,
-                               const int *source, const int *rect, int bands,
-                               unsigned char *out, size_t capacity) {
+int pixstride_jpeg_fast(const unsigned char *src, size_t n, int shrink,
+                        const int *source, const int *rect, int bands,
+                        unsigned char *out, size_t capacity);
+
+int pixstride_read_jpeg_region_libjpeg(const unsigned char *src, size_t n, int shrink,
+                                       const int *source, const int *rect, int bands,
+                                       unsigned char *out, size_t capacity) {
     struct Reader *reader = calloc(1, sizeof(*reader));
     if (!reader) return -1;
     struct jpeg_decompress_struct *j = &reader->jpeg;
@@ -92,6 +96,15 @@ done:
     free(reader);
     return status;
 }
+
+/* The reduced-size decoder declines whatever it does not cover or finds
+ * irregular; libjpeg then decodes, and remains the judge of a damaged file. */
+int pixstride_read_jpeg_region(const unsigned char *src, size_t n, int shrink,
+                               const int *source, const int *rect, int bands,
+                               unsigned char *out, size_t capacity) {
+    if (!pixstride_jpeg_fast(src, n, shrink, source, rect, bands, out, capacity)) return 0;
+    return pixstride_read_jpeg_region_libjpeg(src, n, shrink, source, rect, bands, out, capacity);
+}
 #else
 /* Other JPEG SDKs use the regular native decoder. */
 int pixstride_jpeg_regions_available(void) { return 0; }
@@ -101,5 +114,10 @@ int pixstride_read_jpeg_region(const unsigned char *src, size_t length, int shri
     (void)src; (void)length; (void)shrink; (void)dimensions;
     (void)rect; (void)bands; (void)out; (void)capacity;
     return -1;
+}
+int pixstride_read_jpeg_region_libjpeg(const unsigned char *src, size_t length, int shrink,
+                                       const int *dimensions, const int *rect, int bands,
+                                       unsigned char *out, size_t capacity) {
+    return pixstride_read_jpeg_region(src, length, shrink, dimensions, rect, bands, out, capacity);
 }
 #endif
