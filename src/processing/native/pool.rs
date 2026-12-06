@@ -2,6 +2,7 @@
 use super::{parse_output, pipe, timeout};
 use crate::{pipeline::Processed, Error};
 use std::{
+    os::{fd::AsRawFd, unix::net::UnixStream, unix::process::CommandExt},
     process::{Child, ChildStdin, ChildStdout, Command, Stdio},
     sync::{Condvar, Mutex, OnceLock},
     time::{Duration, Instant},
@@ -14,6 +15,7 @@ struct Worker {
     child: Child,
     input: ChildStdin,
     output: ChildStdout,
+    descriptors: Option<UnixStream>,
     requests: usize,
     timeout: u64,
 }
@@ -36,6 +38,7 @@ impl Worker {
             "VIPS_PLUGIN_PATH",
             "FONTCONFIG_PATH",
             "FONTCONFIG_FILE",
+            "PIXSTRIDE_DECODE_THREADS",
         ] {
             if let Some(value) = std::env::var_os(name) {
                 command.env(name, value);
@@ -54,7 +57,25 @@ impl Worker {
             .env("GLIBC_TUNABLES", crate::allocator::WORKER_TUNABLES);
         #[cfg(target_os = "linux")]
         command.env("PIXSTRIDE_WORKER_RESPONSE_PAGES", "1");
+        // A large local source goes to the worker as its open file. Without
+        // the socket it goes through the pipe, as every other source does.
+        let descriptors = UnixStream::pair().ok();
+        if let Some((_, theirs)) = &descriptors {
+            let number = theirs.as_raw_fd();
+            command.env(super::handoff::SOCKET, number.to_string());
+            // SAFETY: the closure runs in the forked child and only clears a
+            // descriptor flag there, so that this one socket survives exec.
+            unsafe {
+                command.pre_exec(move || match libc::fcntl(number, libc::F_SETFD, 0) {
+                    0 => Ok(()),
+                    _ => Err(std::io::Error::last_os_error()),
+                });
+            }
+        }
         let mut child = command.spawn().map_err(|_| "cannot start native worker")?;
+        let descriptors = descriptors
+            .map(|(ours, _)| ours)
+            .filter(|ours| ours.set_nonblocking(true).is_ok());
         let (Some(input), Some(output)) = (child.stdin.take(), child.stdout.take()) else {
             let _ = child.kill();
             let _ = child.wait();
@@ -64,6 +85,7 @@ impl Worker {
             child,
             input,
             output,
+            descriptors,
             requests: 0,
             timeout,
         };
@@ -82,6 +104,7 @@ impl Worker {
         let result = pipe::exchange(
             &mut self.input,
             &mut self.output,
+            self.descriptors.as_ref(),
             options,
             source,
             mark,

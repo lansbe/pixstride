@@ -224,7 +224,7 @@ impl LocalFile {
         Ok(())
     }
 
-    #[cfg(all(feature = "native-codecs", target_os = "linux"))]
+    #[cfg(feature = "native-codecs")]
     pub(crate) fn file(&self) -> &File {
         &self.file
     }

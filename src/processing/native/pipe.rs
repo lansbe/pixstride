@@ -25,14 +25,14 @@ pub(super) fn nonblocking(pipe: &impl AsRawFd) -> Result<(), Error> {
     Ok(())
 }
 
-fn remaining(deadline: Instant) -> Result<std::time::Duration, Error> {
+pub(super) fn remaining(deadline: Instant) -> Result<std::time::Duration, Error> {
     deadline
         .checked_duration_since(Instant::now())
         .filter(|d| !d.is_zero())
         .ok_or("native processing deadline exceeded")
 }
 
-fn wait(pipe: &impl AsRawFd, events: i16, deadline: Instant) -> Result<(), Error> {
+pub(super) fn wait(pipe: &impl AsRawFd, events: i16, deadline: Instant) -> Result<(), Error> {
     loop {
         let milliseconds = remaining(deadline)?
             .as_millis()
@@ -116,11 +116,7 @@ fn response_frame(
     if size > limit as u64 {
         return Err("native frame exceeds limit");
     }
-    let mut bytes = Vec::new();
-    bytes
-        .try_reserve_exact(size as usize)
-        .map_err(|_| "native frame allocation failed")?;
-    bytes.resize(size as usize, 0);
+    let mut bytes = crate::zeroed(size as usize).ok_or("native frame allocation failed")?;
     read_exact(pipe, &mut bytes, deadline)?;
     if borrowed {
         write_all(input, &mut [IoSlice::new(RESPONSE_ACK)], deadline)?;
@@ -142,114 +138,34 @@ impl<S: AsRef<[u8]>> Upload<S> {
     }
 }
 
-#[cfg(target_os = "linux")]
-fn send_file(
-    file: &crate::local::LocalFile,
-    input: &mut (impl Write + AsRawFd),
-    deadline: Instant,
-) -> Result<(), Error> {
-    let mut offset: libc::loff_t = 0;
-    while (offset as usize) < file.len() {
-        remaining(deadline)?;
-        // SAFETY: both descriptors remain live. The kernel advances the private
-        // positioned offset only for bytes actually queued into the worker pipe.
-        let n = unsafe {
-            libc::splice(
-                file.file().as_raw_fd(),
-                &mut offset,
-                input.as_raw_fd(),
-                std::ptr::null_mut(),
-                file.len() - offset as usize,
-                libc::SPLICE_F_NONBLOCK,
-            )
-        };
-        if n > 0 {
-            continue;
-        }
-        if n == 0 {
-            return Err("source file changed while reading");
-        }
-        let error = std::io::Error::last_os_error();
-        match error.kind() {
-            ErrorKind::Interrupted => continue,
-            ErrorKind::WouldBlock => wait(input, libc::POLLOUT, deadline)?,
-            _ if matches!(
-                error.raw_os_error(),
-                Some(libc::EINVAL | libc::ENOSYS | libc::EOPNOTSUPP | libc::EPERM | libc::EXDEV)
-            ) =>
-            {
-                break
-            }
-            _ => return Err("source read failed"),
-        }
-    }
-    if (offset as usize) < file.len() {
-        // Filesystems and container policies may implement only ordinary reads.
-        file.stream_from(offset as usize, |chunk| {
-            write_all(input, &mut [IoSlice::new(chunk)], deadline)
-        })?;
-    }
-    Ok(())
-}
-
 pub(super) fn exchange(
     input: &mut (impl Write + AsRawFd),
     output: &mut (impl Read + AsRawFd),
+    descriptors: Option<&std::os::unix::net::UnixStream>,
     options: &[u8],
     source: Upload<impl AsRef<[u8]>>,
     mark: &[u8],
     deadline: Instant,
 ) -> Result<Vec<u8>, Error> {
-    let options_len = (options.len() as u64).to_le_bytes();
-    let source_len = source.len() as u64;
-    #[cfg(target_os = "linux")]
-    let source_len = if matches!(source, Upload::Local(_)) {
-        source_len | super::worker::ACK_SOURCE
-    } else {
-        source_len
-    };
-    let source_len = source_len.to_le_bytes();
     let mark_len = (mark.len() as u64).to_le_bytes();
-    let mut header = [
-        IoSlice::new(&options_len),
-        IoSlice::new(options),
-        IoSlice::new(&source_len),
-    ];
+    let mut last = [IoSlice::new(&mark_len), IoSlice::new(mark)];
     match source {
         Upload::Bytes(bytes) => {
+            let options_len = (options.len() as u64).to_le_bytes();
+            let source_len = (bytes.as_ref().len() as u64).to_le_bytes();
             let mut frames = [
-                header[0],
-                header[1],
-                header[2],
+                IoSlice::new(&options_len),
+                IoSlice::new(options),
+                IoSlice::new(&source_len),
                 IoSlice::new(bytes.as_ref()),
-                IoSlice::new(&mark_len),
-                IoSlice::new(mark),
+                last[0],
+                last[1],
             ];
             write_all(input, &mut frames, deadline)?;
         }
         Upload::Local(file) => {
-            write_all(input, &mut header, deadline)?;
-            #[cfg(target_os = "linux")]
-            {
-                send_file(&file, input, deadline)?;
-                let mut ack = [0];
-                read_exact(output, &mut ack, deadline)?;
-                if &ack != b"S" {
-                    return Err("invalid native source acknowledgement");
-                }
-            }
-            #[cfg(not(target_os = "linux"))]
-            file.stream_from(0, |chunk| {
-                write_all(input, &mut [IoSlice::new(chunk)], deadline)
-            })?;
-            file.finish()?;
-            // The worker cannot begin decoding until the complete source has passed
-            // the EOF and identity checks and we send the final watermark frame.
-            write_all(
-                input,
-                &mut [IoSlice::new(&mark_len), IoSlice::new(mark)],
-                deadline,
-            )?;
+            super::handoff::local(&file, input, output, descriptors, options, deadline)?;
+            write_all(input, &mut last, deadline)?;
         }
     }
     response_frame(input, output, super::worker::OUTPUT_LIMIT, deadline)
@@ -301,6 +217,7 @@ mod tests {
         let result = exchange(
             &mut client,
             &mut output,
+            None,
             b"options",
             Upload::Bytes(source),
             b"mark",
@@ -344,7 +261,8 @@ mod tests {
                 );
                 let mut ack = Vec::new();
                 let received =
-                    super::super::worker::source_frame(&mut worker_in, &mut ack, true).unwrap();
+                    super::super::worker::source_frame(&mut worker_in, &mut ack, None, true)
+                        .unwrap();
                 assert_eq!(received, source);
                 if mutate {
                     opened.set_len(0).unwrap();
@@ -362,6 +280,7 @@ mod tests {
             let result = exchange(
                 &mut input,
                 &mut output,
+                None,
                 b"options",
                 Upload::<&[u8]>::Local(file),
                 b"mark",

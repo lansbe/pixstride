@@ -276,14 +276,21 @@ fn scanline_regions_match_odd_native_reductions_and_validate_the_tail() {
             )
         );
     }
-    let truncated = super::super::jpeg_region::decode(
-        &source[..source.len() - 7],
-        &head,
-        &r,
-        1,
-        Some([5, 3, 8, 7]),
-    );
-    assert_eq!(truncated.err(), Some("truncated JPEG scan"));
+    // Most rows lie under this crop. They are decoded to judge the file the
+    // first time; identical bytes are then known and read up to the crop.
+    use super::super::verified::{fingerprint, passed};
+    let high = [5, 3, 8, 7];
+    let samples = |im: &VipsImage| super::super::raster::export(im).unwrap().as_ref().to_vec();
+    let crop = |bytes: &[u8]| super::super::jpeg_region::decode(bytes, &head, &r, 1, Some(high));
+    let first = samples(&crop(&source).unwrap().unwrap());
+    assert!(passed(&fingerprint(&source)));
+    assert_eq!(samples(&crop(&source).unwrap().unwrap()), first);
+    // A short file is refused each time it is asked for, and never recorded.
+    let short = &source[..source.len() - 7];
+    for _ in 0..2 {
+        assert_eq!(crop(short).err(), Some("truncated JPEG scan"));
+    }
+    assert!(!passed(&fingerprint(short)));
     let mut keep = r;
     keep.strip_metadata = false;
     assert!(

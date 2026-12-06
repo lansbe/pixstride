@@ -249,6 +249,17 @@ pub(super) fn prepare(
             .map_err(|_| "TIFF raster allocation failed")?;
         data.resize(size, 0)
     }
+    let threads = super::shared::decode_threads();
+    if t.deflate && backward && threads > 1 && size >= PARALLEL && strip <= PARALLEL / 2 {
+        inflate_pairs(&mut data[..size], &t, strip, PARALLEL)?;
+        data.truncate(size);
+        let image = import(std::mem::take(data), origin, t.bands)?;
+        return Ok(Some(super::engine::Prepared {
+            image,
+            origin,
+            adjusted: None,
+        }));
+    }
     let mut scratch = Vec::new();
     let mut dec = if t.deflate {
         Some(Inflater::new()?)
@@ -300,6 +311,66 @@ pub(super) fn prepare(
     }))
 }
 
+/// Rasters from this size are inflated on two threads; a batch of compressed
+/// strips of at most this size, or one strip, is set aside at a time.
+const PARALLEL: usize = 4 * 1024 * 1024;
+
+/// Expand compressed strips in place, last batch first, two strips at a time.
+///
+/// Every strip starts at or after the end of the compressed strip before it
+/// (the caller checked), so the rows of a batch never reach compressed bytes
+/// of earlier strips. The batch's own compressed bytes are copied aside
+/// first, because its rows may cover them. Strips are independent streams:
+/// the result is the one the serial loop produces.
+fn inflate_pairs(data: &mut [u8], t: &Raster, strip: usize, batch: usize) -> Result<(), Error> {
+    let stride = t.width * t.bands;
+    let mut aside = Vec::new();
+    let mut end = t.strips.len();
+    while end > 0 {
+        let mut begin = end - 1;
+        while begin > 0 && t.strips[end - 1].end - t.strips[begin - 1].start <= batch {
+            begin -= 1;
+        }
+        let from = t.strips[begin].start;
+        let compressed = &data[from..t.strips[end - 1].end];
+        aside.clear();
+        aside
+            .try_reserve(compressed.len())
+            .map_err(|_| "TIFF strip allocation failed")?;
+        aside.extend_from_slice(compressed);
+        let rows = &mut data[begin * strip..];
+        let (mut even, mut odd) = (Vec::new(), Vec::new());
+        for (n, out) in rows.chunks_mut(strip).take(end - begin).enumerate() {
+            if n % 2 == 0 { &mut even } else { &mut odd }.push((begin + n, out));
+        }
+        let aside = &aside;
+        let expand = move |part: Vec<(usize, &mut [u8])>| -> Result<(), Error> {
+            let mut inflater = Inflater::new()?;
+            for (i, out) in part {
+                let src = &t.strips[i];
+                inflater.bytes(&aside[src.start - from..src.end - from], out)?;
+                if t.predictor {
+                    for row in out.chunks_exact_mut(stride) {
+                        crate::png::undo_horizontal_prediction(row, t.bands)
+                    }
+                }
+            }
+            Ok(())
+        };
+        std::thread::scope(|scope| {
+            let other = scope.spawn(move || expand(odd));
+            let here = expand(even);
+            let there = other
+                .join()
+                .map_err(|_| "TIFF strip expansion failed")
+                .and_then(|result| result);
+            here.and(there)
+        })?;
+        end = begin;
+    }
+    Ok(())
+}
+
 fn import(raster: Vec<u8>, dimensions: [i32; 2], bands: usize) -> Result<VipsImage, Error> {
     let space = if bands == 1 {
         Interpretation::BW
@@ -311,63 +382,9 @@ fn import(raster: Vec<u8>, dimensions: [i32; 2], bands: usize) -> Result<VipsIma
         .map_err(|_| "native TIFF strip import failed")
 }
 
-/// Validate the sizes and compressed payloads of every strip. Horizontal
-/// prediction only needs reconstruction up to the right edge of visible rows.
-fn cropped_strips(
-    data: &[u8],
-    t: &Raster,
-    left: usize,
-    top: usize,
-    width: usize,
-    height: usize,
-) -> Result<Vec<u8>, Error> {
-    let stride = t.width * t.bands;
-    let out_stride = width * t.bands;
-    let mut output = Vec::new();
-    output
-        .try_reserve_exact(out_stride * height)
-        .map_err(|_| "TIFF crop allocation failed")?;
-    let mut decoder = if t.deflate {
-        Some(Inflater::new()?)
-    } else {
-        None
-    };
-    let mut scratch = if t.deflate {
-        vec![0; t.rows * stride]
-    } else {
-        Vec::new()
-    };
-    let right = (left + width) * t.bands;
-    for (i, src) in t.strips.iter().enumerate() {
-        let start = i * t.rows;
-        let count = t.rows.min(t.height - start);
-        let len = count * stride;
-        let kept =
-            top.saturating_sub(start).min(count)..(top + height).saturating_sub(start).min(count);
-        let rows = if let Some(inflater) = &mut decoder {
-            inflater.bytes(&data[src.clone()], &mut scratch[..len])?;
-            if t.predictor {
-                for y in kept.clone() {
-                    crate::png::undo_horizontal_prediction(
-                        &mut scratch[y * stride..y * stride + right],
-                        t.bands,
-                    );
-                }
-            }
-            &scratch[..len]
-        } else {
-            if src.len() != len {
-                return Err("invalid TIFF uncompressed strip");
-            }
-            &data[src.clone()]
-        };
-        for y in kept {
-            let begin = y * stride;
-            output.extend_from_slice(&rows[begin + left * t.bands..begin + right]);
-        }
-    }
-    Ok(output)
-}
+#[path = "tiff_crop.rs"]
+mod crop;
+use crop::cropped_strips;
 
 #[cfg(test)]
 #[path = "tiff_strips_tests.rs"]

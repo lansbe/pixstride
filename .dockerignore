@@ -30,6 +30,7 @@
 !src/processing/native/png_rgb_runs.c
 !src/processing/native/svg_geometry.c
 !src/processing/native/jpeg_region.c
+!src/processing/native/jpeg_fast.c
 !src/processing/native/webp_decode.c
 !/.github/
 !/.github/checks/
@@ -44,6 +45,7 @@
 !/.github/checks/abi/webp_rescaler_check.c
 !/.github/checks/abi/webp_alpha_rows_check.c
 !/.github/checks/abi/vertical_reduce_check.c
+!/.github/checks/abi/vertical_shrink_check.c
 !/.github/checks/abi/gray_reduce.c
 !/.github/checks/abi/reduceh_dot_check.cpp
 !/.github/checks/abi/xyz_d65_check.c
@@ -77,6 +79,7 @@
 !scripts/libjpeg-progressive-refinement.patch
 !scripts/libjpeg-discarded-blocks.patch
 !scripts/libjpeg-paired-coefficients.patch
+!scripts/libjpeg-symbol-counts.patch
 !scripts/libvips-operation-work.patch
 !scripts/quantizr-palette-search.patch
 !scripts/native_codecs_check.py

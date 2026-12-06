@@ -1,11 +1,15 @@
 --- a/libheif/plugins/decoder_dav1d.cc
 +++ b/libheif/plugins/decoder_dav1d.cc
-@@ -100,3 +100,6 @@ heif_error dav1d_new_decoder2(void** dec, const heif_decoder_plugin_options* opt
+@@ -100,3 +100,10 @@ heif_error dav1d_new_decoder2(void** dec, const heif_decoder_plugin_options* opt
    dav1d_default_settings(&decoder->settings);
 -
 +  // Pixstride (2026-11-29): libvips leaves codec threads unspecified.
 +  // Bound dav1d's default to one thread. Explicit requests below still take precedence.
 +  decoder->settings.n_threads = 1;
++  // Pixstride (2026-12-06): an image is one frame. With several threads dav1d
++  // would also thread across frames, which parses the whole frame into buffers
++  // before reconstructing it. Rows and tiles still share the threads.
++  decoder->settings.max_frame_delay = 1;
 +
    const heif_security_limits* limits = options->limits ? options->limits : heif_get_global_security_limits();
 diff --git a/libheif/color-conversion/yuv2rgb.cc b/libheif/color-conversion/yuv2rgb.cc
@@ -164,21 +168,3 @@ diff --git a/libheif/color-conversion/yuv2rgb.cc b/libheif/color-conversion/yuv2
    }
 
    return outimg;
---- a/libheif/plugins/encoder_aom.cc
-+++ b/libheif/plugins/encoder_aom.cc
-@@ -1189,6 +1189,15 @@
-   aom_error = aom_codec_control(&codec, AOME_SET_CPUUSED, encoder->cpu_used); CHECK_ERROR;
- 
-   aom_error = aom_codec_control(&codec, AOME_SET_CQ_LEVEL, cq_level); CHECK_ERROR;
-+
-+  // At high-quality quantizers the fast still preset can evaluate candidate
-+  // modes without running trellis on each one. The selected mode still gets
-+  // final trellis quantization. Keep coarse and lossless quantizers unchanged.
-+  if (!image_sequence && encoder->tune_auto && encoder->cpu_used >= 8 &&
-+      !is_lossless && quality >= 70 && quality < 100 && bpp_y == 8 &&
-+      input_class == heif_image_input_class_normal) {
-+    aom_error = aom_codec_control(&codec, AV1E_SET_DISABLE_TRELLIS_QUANT, 2u); CHECK_ERROR;
-+  }
- 
-   if (encoder->threads > 1) {
- #if defined(AOM_CTRL_AV1E_SET_ROW_MT)

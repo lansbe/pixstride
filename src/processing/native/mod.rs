@@ -29,6 +29,8 @@ mod geometry;
 #[cfg(all(test, feature = "native-codecs"))]
 mod graph_boundary_tests;
 #[cfg(feature = "native-codecs")]
+mod handoff;
+#[cfg(feature = "native-codecs")]
 mod indexed_bmp;
 #[cfg(feature = "native-codecs")]
 mod jpeg_decode;
@@ -43,6 +45,8 @@ mod pipe;
 #[cfg(feature = "native-codecs")]
 mod png_crop;
 #[cfg(feature = "native-codecs")]
+mod png_crop_bmp;
+#[cfg(feature = "native-codecs")]
 mod png_decode;
 #[cfg(feature = "native-codecs")]
 mod png_gray16;
@@ -50,6 +54,8 @@ mod png_gray16;
 mod png_identity;
 #[cfg(feature = "native-codecs")]
 mod png_index;
+#[cfg(feature = "native-codecs")]
+mod png_partial;
 #[cfg(feature = "native-codecs")]
 mod png_payload;
 #[cfg(feature = "native-codecs")]
@@ -84,6 +90,8 @@ mod svg_alpha;
 mod svg_geometry;
 #[cfg(feature = "native-codecs")]
 mod tiff_strips;
+#[cfg(feature = "native-codecs")]
+mod verified;
 #[cfg(all(feature = "native-codecs", pixstride_plain_webp))]
 mod webp_decode;
 #[cfg(feature = "native-codecs")]

@@ -28,6 +28,8 @@ mod buffer;
 mod config;
 mod config_sources;
 mod os;
+#[cfg(feature = "native-codecs")]
+pub(crate) use buffer::zeroed;
 pub use buffer::Buffer;
 pub type Error = &'static str;
 pub type Result<T, E = String> = std::result::Result<T, E>;

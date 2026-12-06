@@ -68,6 +68,64 @@ pub(super) fn plan(source: [i32; 2], bands: i32, r: &Request) -> Result<Option<P
     Ok(Some(plan))
 }
 
+/// Whole-pixel averaging that leaves Lanczos at least a twofold reduction,
+/// the split libvips uses for large shrinks. Below an eightfold drop in pixel
+/// count the extra pass costs more than the smaller Lanczos saves.
+fn block_factors(source: [i32; 2], target: [i32; 2]) -> [usize; 2] {
+    let factors: [usize; 2] =
+        std::array::from_fn(|axis| ((source[axis] / target[axis]) as usize / 2).clamp(1, 128));
+    if factors[0] * factors[1] < 8 {
+        return [1; 2];
+    }
+    factors
+}
+
+/// Premultiply straight RGBA8 and average `factors` blocks. The result is
+/// premultiplied; a partial block at the right or bottom edge averages the
+/// pixels it has.
+fn average_blocks(
+    pixels: Vec<u8>,
+    source: [i32; 2],
+    factors: [usize; 2],
+) -> Result<(Vec<u8>, [i32; 2]), Error> {
+    let [w, h] = source.map(|n| n as usize);
+    let [fx, fy] = factors;
+    let [rw, rh] = [w.div_ceil(fx), h.div_ceil(fy)];
+    let mut output = Vec::new();
+    let mut sums = Vec::new();
+    if output.try_reserve_exact(rw * rh * 4).is_err() || sums.try_reserve_exact(w * 4).is_err() {
+        return Err("alpha resize allocation failed");
+    }
+    let mut input = Image::from_vec_u8(source[0] as u32, source[1] as u32, pixels, PixelType::U8x4)
+        .map_err(|_| "invalid alpha resize input")?;
+    MulDiv::new()
+        .multiply_alpha_inplace(&mut input)
+        .map_err(|_| "alpha premultiplication failed")?;
+    let pixels = input.into_vec();
+    // At most 128 rows of bytes fit a 16-bit sum.
+    sums.resize(w * 4, 0u16);
+    for rows in pixels.chunks(w * 4 * fy) {
+        sums.fill(0);
+        for row in rows.chunks_exact(w * 4) {
+            for (sum, value) in sums.iter_mut().zip(row) {
+                *sum = sum.wrapping_add(u16::from(*value));
+            }
+        }
+        let count = (rows.len() / (w * 4)) as u32;
+        for block in sums.chunks(fx * 4) {
+            let divisor = count * (block.len() / 4) as u32;
+            let mut total = [divisor / 2; 4];
+            for pixel in block.chunks_exact(4) {
+                for (t, v) in total.iter_mut().zip(pixel) {
+                    *t = t.wrapping_add(u32::from(*v));
+                }
+            }
+            output.extend(total.map(|t| (t / divisor) as u8));
+        }
+    }
+    Ok((output, [rw as i32, rh as i32]))
+}
+
 pub(super) fn resize(
     pixels: Vec<u8>,
     source: [i32; 2],
@@ -81,23 +139,44 @@ pub(super) fn resize(
         plan.scale = [1.0; 2];
         return Ok((target, pixels));
     }
-    let mut input = Image::from_vec_u8(source[0] as u32, source[1] as u32, pixels, PixelType::U8x4)
-        .map_err(|_| "invalid alpha resize input")?;
+    let factors = block_factors(source, target);
+    let (pixels, reduced, premultiplied) = if factors == [1; 2] {
+        (pixels, source, false)
+    } else {
+        let (pixels, reduced) = average_blocks(pixels, source, factors)?;
+        (pixels, reduced, true)
+    };
+    let mut input = Image::from_vec_u8(
+        reduced[0] as u32,
+        reduced[1] as u32,
+        pixels,
+        PixelType::U8x4,
+    )
+    .map_err(|_| "invalid alpha resize input")?;
     let len = target[0] as usize * target[1] as usize * 4;
-    let mut output = Vec::new();
-    output
-        .try_reserve_exact(len)
-        .map_err(|_| "alpha resize allocation failed")?;
-    output.resize(len, 0);
+    let output = crate::zeroed(len).ok_or("alpha resize allocation failed")?;
     let mut output =
         Image::from_vec_u8(target[0] as u32, target[1] as u32, output, PixelType::U8x4)
             .map_err(|_| "invalid alpha resize output")?;
     let alpha = MulDiv::new();
-    alpha
-        .multiply_alpha_inplace(&mut input)
-        .map_err(|_| "alpha premultiplication failed")?;
+    if !premultiplied {
+        alpha
+            .multiply_alpha_inplace(&mut input)
+            .map_err(|_| "alpha premultiplication failed")?;
+    }
+    // A last, partial block still fills one reduced pixel: resample only the
+    // extent the source really covers.
+    let mut options = ResizeOptions::new().use_alpha(false);
+    if premultiplied {
+        options = options.crop(
+            0.0,
+            0.0,
+            f64::from(source[0]) / factors[0] as f64,
+            f64::from(source[1]) / factors[1] as f64,
+        );
+    }
     Resizer::new()
-        .resize(&input, &mut output, &ResizeOptions::new().use_alpha(false))
+        .resize(&input, &mut output, &options)
         .map_err(|_| "alpha Lanczos resize failed")?;
     drop(input);
     alpha
@@ -157,6 +236,41 @@ mod tests {
         assert_eq!(dimensions, [16, 12]);
         assert!(pixels.chunks_exact(4).all(|p| p == [88, 144, 200, 255]));
         assert_eq!(plan.dpr, dpr);
+    }
+}
+
+#[cfg(test)]
+mod block_tests {
+    #[test]
+    fn large_reductions_average_premultiplied_blocks_before_lanczos() {
+        assert_eq!(super::block_factors([1803, 2404], [189, 192]), [4, 6]);
+        assert_eq!(super::block_factors([32, 24], [16, 12]), [1, 1]);
+        assert_eq!(super::block_factors([1803, 2404], [480, 320]), [1, 1]);
+        assert_eq!(super::block_factors([100_000, 7], [1, 7]), [128, 1]);
+        // Hidden colour under transparent pixels stays out of the average, and
+        // a partial edge block averages only the pixels it has.
+        let mut pixels = [10, 20, 30, 255].repeat(5 * 3);
+        pixels[..4].copy_from_slice(&[255, 0, 0, 0]);
+        pixels[16..20].copy_from_slice(&[200, 100, 50, 255]);
+        let (reduced, size) = super::average_blocks(pixels, [5, 3], [2, 2]).unwrap();
+        assert_eq!(size, [3, 2]);
+        assert_eq!(&reduced[..4], [8, 15, 23, 191]);
+        assert_eq!(&reduced[8..12], [105, 60, 40, 255]);
+        assert_eq!(&reduced[12..16], [10, 20, 30, 255]);
+    }
+
+    #[test]
+    fn reduced_route_keeps_constant_colour_and_target_size() {
+        let r = crate::request::parse(
+            "/unsafe/rs:force:9:5/plain/local:///fixture.png@jpg",
+            &crate::request::Config::unsafe_local(),
+        )
+        .unwrap();
+        let mut plan = super::plan([203, 101], 4, &r).unwrap().unwrap();
+        let (size, pixels) =
+            super::resize([88, 144, 200, 255].repeat(203 * 101), [203, 101], &mut plan).unwrap();
+        assert_eq!(size, [9, 5]);
+        assert!(pixels.chunks_exact(4).all(|p| p == [88, 144, 200, 255]));
     }
 }
 

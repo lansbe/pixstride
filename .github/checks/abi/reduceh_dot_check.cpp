@@ -40,13 +40,19 @@ static bool check_coefficients()
     return true;
 }
 
+// The byte dot product and, on x86-64, the paired sixteen-bit product.
+enum class Kernel { Dot, Pairs };
+
 template<int bands>
-static bool check_row(int taps, int width, double start, double scale,
+static bool check_row(Kernel kernel, int taps, int width, double start, double scale,
     uint8_t *page, int page_size, bool at_end, uint32_t &seed)
 {
     const int groups = (taps + 3) / 4;
     std::array<std::vector<int16_t>, VIPS_TRANSFORM_SCALE + 1> weights;
     std::vector<ReducehWeights> packed(weights.size() * groups);
+#ifdef VIPS_REDUCEH_PAIR_TARGET
+    std::vector<ReducehPairs> paired(weights.size() * groups);
+#endif
     for (size_t phase = 0; phase < weights.size(); ++phase) {
         auto &row = weights[phase];
         row.resize(taps);
@@ -54,6 +60,9 @@ static bool check_row(int taps, int width, double start, double scale,
             weight = int(next_value(seed) % 10001) - 5000;
         if (!reduceh_pack_weights(row.data(), taps, &packed[phase * groups]))
             return false;
+#ifdef VIPS_REDUCEH_PAIR_TARGET
+        reduceh_pack_pairs(row.data(), taps, &paired[phase * groups]);
+#endif
     }
     double last = start;
     for (int x = 1; x < width; ++x)
@@ -78,10 +87,18 @@ static bool check_row(int taps, int width, double start, double scale,
             expected[1 + x * bands + channel] = std::clamp(sum >> VIPS_INTERPOLATE_SHIFT, 0, 255);
         }
     }
-    const auto run = reduceh_dot_row<bands>(taps);
+    ReducehDotRow run = reduceh_dot_row<bands>(taps);
+    const void *table = packed.data();
+    (void) kernel;
+#ifdef VIPS_REDUCEH_PAIR_TARGET
+    if (kernel == Kernel::Pairs) {
+        run = reduceh_pair_row<bands>(taps);
+        table = paired.data();
+    }
+#endif
     if (!run)
         return false;
-    run(actual.data() + 1, input, width, packed.data(), start, scale);
+    run(actual.data() + 1, input, width, table, start, scale);
     return actual == expected;
 }
 #endif
@@ -91,7 +108,16 @@ int main()
 #ifdef VIPS_REDUCEH_DOT_TARGET
     if (!check_coefficients() || reduceh_dot_row<3>(5) || reduceh_dot_row<4>(33))
         return 1;
-    if (!reduceh_has_dot())
+    std::vector<Kernel> kernels;
+    if (reduceh_has_dot())
+        kernels.push_back(Kernel::Dot);
+#ifdef VIPS_REDUCEH_PAIR_TARGET
+    if (reduceh_pair_row<3>(5) || reduceh_pair_row<4>(33))
+        return 1;
+    if (reduceh_has_pairs())
+        kernels.push_back(Kernel::Pairs);
+#endif
+    if (kernels.empty())
         return 0;
     const int page_size = int(sysconf(_SC_PAGESIZE));
     if (page_size <= 0)
@@ -102,18 +128,22 @@ int main()
         return 1;
     uint32_t seed = 38719;
     bool valid = true;
-    for (int taps : {7, 9, 11, 13, 15, 17, 19, 21, 23, 25, 27, 31, 47})
-        for (int width : {1, 2, 7, 31, 61})
-            for (double scale : {1., 1.125, 1.917, 3.01})
-                for (bool end : {false, true}) {
-                    const double start = end ? 3.99 : 0.;
-                    valid &= check_row<3>(taps, width, start, scale, memory + page_size, page_size, end, seed);
-                    valid &= check_row<4>(taps, width, start, scale, memory + page_size, page_size, end, seed);
-                }
+    for (Kernel kernel : kernels)
+        for (int taps : {7, 9, 11, 13, 15, 17, 19, 21, 23, 25, 27, 31, 47})
+            for (int width : {1, 2, 7, 31, 61})
+                for (double scale : {1., 1.125, 1.917, 3.01})
+                    for (bool end : {false, true}) {
+                        const double start = end ? 3.99 : 0.;
+                        valid &= check_row<3>(kernel, taps, width, start, scale,
+                            memory + page_size, page_size, end, seed);
+                        valid &= check_row<4>(kernel, taps, width, start, scale,
+                            memory + page_size, page_size, end, seed);
+                    }
     munmap(memory, size_t(page_size) * 3);
     if (!valid)
         return 1;
-    puts("Horizontal reductions match scalar pixels at guarded row boundaries");
+    printf("Horizontal reductions match scalar pixels at guarded row boundaries (%zu kernel%s)\n",
+        kernels.size(), kernels.size() == 1 ? "" : "s");
 #endif
     return 0;
 }

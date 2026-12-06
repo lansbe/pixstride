@@ -224,7 +224,7 @@ fn jpeg_crop_region(
     let grid = source.map(|n| n / shrink);
     let area = i64::from(grid[0]) * i64::from(grid[1]);
     let bytes = area * i64::from(head.get_bands());
-    if r.extra.crop_smart || !(512 * 1024..=crate::MAX_FILE as i64).contains(&bytes) {
+    if r.extra.crop_smart || !(64 * 1024..=crate::MAX_FILE as i64).contains(&bytes) {
         return Ok(None);
     }
     let mut ratio = std::array::from_fn(|i| f64::from(source[i]) / f64::from(grid[i]));
@@ -236,7 +236,7 @@ fn jpeg_crop_region(
         return Ok(None);
     };
     let rect = super::jpeg_decode::stored_rectangle(grid, crop, &adjusted, exif)?;
-    if i64::from(rect[2]) * i64::from(rect[3]) > area / 2 {
+    if i64::from(rect[2]) * i64::from(rect[3]) > area / 8 * 7 {
         return Ok(None);
     }
     Ok(

@@ -203,6 +203,7 @@ fn decode_raster(
     if reader.output_buffer_size() != Some(expected) {
         return Err("inconsistent PNG raster size");
     }
+    let mut source_id = None;
     let (dimensions, pixels) = if let Some([left, top, w, h]) = window {
         if left.checked_add(w).is_none_or(|n| n > width)
             || top.checked_add(h).is_none_or(|n| n > height)
@@ -233,11 +234,23 @@ fn decode_raster(
         }
         ([w as i32, h as i32], kept)
     } else {
-        let mut pixels = Vec::new();
-        pixels
-            .try_reserve_exact(expected)
-            .map_err(|_| "PNG decode allocation failed")?;
-        pixels.resize(expected, 0);
+        let reach = if bands == 1 && !indexed {
+            super::png_partial::reach(data, [width, height], r)?
+        } else {
+            None
+        };
+        if let Some((rows, id)) = &reach {
+            if super::verified::passed(id) {
+                return Ok(Some(Decoded {
+                    dimensions: [width as i32, height as i32],
+                    bands: 1,
+                    pixels: super::png_partial::read(&mut reader, [width, height], *rows)?,
+                    indexed: false,
+                }));
+            }
+        }
+        source_id = reach.map(|(_, id)| id);
+        let mut pixels = crate::zeroed(expected).ok_or("PNG decode allocation failed")?;
         let output = reader
             .next_frame(&mut pixels)
             .map_err(|_| "PNG frame decode failed")?;
@@ -257,6 +270,9 @@ fn decode_raster(
         .map_err(|_| "PNG trailer validation failed")?;
     if !plain(reader.info()) || (indexed && !palette_chunks_plain(data)?) {
         return Ok(None);
+    }
+    if let Some(source_id) = source_id {
+        super::verified::record(source_id);
     }
     Ok(Some(Decoded {
         dimensions,
@@ -315,7 +331,7 @@ pub(super) fn static_source(data: &[u8], r: &Request) -> Result<Option<VipsImage
     }))
 }
 
-fn bare_chunks(data: &[u8]) -> Result<bool, Error> {
+pub(super) fn bare_chunks(data: &[u8]) -> Result<bool, Error> {
     let mut at = 8;
     loop {
         let Some(header) = data.get(at..at + 8) else {
@@ -343,44 +359,15 @@ pub(super) fn crop_source(
     data: &[u8],
     r: &Request,
 ) -> Result<Option<super::engine::Prepared>, Error> {
-    use crate::request::OutputFormat;
-    let Some(crop) = r.options.crop else {
+    let Some(super::png_crop::Window {
+        source,
+        rect,
+        selected,
+        bands,
+    }) = super::png_crop::window(data, r)?
+    else {
         return Ok(None);
     };
-    if !r.strip_metadata
-        || !r.strip_color_profile
-        || r.extra.keep_copyright
-        || r.extra.preserve_hdr
-        || r.extra.raw
-        || r.extra.enforce_thumbnail
-        || r.extra.skip.contains(&OutputFormat::Png)
-        || r.effects.trim.is_some()
-        || r.extra.crop_smart
-        || !data.starts_with(b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR")
-        || (data.get(24) != Some(&8) && data.get(24..26) != Some(&[16, 0]))
-        || data.get(26..29) != Some(&[0, 0, 0])
-    {
-        return Ok(None);
-    }
-    let bands = match data[25] {
-        0 => 1,
-        2 | 3 => 3,
-        4 => 2,
-        6 => 4,
-        _ => return Ok(None),
-    };
-    let width = i32::from_be_bytes(data[16..20].try_into().unwrap());
-    let height = i32::from_be_bytes(data[20..24].try_into().unwrap());
-    super::engine::checked(width, height)?;
-    let source = [width, height];
-    let full = i64::from(width) * i64::from(height);
-    if full * bands < 1024 * 1024 {
-        return Ok(None);
-    }
-    let (rect, selected) = super::geometry::stored_crop(source, r, crop.gravity)?;
-    if i64::from(selected[0]) * i64::from(selected[1]) > full / 2 || !bare_chunks(data)? {
-        return Ok(None);
-    }
     let window = rect.map(|i| i as usize);
     let decoded = if let Some(pixels) = super::png_crop::direct_crop(data, r, source, window)? {
         Decoded {

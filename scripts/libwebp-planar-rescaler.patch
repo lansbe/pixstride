@@ -52,7 +52,7 @@
  
 --- a/src/utils/rescaler_utils.h
 +++ b/src/utils/rescaler_utils.h
-@@ -28,7 +28,24 @@
+@@ -28,7 +28,30 @@
  // Structure used for on-the-fly rescaling
  typedef uint32_t rescaler_t;   // type for side-buffer
  typedef struct WebPRescaler WebPRescaler;
@@ -67,6 +67,12 @@
 +size_t WebPPlaneGroupCount(int input, int output);
 +size_t WebPPlaneGroupStride(int input, int output);
 +void WebPPlanPlaneGroups(WebPRescaler* wrk, WebPPlaneGroup* groups);
++#if defined(__x86_64__) && defined(__GNUC__)
++// AVX-512 gathers each group in one step. Without it AVX2 reads the same
++// plan. The build check sets the flag to run that kernel on any machine.
++extern int WebPPlaneNarrowOnly;
++int WebPPlaneWide(void);
++#endif
 +#endif
  struct WebPRescaler {
 +#if defined(__AARCH64EL__) || (defined(__x86_64__) && defined(__GNUC__))
@@ -79,7 +85,7 @@
    int num_channels;           // bytes to jump between pixels
 --- a/src/utils/rescaler_utils.c
 +++ b/src/utils/rescaler_utils.c
-@@ -21,6 +21,58 @@
+@@ -21,6 +21,65 @@
  
  //------------------------------------------------------------------------------
  
@@ -89,10 +95,17 @@
 +  const size_t extra = input > 8LL * output ? 3 : input > 4LL * output ? 1 : 0;
 +  return sizeof(WebPPlaneGroup) + 16 * extra;
 +}
++#if defined(__x86_64__) && defined(__GNUC__)
++int WebPPlaneNarrowOnly = 0;
++int WebPPlaneWide(void) {
++  return !WebPPlaneNarrowOnly && __builtin_cpu_supports("avx512vbmi") &&
++         __builtin_cpu_supports("avx512vnni") && __builtin_cpu_supports("avx512vl") &&
++         __builtin_cpu_supports("avx512bw");
++}
++#endif
 +size_t WebPPlaneGroupCount(int input, int output) {
 +#if defined(__x86_64__) && defined(__GNUC__)
-+  if (!__builtin_cpu_supports("avx512vbmi") || !__builtin_cpu_supports("avx512vnni") ||
-+      !__builtin_cpu_supports("avx512vl") || !__builtin_cpu_supports("avx512bw")) return 0;
++  if (!WebPPlaneWide() && !__builtin_cpu_supports("avx2")) return 0;
 +#endif
 +  // Four output pixels gather at most 64 source bytes. The explicit
 +  // width bound also keeps the fraction in a uint16_t.
@@ -138,7 +151,7 @@
  int WebPRescalerInit(WebPRescaler* const rescaler,
                       int src_width, int src_height,
                       uint8_t* const dst,
-@@ -31,6 +83,11 @@
+@@ -31,6 +90,11 @@
    const uint64_t total_size = 2ull * dst_width * num_channels * sizeof(*work);
    if (!CheckSizeOverflow(total_size)) return 0;
  
@@ -152,7 +165,7 @@
    rescaler->src_width = src_width;
 --- a/src/dsp/rescaler.c
 +++ b/src/dsp/rescaler.c
-@@ -158,6 +158,143 @@
+@@ -158,6 +158,223 @@
  }
  #endif
  
@@ -291,17 +304,103 @@
 +    sum = (uint32_t)MULT_FIX(frac, wrk->fx_scale);
 +  }
 +}
++#define PLANE_NARROW __attribute__((target("avx2,ssse3,sse4.1")))
++#define PLANE_NARROW_INLINE static inline __attribute__((always_inline)) PLANE_NARROW
++// The bytes one index table selects from up to four source vectors. An index
++// outside a vector, like the unused marker 255, selects zero.
++PLANE_NARROW_INLINE __m128i PickPlaneBytes(const __m128i* samples, int vectors,
++                                           __m128i indices) {
++  __m128i picked = _mm_setzero_si128();
++  for (int s = 0; s < vectors; ++s) {
++    const __m128i local =
++        _mm_adds_epu8(_mm_sub_epi8(indices, _mm_set1_epi8((char)(16 * s))),
++                      _mm_set1_epi8(0x70));
++    picked = _mm_or_si128(picked, _mm_shuffle_epi8(samples[s], local));
++  }
++  return picked;
++}
++// The same plan and recurrence without AVX-512.
++PLANE_NARROW_INLINE void ShrinkPlannedPlaneNarrow(WebPRescaler* wrk,
++                                                  const uint8_t* src,
++                                                  int group_width) {
++  const unsigned sub = wrk->x_sub;
++  const __m128i ones = _mm_set1_epi8(1);
++  __m128i carry = _mm_setzero_si128();
++  unsigned input = 0, output = 0;
++  const size_t packet = sizeof(WebPPlaneGroup) + (group_width - 1) * 16;
++  const uint8_t* plan = (const uint8_t*)wrk->plane_plan;
++  for (int g = 0; g < wrk->num_planned; ++g, output += 4) {
++    const WebPPlaneGroup* group = (const WebPPlaneGroup*)plan;
++    const uint8_t* extra = (const uint8_t*)(group + 1);
++    __m128i samples[4];
++    plan += packet;
++    for (int s = 0; s < group_width; ++s) {
++      samples[s] = _mm_loadu_si128((const __m128i*)(src + input + 16 * s));
++    }
++    const __m128i bytes = PickPlaneBytes(
++        samples, group_width, _mm_loadu_si128((const __m128i*)group->gather));
++    __m128i pairs = _mm_maddubs_epi16(bytes, ones);
++    for (int t = 1; t < group_width; ++t) {
++      const __m128i more = PickPlaneBytes(
++          samples, group_width,
++          _mm_loadu_si128((const __m128i*)(extra + 16 * (t - 1))));
++      pairs = _mm_add_epi16(pairs, _mm_maddubs_epi16(more, ones));
++    }
++    __m128i sum = _mm_madd_epi16(pairs, _mm_set1_epi16(1));
++    const __m128i last = _mm_and_si128(bytes, _mm_set1_epi32(255));
++    const __m128i frac = _mm_mullo_epi32(
++        last,
++        _mm_cvtepu16_epi32(_mm_loadl_epi64((const __m128i*)group->fraction)));
++    const __m256i product = _mm256_mul_epu32(_mm256_cvtepu32_epi64(frac),
++                                             _mm256_set1_epi32(wrk->fx_scale));
++    const __m256i rounded = _mm256_srli_epi64(
++        _mm256_add_epi64(product, _mm256_set1_epi64x(1LL << 31)), 32);
++    const __m128i next = _mm256_castsi256_si128(_mm256_permutevar8x32_epi32(
++        rounded, _mm256_setr_epi32(0, 2, 4, 6, 0, 2, 4, 6)));
++    sum = _mm_add_epi32(sum, _mm_alignr_epi8(next, carry, 12));
++    _mm_storeu_si128(
++        (__m128i*)(wrk->frow + output),
++        _mm_sub_epi32(_mm_mullo_epi32(sum, _mm_set1_epi32(sub)), frac));
++    input += group->consumed;
++    carry = next;
++  }
++  uint32_t sum = (uint32_t)_mm_extract_epi32(carry, 3);
++  int phase = -(int)((const WebPPlaneGroup*)(plan - packet))->fraction[3];
++  for (; output < (unsigned)wrk->dst_width; ++output) {
++    phase += wrk->x_add;
++    do {
++      sum += src[input++];
++      phase -= (int)sub;
++    } while (phase > 0);
++    const uint32_t frac = src[input - 1] * (unsigned)-phase;
++    wrk->frow[output] = sum * sub - frac;
++    sum = (uint32_t)MULT_FIX(frac, wrk->fx_scale);
++  }
++}
++static PLANE_NARROW void ShrinkNarrowPlane(WebPRescaler* wrk, const uint8_t* src) {
++  switch (wrk->group_width) {
++    case 4: ShrinkPlannedPlaneNarrow(wrk, src, 4); break;
++    case 2: ShrinkPlannedPlaneNarrow(wrk, src, 2); break;
++    default: ShrinkPlannedPlaneNarrow(wrk, src, 1); break;
++  }
++}
 +#endif
 +
  void WebPRescalerImportRowShrink_C(WebPRescaler* WEBP_RESTRICT const wrk,
                                     const uint8_t* WEBP_RESTRICT src) {
    const int x_stride = wrk->num_channels;
-@@ -165,6 +302,16 @@
+@@ -165,6 +382,22 @@
    int channel;
    assert(!WebPRescalerInputDone(wrk));
    assert(!wrk->x_expand);
 +#if defined(__AARCH64EL__) || (defined(__x86_64__) && defined(__GNUC__))
 +  if (wrk->num_planned > 0) {
++#if defined(__x86_64__) && defined(__GNUC__)
++    if (!WebPPlaneWide()) {
++      ShrinkNarrowPlane(wrk, src);
++      return;
++    }
++#endif
 +    switch (wrk->group_width) {
 +      case 4: ShrinkPlannedPlane(wrk, src, 4); break;
 +      case 2: ShrinkPlannedPlane(wrk, src, 2); break;

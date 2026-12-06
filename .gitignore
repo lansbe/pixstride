@@ -18,11 +18,14 @@
 !/BENCHMARKS.md
 !/BENCHMARKS_V2.md
 !/BENCHMARKS_V3.md
+!/BENCHMARKS_V4.md
 !/benchmarks/
 !/benchmarks/cases.json
 !/benchmarks/cases-v2.json
 !/benchmarks/cases-v3.json
+!/benchmarks/cases-v4.json
 !/benchmarks/versions-v3.json
+!/benchmarks/versions-v4.json
 !/benchmarks/versions-v2.json
 !/benchmarks/allocator_profile.c
 !/benchmarks/allocator_diagnostics.h
@@ -55,6 +58,7 @@
 !/scripts/jpeg_refinement_mask.h
 !/scripts/libjpeg-progressive-refinement.patch
 !/scripts/libjpeg-discarded-blocks.patch
+!/scripts/libjpeg-symbol-counts.patch
 !/scripts/libvips-operation-work.patch
 !/scripts/quantizr-palette-search.patch
 !/scripts/build_native_vips.sh
@@ -83,6 +87,7 @@
 !/src/processing/native/png_rgb_runs.c
 !/src/processing/native/svg_geometry.c
 !/src/processing/native/jpeg_region.c
+!/src/processing/native/jpeg_fast.c
 !/src/processing/native/webp_decode.c
 !/.github/
 !/.github/workflows/
@@ -94,6 +99,7 @@
 !/.github/workflows/benchmark-v3.yml
 !/.github/workflows/benchmark-v3-native.yml
 !/.github/workflows/benchmark-v3-build.yml
+!/.github/workflows/benchmark-v4.yml
 !/.github/workflows/allocator-diagnostics.yml
 !/.github/dependabot.yml
 !/.github/checks/

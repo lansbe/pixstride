@@ -11,9 +11,9 @@ RUN --network=none export PKG_CONFIG_PATH=/opt/pixstride-codecs/lib/pkgconfig LD
     && cc -std=c11 -Wall -Wextra -Werror /tmp/avif_decoder.c $(pkg-config --cflags --libs libheif) -o /tmp/avif_decoder \
     && /tmp/avif_decoder /tmp/decoder-probe.avif && rm /tmp/avif_decoder /tmp/decoder-probe.avif
 
-COPY scripts/build_native_webp.sh scripts/libwebp-encoder-work.patch scripts/libwebp-prediction-search.patch scripts/libwebp-tile-entropy.patch scripts/libwebp-histogram-ranges.patch scripts/libwebp-lossless-clustering.patch scripts/libwebp-planar-rescaler.patch scripts/libwebp-alpha-rows.patch .github/checks/abi/webp_alpha_rows_check.c .github/checks/abi/webp_histogram_check.c .github/checks/abi/webp_tile_entropy_check.c .github/checks/abi/webp_prediction_check.c .github/checks/abi/webp_writer_check.c .github/checks/abi/webp_rescaler_check.c /usr/local/bin/
+COPY scripts/build_native_webp.sh scripts/libwebp-encoder-work.patch scripts/libwebp-tile-entropy.patch scripts/libwebp-histogram-ranges.patch scripts/libwebp-lossless-clustering.patch scripts/libwebp-planar-rescaler.patch scripts/libwebp-alpha-rows.patch .github/checks/abi/webp_alpha_rows_check.c .github/checks/abi/webp_histogram_check.c .github/checks/abi/webp_tile_entropy_check.c .github/checks/abi/webp_prediction_check.c .github/checks/abi/webp_writer_check.c .github/checks/abi/webp_rescaler_check.c /usr/local/bin/
 RUN sh /usr/local/bin/build_native_webp.sh /opt/pixstride-codecs
-COPY scripts/build_native_jpeg.sh scripts/libjpeg-progressive-refinement.patch scripts/libjpeg-discarded-blocks.patch scripts/libjpeg-paired-coefficients.patch scripts/jpeg_refinement_mask.h .github/checks/abi/jpeg_refinement_check.c /usr/local/bin/
+COPY scripts/build_native_jpeg.sh scripts/libjpeg-progressive-refinement.patch scripts/libjpeg-discarded-blocks.patch scripts/libjpeg-paired-coefficients.patch scripts/libjpeg-symbol-counts.patch scripts/jpeg_refinement_mask.h .github/checks/abi/jpeg_refinement_check.c /usr/local/bin/
 RUN sh /usr/local/bin/build_native_jpeg.sh /opt/pixstride-codecs
 COPY scripts/build_native_dav1d.sh scripts/dav1d-coefficient-sign.patch .github/checks/abi/dav1d_sign_check.c /usr/local/bin/
 RUN sh /usr/local/bin/build_native_dav1d.sh /opt/pixstride-codecs
@@ -44,8 +44,8 @@ COPY .github/checks/abi/gray_reduce.c /tmp/gray_reduce.c
 RUN --network=none cc -std=c11 -Wall -Wextra -Werror /tmp/gray_reduce.c $(pkg-config --cflags --libs vips) -o /tmp/gray_reduce \
     && /tmp/gray_reduce && rm /tmp/gray_reduce /tmp/gray_reduce.c
 
-COPY .github/checks/abi/bicubic_region_check.c .github/checks/abi/band_layout_check.c .github/checks/abi/short_convolution_check.c .github/checks/abi/vertical_reduce_check.c /tmp/
-RUN --network=none set -eu; for probe in bicubic_region_check band_layout_check short_convolution_check vertical_reduce_check; do \
+COPY .github/checks/abi/bicubic_region_check.c .github/checks/abi/band_layout_check.c .github/checks/abi/short_convolution_check.c .github/checks/abi/vertical_reduce_check.c .github/checks/abi/vertical_shrink_check.c /tmp/
+RUN --network=none set -eu; for probe in bicubic_region_check band_layout_check short_convolution_check vertical_reduce_check vertical_shrink_check; do \
         cc -O2 -std=c11 -Wall -Wextra -Werror "/tmp/$probe.c" $(pkg-config --cflags --libs vips) -o "/tmp/$probe"; \
         "/tmp/$probe"; rm "/tmp/$probe" "/tmp/$probe.c"; \
     done
@@ -60,7 +60,7 @@ RUN --network=none cc -std=c11 -Wall -Wextra -Werror /tmp/heif_regions.c $(pkg-c
 
 FROM vips-build AS vector-build
 COPY scripts/build_native_svg.sh scripts/thorvg-fractional-rectangle.patch /src/
-COPY src/processing/native/svg_geometry.c /src/
+COPY src/processing/native/svg_geometry.c .github/checks/abi/svg_bands_check.c /src/
 RUN sh /src/build_native_svg.sh /vector-runtime
 
 FROM ubuntu:26.04@sha256:d66b366dac61b575bee2aef07e9c26e8070096fbe84a3d4d3eb0da069b5d76db AS codec-runtime

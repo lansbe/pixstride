@@ -1,7 +1,7 @@
 use super::{super::engine, try_load};
 use crate::request::{self, Request};
 use libvips::{
-    enums::{Angle, Direction, Kernel},
+    enums::{Angle, Direction, Interpretation, Kernel},
     voption::{Setter, VOption},
     VipsImage,
 };
@@ -138,6 +138,77 @@ fn odd_fit_chooses_shrink_from_both_rounded_edges_and_uses_the_fractional_residu
         .unwrap()
         .write_to_memory();
     same_pixels(&actual, &expected);
+}
+
+#[test]
+fn four_ink_jpeg_is_reduced_by_the_decoder_before_its_colour_conversion() {
+    let bytes = VipsImage::new_from_buffer(&fixture(256, 192, 1, false), "")
+        .unwrap()
+        .colourspace(Interpretation::Cmyk)
+        .unwrap()
+        .write_to_buffer_with_opts(".jpg", VOption::new().set("Q", 90).set("keep", 0))
+        .unwrap();
+    let data = Arc::new(bytes);
+    // Without a profile, the request and the reference below convert alike.
+    let head = VipsImage::new_from_buffer(&data, "").unwrap();
+    assert_eq!(head.get_bands(), 4);
+    assert_eq!(head.get_typeof("icc-profile-data").unwrap_or(0), 0);
+    let (image, _) = try_load(&data, &head, &request("rs:force:60:40"))
+        .unwrap()
+        .unwrap();
+    assert_eq!([image.get_width(), image.get_height()], [64, 48]);
+    // Without a reduction, and with a turn, the stored samples stay whole.
+    for options in ["rs:force:200:150", "rs:force:60:40/rot:90"] {
+        assert!(try_load(&data, &head, &request(options)).unwrap().is_none());
+    }
+    let out = engine::process(data.to_vec(), &request("rs:force:60:40"), &[]).unwrap();
+    assert_eq!(out.dimensions, [60, 40]);
+    let reduced =
+        VipsImage::new_from_buffer_with_opts(&data, "", VOption::new().set("shrink", 4)).unwrap();
+    let srgb = reduced.colourspace(Interpretation::Srgb).unwrap();
+    let expected = srgb
+        .resize_with_opts(
+            60.0 / 64.0,
+            VOption::new()
+                .set("vscale", 40.0 / 48.0)
+                .set("kernel", Kernel::Lanczos3 as i32),
+        )
+        .unwrap()
+        .write_to_memory();
+    let actual = VipsImage::new_from_buffer(&out.body, "")
+        .unwrap()
+        .write_to_memory();
+    same_pixels(&actual, &expected);
+}
+
+#[test]
+fn a_large_jpeg_output_reads_its_source_inside_the_pipeline() {
+    if !super::super::jpeg_region::available() {
+        return;
+    }
+    let data = Arc::new(fixture(2600, 1700, 1, false));
+    let head = VipsImage::new_from_buffer(&data, "").unwrap();
+    let whole = head.write_to_memory();
+    // The owned decode carries no loader name; the libvips source does.
+    for (options, jpeg, streamed) in [
+        ("rs:force:2500:1650", true, true),
+        ("rs:force:2500:1650", false, false),
+        ("rs:force:1200:800", true, false),
+    ] {
+        let mut r = request(options);
+        if jpeg {
+            r.format = Some(request::OutputFormat::Jpeg);
+        }
+        let (image, _) = try_load(&data, &head, &r).unwrap().unwrap();
+        assert_eq!(
+            image.get_typeof("vips-loader").unwrap_or(0) != 0,
+            streamed,
+            "{options} {jpeg}"
+        );
+        if image.get_width() == 2600 {
+            same_pixels(&image.write_to_memory(), &whole);
+        }
+    }
 }
 
 #[test]

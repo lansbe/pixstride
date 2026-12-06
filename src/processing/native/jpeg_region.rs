@@ -16,6 +16,7 @@ extern "C" {
         bands: i32,
         out: *mut u8,
         capacity: usize,
+        verified: i32,
     ) -> i32;
 }
 
@@ -62,6 +63,12 @@ pub(super) fn decode(
     pixels
         .try_reserve_exact(size)
         .map_err(|_| "JPEG region allocation failed")?;
+    // Rows under a crop are decoded only to judge the file. When at least an
+    // eighth of the image lies there, ask whether these bytes passed before.
+    let below = i64::from(dims[1]) - i64::from(rect[1]) - i64::from(rect[3]);
+    let source_id =
+        (below >= i64::from(dims[1] / 8) && below > 64).then(|| super::verified::fingerprint(data));
+    let verified = source_id.as_ref().is_some_and(super::verified::passed);
     // SAFETY: all arrays and the encoded source remain live for the call. The
     // C decoder validates dimensions and capacity and writes each row before success.
     unsafe {
@@ -74,14 +81,19 @@ pub(super) fn decode(
             bands,
             pixels.as_mut_ptr(),
             size,
+            i32::from(verified),
         );
         if status == -2 {
             return Err("truncated JPEG scan");
         }
-        if status != 0 {
+        if status != 0 && status != 1 {
             return Ok(None);
         }
         pixels.set_len(size);
+        // Only libjpeg's complete pass over the file counts as its verdict.
+        if let Some(source_id) = source_id.filter(|_| status == 0 && !verified) {
+            super::verified::record(source_id);
+        }
     }
     let mut image = VipsImage::new_from_owned_u8(pixels, rect[2], rect[3], bands)
         .and_then(|im| {
@@ -97,3 +109,7 @@ pub(super) fn decode(
     }
     Ok(Some(image))
 }
+
+#[cfg(test)]
+#[path = "jpeg_fast_tests.rs"]
+mod fast_tests;

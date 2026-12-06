@@ -1,6 +1,22 @@
 --- a/av1/encoder/av1_quantize.c
 +++ b/av1/encoder/av1_quantize.c
-@@ -265,10 +265,102 @@
+@@ -10,6 +10,7 @@
+  */
+ 
+ #include <math.h>
++#include <string.h>
+ 
+ #include "config/aom_dsp_rtcd.h"
+ 
+@@ -18,6 +19,7 @@
+ #include "aom_mem/aom_mem.h"
+ #include "aom_ports/bitops.h"
+ #include "aom_ports/mem.h"
++#include "aom_util/aom_pthread.h"
+ 
+ #include "av1/common/idct.h"
+ #include "av1/common/quant_common.h"
+@@ -265,10 +267,102 @@ void av1_quantize_fp_64x64_c(const tran_low_t *coeff_ptr, intptr_t n_coeffs,
                         eob_ptr, scan, iscan, NULL, NULL, 2);
  }
  
@@ -103,7 +119,7 @@
    const qm_val_t *qm_ptr = qparam->qmatrix;
    const qm_val_t *iqm_ptr = qparam->iqmatrix;
    if (qm_ptr != NULL && iqm_ptr != NULL) {
-@@ -305,6 +397,15 @@
+@@ -305,6 +399,15 @@ void av1_quantize_b_facade(const tran_low_t *coeff_ptr, intptr_t n_coeffs,
                             const MACROBLOCK_PLANE *p, tran_low_t *qcoeff_ptr,
                             tran_low_t *dqcoeff_ptr, uint16_t *eob_ptr,
                             const SCAN_ORDER *sc, const QUANT_PARAM *qparam) {
@@ -119,3 +135,113 @@
    const qm_val_t *qm_ptr = qparam->qmatrix;
    const qm_val_t *iqm_ptr = qparam->iqmatrix;
  #if !CONFIG_REALTIME_ONLY
+@@ -693,6 +796,85 @@ static inline bool deltaq_params_have_changed(
+           prev_deltaq_params->sharpness != quant_params->sharpness);
+ }
+ 
++// The tables cover every q index and depend only on the bit depth, the delta
++// q values and the sharpness. A still-image server creates an encoder per
++// image and asks for the same few sets, so keep the most recent ones and copy
++// them. The copies are exactly what av1_build_quantizer() produces.
++#define QUANT_TABLE_KEY_SIZE 7
++#define QUANT_TABLE_CACHE_SIZE 4
++
++typedef struct {
++  int valid;
++  int key[QUANT_TABLE_KEY_SIZE];
++  uint64_t used;
++  QUANTS quants;
++  Dequants dequants;
++} QuantTableEntry;
++
++#if CONFIG_MULTITHREAD
++static pthread_mutex_t quant_table_mutex = PTHREAD_MUTEX_INITIALIZER;
++static QuantTableEntry *quant_table_cache[QUANT_TABLE_CACHE_SIZE];
++static uint64_t quant_table_clock;
++#endif
++
++static int quant_table_cache_get(const int *key, QUANTS *quants,
++                                 Dequants *dequants) {
++#if CONFIG_MULTITHREAD
++  int found = 0;
++  pthread_mutex_lock(&quant_table_mutex);
++  for (int i = 0; i < QUANT_TABLE_CACHE_SIZE; ++i) {
++    QuantTableEntry *const entry = quant_table_cache[i];
++    if (entry && entry->valid &&
++        !memcmp(entry->key, key, sizeof(entry->key))) {
++      memcpy(quants, &entry->quants, sizeof(*quants));
++      memcpy(dequants, &entry->dequants, sizeof(*dequants));
++      entry->used = ++quant_table_clock;
++      found = 1;
++      break;
++    }
++  }
++  pthread_mutex_unlock(&quant_table_mutex);
++  return found;
++#else
++  (void)key;
++  (void)quants;
++  (void)dequants;
++  return 0;
++#endif
++}
++
++static void quant_table_cache_put(const int *key, const QUANTS *quants,
++                                  const Dequants *dequants) {
++#if CONFIG_MULTITHREAD
++  pthread_mutex_lock(&quant_table_mutex);
++  int slot = 0;
++  for (int i = 0; i < QUANT_TABLE_CACHE_SIZE; ++i) {
++    if (!quant_table_cache[i]) {
++      slot = i;
++      break;
++    }
++    if (quant_table_cache[i]->used < quant_table_cache[slot]->used) slot = i;
++  }
++  QuantTableEntry *entry = quant_table_cache[slot];
++  if (!entry) {
++    entry = (QuantTableEntry *)aom_memalign(32, sizeof(*entry));
++    quant_table_cache[slot] = entry;
++  }
++  if (entry) {
++    memcpy(entry->key, key, sizeof(entry->key));
++    memcpy(&entry->quants, quants, sizeof(*quants));
++    memcpy(&entry->dequants, dequants, sizeof(*dequants));
++    entry->used = ++quant_table_clock;
++    entry->valid = 1;
++  }
++  pthread_mutex_unlock(&quant_table_mutex);
++#else
++  (void)key;
++  (void)quants;
++  (void)dequants;
++#endif
++}
++
+ void av1_init_quantizer(EncQuantDequantParams *const enc_quant_dequant_params,
+                         CommonQuantParams *quant_params,
+                         aom_bit_depth_t bit_depth, int sharpness) {
+@@ -705,10 +887,19 @@ void av1_init_quantizer(EncQuantDequantParams *const enc_quant_dequant_params,
+   if (!deltaq_params_have_changed(prev_deltaq_params, quant_params)) return;
+   QUANTS *const quants = &enc_quant_dequant_params->quants;
+   Dequants *const dequants = &enc_quant_dequant_params->dequants;
+-  av1_build_quantizer(bit_depth, quant_params->y_dc_delta_q,
+-                      quant_params->u_dc_delta_q, quant_params->u_ac_delta_q,
+-                      quant_params->v_dc_delta_q, quant_params->v_ac_delta_q,
+-                      quants, dequants, sharpness);
++  const int table_key[QUANT_TABLE_KEY_SIZE] = {
++    (int)bit_depth,             quant_params->y_dc_delta_q,
++    quant_params->u_dc_delta_q, quant_params->u_ac_delta_q,
++    quant_params->v_dc_delta_q, quant_params->v_ac_delta_q,
++    sharpness
++  };
++  if (!quant_table_cache_get(table_key, quants, dequants)) {
++    av1_build_quantizer(bit_depth, quant_params->y_dc_delta_q,
++                        quant_params->u_dc_delta_q, quant_params->u_ac_delta_q,
++                        quant_params->v_dc_delta_q, quant_params->v_ac_delta_q,
++                        quants, dequants, sharpness);
++    quant_table_cache_put(table_key, quants, dequants);
++  }
+ 
+   // Record the state of deltaq parameters.
+   prev_deltaq_params->y_dc_delta_q = quant_params->y_dc_delta_q;

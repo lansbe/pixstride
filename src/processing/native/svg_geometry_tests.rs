@@ -173,3 +173,76 @@ fn installed_renderer_keeps_fractional_edges_and_channel_order() {
         assert!((125..=130).contains(&alpha) && red >= 250 && green == 0 && blue == 0);
     }
 }
+
+#[test]
+fn small_rasters_with_a_step_that_magnifies_edges_are_left_to_librsvg() {
+    use crate::request::{self, Config};
+    let needs = |options: &str, format: &str, pixels: usize| {
+        let url = format!("/unsafe/{options}/plain/local:///fixture.svg@{format}");
+        needs_reference_edges(
+            &request::parse(&url, &Config::unsafe_local()).unwrap(),
+            pixels,
+        )
+    };
+    let small = 129 * 97;
+    for (options, format) in [
+        ("rs:force:52:39:1/q:1", "avif"),
+        ("rs:force:84:63:1/q:35", "avif"),
+        ("rs:force:52:39:1/q:1", "webp"),
+        ("rs:force:56:34:1/sh:0.8/q:61", "avif"),
+        ("rs:force:56:34:1/sh:0.8", "png"),
+    ] {
+        assert!(needs(options, format, small), "{options} {format}");
+        assert!(!needs(options, format, 201 * 151), "{options} {format}");
+    }
+    for (options, format) in [
+        ("rs:force:52:39:1", "avif"),
+        ("rs:force:52:39:1/q:36", "webp"),
+        ("rs:force:52:39:1/q:1", "jpg"),
+        ("rs:force:52:39:1/q:1", "png"),
+        ("rs:force:34:21:1/bl:0.8/sh:0.8/q:61", "avif"),
+        ("rs:force:34:21:1/bl:0.8", "png"),
+    ] {
+        assert!(!needs(options, format, small), "{options} {format}");
+    }
+}
+
+#[test]
+fn installed_renderer_keeps_an_opaque_backdrop_opaque_under_translucent_shapes() {
+    let Some(render) = renderer() else { return };
+    // A gradient backdrop under many translucent curves and edges at every
+    // span alignment: the vector blender must not lower a full alpha.
+    let (w, h) = (251usize, 173usize);
+    let mut svg = format!(
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" viewBox="0 0 {w} {h}"><defs><linearGradient id="g"><stop stop-color="#e0f1fc"/><stop offset="1" stop-color="#4d276c"/></linearGradient></defs><rect width="100%" height="100%" fill="url(#g)"/>"##
+    );
+    for i in 0..300usize {
+        let (x, y) = (i * 73 % w, i * 61 % h);
+        svg.push_str(&format!(
+            r##"<path d="M{x} {y} Q{} {} {} {} Z" fill="#{:06x}" fill-opacity="0.{}"/>"##,
+            (x + w / 7) % w,
+            (y + h / 3) % h,
+            (x + w / 2) % w,
+            (y + h / 2) % h,
+            i * 53_271 % 16_777_216,
+            1 + i % 9,
+        ));
+    }
+    svg.push_str("</svg>");
+    let doc = roxmltree::Document::parse(&svg).unwrap();
+    assert!(supported(doc.root_element()));
+    assert!(opaque_background(doc.root_element(), w as i32, h as i32));
+    let mut out = vec![0u32; w * h];
+    // SAFETY: the output holds w * h aligned pixels and the input lives for the call.
+    let status = unsafe {
+        (render.full)(
+            svg.as_ptr().cast(),
+            svg.len() as u32,
+            out.as_mut_ptr(),
+            w as i32,
+            h as i32,
+        )
+    };
+    assert_eq!(status, 0);
+    assert!(out.iter().all(|p| p.to_le_bytes()[3] == 255));
+}

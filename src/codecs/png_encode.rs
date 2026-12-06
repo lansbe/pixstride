@@ -5,6 +5,8 @@
 //! An alpha channel is omitted only when every sample is opaque.
 
 use crate::{deflate_encode, Buffer, Error, Image, MAX_FILE, MAX_PIXELS};
+#[cfg(all(target_arch = "aarch64", target_feature = "neon"))]
+mod neon;
 #[cfg(test)]
 mod raw_tests;
 #[cfg(target_arch = "x86_64")]
@@ -79,108 +81,8 @@ fn score_filters_scalar(current: &[u8], previous: &[u8], channels: usize) -> [u6
     scores
 }
 
-// The 8-bit inputs give p in -255..510 and differences in -510..510,
-// which fit exactly in signed 16-bit lanes. Tie order matches scalar Paeth.
 #[cfg(all(target_arch = "aarch64", target_feature = "neon"))]
-#[inline(always)]
-unsafe fn paeth_lanes(
-    a: core::arch::aarch64::uint8x8_t,
-    b: core::arch::aarch64::uint8x8_t,
-    c: core::arch::aarch64::uint8x8_t,
-) -> core::arch::aarch64::uint8x8_t {
-    use core::arch::aarch64::*;
-    let a = vreinterpretq_s16_u16(vmovl_u8(a));
-    let b = vreinterpretq_s16_u16(vmovl_u8(b));
-    let c = vreinterpretq_s16_u16(vmovl_u8(c));
-    let p = vsubq_s16(vaddq_s16(a, b), c);
-    let da = vabdq_s16(p, a);
-    let db = vabdq_s16(p, b);
-    let dc = vabdq_s16(p, c);
-    let choose_a = vandq_u16(vcleq_s16(da, db), vcleq_s16(da, dc));
-    let choose_b = vcleq_s16(db, dc);
-    vmovn_u16(vreinterpretq_u16_s16(vbslq_s16(
-        choose_a,
-        a,
-        vbslq_s16(choose_b, b, c),
-    )))
-}
-
-#[cfg(all(target_arch = "aarch64", target_feature = "neon"))]
-#[inline(always)]
-unsafe fn paeth16(
-    a: core::arch::aarch64::uint8x16_t,
-    b: core::arch::aarch64::uint8x16_t,
-    c: core::arch::aarch64::uint8x16_t,
-) -> core::arch::aarch64::uint8x16_t {
-    use core::arch::aarch64::*;
-    vcombine_u8(
-        paeth_lanes(vget_low_u8(a), vget_low_u8(b), vget_low_u8(c)),
-        paeth_lanes(vget_high_u8(a), vget_high_u8(b), vget_high_u8(c)),
-    )
-}
-
-#[cfg(all(target_arch = "aarch64", target_feature = "neon"))]
-fn score_filters(current: &[u8], previous: &[u8], channels: usize) -> [u64; 5] {
-    use core::arch::aarch64::*;
-    debug_assert_eq!(current.len(), previous.len());
-    let mut scores = [0u64; 5];
-    let mut i = 0usize;
-    // The first pixel has no left or upper-left neighbour.
-    while i < channels.min(current.len()) {
-        for (kind, score) in scores.iter_mut().enumerate() {
-            let v = u16::from(filtered(kind, current[i], 0, previous[i], 0));
-            *score += u64::from(v.min(256 - v));
-        }
-        i += 1;
-    }
-    // SAFETY: every vector load is inside both equally-sized slices; the
-    // shifted neighbours start at i - channels and are in bounds as well.
-    unsafe {
-        let mut sums = [vdupq_n_u16(0); 5];
-        let mut blocks = 0usize;
-        while i + 16 <= current.len() {
-            let x = vld1q_u8(current.as_ptr().add(i));
-            let a = vld1q_u8(current.as_ptr().add(i - channels));
-            let b = vld1q_u8(previous.as_ptr().add(i));
-            let c = vld1q_u8(previous.as_ptr().add(i - channels));
-            let residuals = [
-                x,
-                vsubq_u8(x, a),
-                vsubq_u8(x, b),
-                vsubq_u8(x, vhaddq_u8(a, b)),
-                vsubq_u8(x, paeth16(a, b, c)),
-            ];
-            for (kind, value) in residuals.into_iter().enumerate() {
-                // -128 remains 0x80 and is interpreted as unsigned 128.
-                let magnitude = vreinterpretq_u8_s8(vabsq_s8(vreinterpretq_s8_u8(value)));
-                sums[kind] = vpadalq_u8(sums[kind], magnitude);
-            }
-            i += 16;
-            blocks += 1;
-            if blocks == 255 {
-                // Each lane receives at most 256 per block, so 255 blocks
-                // are bounded by 65 280, below the u16 overflow boundary.
-                for kind in 0..5 {
-                    scores[kind] += u64::from(vaddlvq_u16(sums[kind]));
-                    sums[kind] = vdupq_n_u16(0);
-                }
-                blocks = 0;
-            }
-        }
-        for kind in 0..5 {
-            scores[kind] += u64::from(vaddlvq_u16(sums[kind]));
-        }
-    }
-    while i < current.len() {
-        let (a, b, c) = (current[i - channels], previous[i], previous[i - channels]);
-        for (kind, score) in scores.iter_mut().enumerate() {
-            let v = u16::from(filtered(kind, current[i], a, b, c));
-            *score += u64::from(v.min(256 - v));
-        }
-        i += 1;
-    }
-    scores
-}
+use neon::score_filters;
 
 #[cfg(target_arch = "x86_64")]
 fn score_filters(current: &[u8], previous: &[u8], channels: usize) -> [u64; 5] {
@@ -223,7 +125,7 @@ fn append_filtered(
                 1 => a,
                 2 => b,
                 3 => vhaddq_u8(a, b),
-                4 => paeth16(a, b, c),
+                4 => neon::paeth16(a, b, c),
                 _ => unreachable!(),
             };
             let mut bytes = [0u8; 16];
@@ -354,6 +256,59 @@ pub(crate) fn encode_pixels(
     source: impl AsRef<[u8]>,
     source_channels: usize,
 ) -> Result<Vec<u8>, Error> {
+    encode_source(width, height, source, source_channels, false)
+}
+
+/// A raster that its holder alone owns, in ordinary process memory, and that
+/// nothing reads after it is handed to [`encode_released`].
+#[cfg(any(feature = "native-codecs", test))]
+pub(crate) trait Released: AsRef<[u8]> {}
+
+/// As [`encode_pixels`], for a raster this call may consume: the pages of
+/// rows already filtered are given back to the system during the pass, so
+/// the raster and its filtered copy are never resident together.
+#[cfg(any(feature = "native-codecs", test))]
+pub(crate) fn encode_released(
+    width: usize,
+    height: usize,
+    source: impl Released,
+    source_channels: usize,
+) -> Result<Vec<u8>, Error> {
+    encode_source(width, height, source, source_channels, true)
+}
+
+/// Give the whole pages inside `base[from..to]` back to the system and
+/// return the offset up to which they were. Their content is lost.
+///
+/// # Safety
+/// The range lies in one live allocation of ordinary process memory that its
+/// holder owns alone, and no reference covers it now or reads it later.
+pub(crate) unsafe fn discard(base: *const u8, from: usize, to: usize) -> usize {
+    #[cfg(target_os = "linux")]
+    {
+        let page = usize::try_from(libc::sysconf(libc::_SC_PAGESIZE)).unwrap_or(0);
+        if !page.is_power_of_two() {
+            return from;
+        }
+        let address = base as usize;
+        let begin = (address + from).next_multiple_of(page);
+        let end = (address + to) & !(page - 1);
+        if end > begin {
+            libc::madvise(begin as *mut libc::c_void, end - begin, libc::MADV_DONTNEED);
+            return end - address;
+        }
+    }
+    let _ = (base, to);
+    from
+}
+
+fn encode_source(
+    width: usize,
+    height: usize,
+    source: impl AsRef<[u8]>,
+    source_channels: usize,
+    release: bool,
+) -> Result<Vec<u8>, Error> {
     let input = source.as_ref();
     if !matches!(source_channels, 1..=4) {
         return Err("PNG: unsupported input channels");
@@ -390,18 +345,38 @@ pub(crate) fn encode_pixels(
     raw.try_reserve_exact(raw_len)
         .map_err(|_| "PNG: allocation failed")?;
     let mut previous = zeros(stride)?;
+    // Rows are read through the pointer from here on: no reference to the
+    // raster is held across a release of its finished rows.
+    let base = input.as_ptr();
+    // SAFETY: the raster holds `height` rows of `input_stride` bytes and
+    // `source` keeps it alive; a row is requested before it is released.
+    let row_at =
+        |y: usize| unsafe { std::slice::from_raw_parts(base.add(y * input_stride), input_stride) };
+    // Row `y` is read once more, as the row above `y + 1`. Everything before
+    // it is finished; give it back a megabyte at a time.
+    let mut released = 0;
+    let mut finished = |y: usize| {
+        let done = y * input_stride;
+        if release && done - released >= 1 << 20 {
+            // SAFETY: `Released` vouches for the allocation; the only slices
+            // alive start at row `y` or later.
+            released = unsafe { discard(base, released, done) };
+        }
+    };
     if source_channels == channels {
-        for (y, row) in input.chunks_exact(input_stride).enumerate() {
+        for y in 0..height {
             let above = if y == 0 {
                 previous.as_slice()
             } else {
-                &input[(y - 1) * input_stride..y * input_stride]
+                row_at(y - 1)
             };
-            append_best_row(&mut raw, row, above, channels);
+            append_best_row(&mut raw, row_at(y), above, channels);
+            finished(y);
         }
     } else if opaque {
         let mut current = zeros(stride)?;
-        for row in input.chunks_exact(input_stride) {
+        for y in 0..height {
+            let row = row_at(y);
             if source_channels == 2 {
                 for (pixel, value) in row.as_chunks::<2>().0.iter().zip(&mut current) {
                     *value = pixel[0];
@@ -411,16 +386,18 @@ pub(crate) fn encode_pixels(
             }
             append_best_row(&mut raw, &current, &previous, channels);
             std::mem::swap(&mut current, &mut previous);
+            finished(y);
         }
     } else {
         for y in 0..height {
-            let row = &input[y * input_stride..(y + 1) * input_stride];
+            let row = row_at(y);
             let above = if y == 0 {
                 previous.as_slice()
             } else {
-                &input[(y - 1) * input_stride..y * input_stride]
+                row_at(y - 1)
             };
             append_best_row(&mut raw, row, above, channels);
+            finished(y);
         }
     }
     debug_assert_eq!(raw.len(), raw_len);
@@ -455,6 +432,36 @@ pub(crate) fn encode_pixels(
     write_chunk(&mut out, end, b"IEND", &[]);
     out.shrink_to_fit();
     Ok(out)
+}
+
+#[cfg(test)]
+mod released_tests {
+    use super::*;
+
+    impl Released for Vec<u8> {}
+
+    #[test]
+    fn a_consumed_raster_encodes_to_the_same_file_in_every_layout() {
+        // Tall enough for several megabytes, so finished rows are given back.
+        let (width, height) = (1024usize, 1400usize);
+        for channels in 1..=4 {
+            for opaque in [true, false] {
+                let alpha = channels == 2 || channels == 4;
+                let pixels: Vec<u8> = (0..width * height * channels)
+                    .map(|i| {
+                        if alpha && opaque && i % channels == channels - 1 {
+                            255
+                        } else {
+                            (i * 7 + i / 1021 + i / (width * channels) * 3) as u8
+                        }
+                    })
+                    .collect();
+                let kept = encode_pixels(width, height, &pixels, channels).unwrap();
+                let consumed = encode_released(width, height, pixels, channels).unwrap();
+                assert!(kept == consumed, "{channels} channels, opaque {opaque}");
+            }
+        }
+    }
 }
 
 #[cfg(test)]

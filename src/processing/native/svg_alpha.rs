@@ -21,6 +21,7 @@ pub(super) fn prepare(
         || image.get_format().ok() != Some(BandFormat::Uchar)
         || !super::shared::fits_memory(&image)
         || !image.hasalpha()
+        || opaque_alpha_matters(r)
     {
         return Ok(image);
     }
@@ -41,6 +42,69 @@ pub(super) fn prepare(
     image
         .extract_band_with_opts(0, VOption::new().set("n", 3))
         .map_err(|_| "native SVG RGB extraction failed")
+}
+
+/// Whether a fully opaque alpha band still changes the response.
+///
+/// The reference keeps the alpha band of every rendered SVG. Two steps do not
+/// leave a constant 255 alone: a lossy AVIF alpha plane, and an integer blur
+/// whose mask lowers it. Dropping the band before either changes the pixels.
+pub(super) fn opaque_alpha_matters(r: &Request) -> bool {
+    r.format == Some(OutputFormat::Avif) || !blur_keeps_opaque(r.effects.blur_sigma)
+}
+
+/// Whether the integer Gaussian blur returns a fully opaque alpha unchanged.
+///
+/// The vector convolution rounds each mask weight to a signed 8-bit mantissa.
+/// For some sigmas the rounded weights sum to less than one, and every pass
+/// then lowers a constant 255. The reference blurs the alpha band it keeps, so
+/// that loss, and the colour it restores when dividing by the lowered alpha,
+/// are part of its output: such a blur must see the alpha band here too.
+fn blur_keeps_opaque(sigma: f64) -> bool {
+    // Below this the blur is a copy.
+    if sigma.is_nan() || sigma < 0.2 {
+        return true;
+    }
+    let spread = 2.0 * sigma * sigma;
+    let limit = (8.0 * sigma).clamp(0.0, 5000.0) as i64;
+    let mut radius = 0;
+    while radius < limit && (-((radius * radius) as f64) / spread).exp() >= 0.2 {
+        radius += 1;
+    }
+    let radius = (radius - 1).max(0);
+    let weights: Vec<f64> = (-radius..=radius)
+        .map(|x| (20.0 * (-((x * x) as f64) / spread).exp()).round_ties_even())
+        .collect();
+    let scale = match weights.iter().sum::<f64>() {
+        0.0 => 1.0,
+        sum => sum,
+    };
+    let largest = weights.iter().fold(f64::MIN, |a, w| a.max(w / scale));
+    let shift = (largest.log2() + 1.0).ceil();
+    // Masks the vector path refuses use exact integer division.
+    if !(-24.0..=6.0).contains(&shift) || weights.len() > 1024 {
+        return true;
+    }
+    let exponent = 7 - shift as i64;
+    let mut total = 0i64;
+    let mut exact = 0.0;
+    for weight in &weights {
+        let mantissa = (128.0 * (weight / scale) * 2f64.powf(-shift)).round_ties_even();
+        if !(-128.0..=127.0).contains(&mantissa) {
+            return true;
+        }
+        if mantissa != 0.0 {
+            exact += 128.0 * (weight / scale);
+            total += mantissa as i64;
+        }
+    }
+    let round = 1i64 << (exponent - 1);
+    let rounded = ((128 * total + round) >> exponent).clamp(0, 255);
+    if ((exact.clamp(0.0, 255.0) as i64) - rounded).abs() > 2 {
+        return true;
+    }
+    let pass = |value: i64| ((value * total + round) >> exponent).clamp(0, 255);
+    pass(pass(255)) == 255
 }
 
 #[cfg(test)]
@@ -137,6 +201,45 @@ mod tests {
             .unwrap();
         assert_eq!(
             prepare(large, &r, OutputFormat::Svg).unwrap().get_bands(),
+            4
+        );
+    }
+
+    #[test]
+    fn opaque_alpha_stays_when_the_integer_blur_would_lower_it() {
+        super::super::engine::initialize().unwrap();
+        let opaque = VipsImage::new_from_owned_u8(vec![255; 96 * 8], 96, 8, 1).unwrap();
+        let mut lowering = 0;
+        for step in 1..=160 {
+            let sigma = f64::from(step) * 0.05;
+            let blurred = opaque.gaussblur(sigma).unwrap().write_to_memory();
+            let kept = blurred.iter().all(|value| *value == 255);
+            assert_eq!(blur_keeps_opaque(sigma), kept, "sigma {sigma}");
+            lowering += usize::from(!kept);
+        }
+        assert!(!blur_keeps_opaque(1.25));
+        assert!(blur_keeps_opaque(0.0) && blur_keeps_opaque(0.1));
+        assert!(lowering > 0);
+        let mut r = request();
+        r.effects.blur_sigma = 1.25;
+        assert_eq!(
+            prepare(image([255; 2]), &r, OutputFormat::Svg)
+                .unwrap()
+                .get_bands(),
+            4
+        );
+        r.effects.blur_sigma = 0.8;
+        assert_eq!(
+            prepare(image([255; 2]), &r, OutputFormat::Svg)
+                .unwrap()
+                .get_bands(),
+            3
+        );
+        r.format = Some(OutputFormat::Avif);
+        assert_eq!(
+            prepare(image([255; 2]), &r, OutputFormat::Svg)
+                .unwrap()
+                .get_bands(),
             4
         );
     }

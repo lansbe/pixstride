@@ -80,11 +80,7 @@ pub(super) fn try_load(data: &[u8]) -> Result<Option<VipsImage>, Error> {
         .and_then(|n| n.checked_mul(bands))
         .filter(|n| *n <= crate::MAX_FILE)
         .ok_or("BMP8 raster exceeds limit")?;
-    let mut pixels = Vec::new();
-    pixels
-        .try_reserve_exact(size)
-        .map_err(|_| "BMP8 allocation failed")?;
-    pixels.resize(size, 0);
+    let mut pixels = crate::zeroed(size).ok_or("BMP8 allocation failed")?;
     let identity = view.gray
         && view
             .palette
@@ -156,11 +152,7 @@ pub(super) fn try_save(image: &VipsImage) -> Result<Option<Vec<u8>>, Error> {
     if memory.len() != width * height {
         return Err("inconsistent BMP gray raster");
     }
-    let mut bytes = Vec::new();
-    bytes
-        .try_reserve_exact(length)
-        .map_err(|_| "BMP allocation failed")?;
-    bytes.resize(length, 0);
+    let mut bytes = crate::zeroed(length).ok_or("BMP allocation failed")?;
     bytes[..2].copy_from_slice(b"BM");
     for (at, value) in [
         (2, length as u32),

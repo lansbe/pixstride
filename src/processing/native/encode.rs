@@ -66,6 +66,26 @@ pub(super) fn webp_preset(value: &str) -> i32 {
     }
 }
 
+/// The quality the encoder of `format` receives for this request.
+pub(super) fn quality(r: &Request, format: OutputFormat) -> u8 {
+    r.quality
+        .filter(|&q| q > 0)
+        .or_else(|| {
+            r.extra
+                .format_quality
+                .iter()
+                .find(|(f, _)| *f == format)
+                .map(|(_, q)| *q)
+                .filter(|q| *q > 0)
+        })
+        .unwrap_or(match format {
+            OutputFormat::Webp => 79,
+            OutputFormat::Avif => 63,
+            OutputFormat::Jxl => 77,
+            _ => 80,
+        })
+}
+
 fn omit_still_metadata(r: &Request, format: OutputFormat, height: i32, page_height: i32) -> bool {
     r.strip_metadata
         && r.strip_color_profile
@@ -130,7 +150,11 @@ fn attempt(
         options = options.set("Q", i32::from(quality));
     }
     if format == OutputFormat::Jpeg {
-        options = options.set("interlace", encoding.jpeg_progressive);
+        // Huffman tables fitted to the image, as imgproxy writes them: the
+        // same pixels in fewer bytes than the standard tables.
+        options = options
+            .set("interlace", encoding.jpeg_progressive)
+            .set("optimize_coding", true);
     }
     if format == OutputFormat::Jxl {
         options = options
@@ -138,8 +162,9 @@ fn attempt(
             .set("lossless", quality == 100);
     }
     if format == OutputFormat::Webp {
+        // Quality 100 stays lossy, matching imgproxy for the same URL.
         options = options
-            .set("lossless", quality == 100)
+            .set("lossless", false)
             .set("effort", i32::from(encoding.webp_effort))
             .set("preset", webp_preset(&encoding.webp_preset));
     }
@@ -262,7 +287,7 @@ pub(super) fn save(
             <= crate::MAX_FILE as i64
     {
         let pixels = super::raster::detach(image)?;
-        let bytes = crate::png_encode::encode_pixels(
+        let bytes = crate::png_encode::encode_released(
             pixels.width,
             pixels.height,
             pixels.memory,
@@ -278,23 +303,7 @@ pub(super) fn save(
     if format == OutputFormat::Bmp && r.extra.max_bytes == 0 {
         return super::bmp_encode::save(&image);
     }
-    let quality = r
-        .quality
-        .filter(|&q| q > 0)
-        .or_else(|| {
-            r.extra
-                .format_quality
-                .iter()
-                .find(|(f, _)| *f == format)
-                .map(|(_, q)| *q)
-                .filter(|q| *q > 0)
-        })
-        .unwrap_or(match format {
-            OutputFormat::Webp => 79,
-            OutputFormat::Avif => 63,
-            OutputFormat::Jxl => 77,
-            _ => 80,
-        });
+    let quality = quality(r, format);
     let stripped = if omit_still_metadata(r, format, image.get_height(), page_height)
         && matches!(format, OutputFormat::Webp | OutputFormat::Avif)
         && ["orientation", "gif-loop", "loop"]

@@ -1,0 +1,461 @@
+name: Benchmark V4 (25,000 cases)
+run-name: Benchmark V4 ${{ inputs.mode || github.ref_name }}
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: preflight checks every request untimed and prints the corpus checksum. pilot times twelve workloads once. measure runs the campaign.
+        type: choice
+        options: [preflight, pilot, measure]
+        default: preflight
+        required: true
+      candidate:
+        description: Build and use the unreleased source at this commit
+        type: boolean
+        default: false
+  push:
+    tags: ['benchmark-v4-preflight-*', 'benchmark-v4-pilot-*', 'benchmark-v4-measure-*', 'benchmark-v4-candidate-preflight-*', 'benchmark-v4-candidate-pilot-*', 'benchmark-v4-candidate-measure-*']
+permissions:
+  contents: read
+
+jobs:
+  corpus:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    outputs:
+      mode: ${{ steps.plan.outputs.mode }}
+      candidate: ${{ steps.plan.outputs.candidate }}
+      repetitions: ${{ steps.plan.outputs.repetitions }}
+      shards: ${{ steps.plan.outputs.shards }}
+      reference: ${{ steps.plan.outputs.reference }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Freeze the mode and the worker matrices, and refuse a mode whose corpus pin is absent
+        id: plan
+        env:
+          EVENT: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+          MODE: ${{ inputs.mode }}
+          CANDIDATE: ${{ inputs.candidate }}
+        run: |
+          python3 scripts/benchmark_v4_plan.py jobs --event "$EVENT" --ref-name "$REF_NAME" \
+            --mode "$MODE" --candidate "${CANDIDATE:-false}" > "$RUNNER_TEMP/plan.txt"
+          cut -c 1-200 "$RUNNER_TEMP/plan.txt"
+          cat "$RUNNER_TEMP/plan.txt" >> "$GITHUB_OUTPUT"
+      - name: Check the catalog and generate identical image files for all VMs
+        run: |
+          python3 -m venv "$RUNNER_TEMP/bench-env"
+          python="$RUNNER_TEMP/bench-env/bin/python"
+          "$python" -m pip install --disable-pip-version-check --only-binary=:all: Pillow==13.0.0
+          "$python" scripts/benchmark_v4_catalog.py --check
+          "$python" scripts/benchmark_v4_check.py
+          "$python" scripts/benchmark_v4_catalog.py --expand | gzip -n > "$RUNNER_TEMP/cases-v4.json.gz"
+          "$python" scripts/benchmark_v4_fixtures.py --output "$RUNNER_TEMP/corpus" --cache "$RUNNER_TEMP/source-cache"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: v4-corpus-manifest
+          path: ${{ runner.temp }}/corpus/manifest.json
+          if-no-files-found: error
+          retention-days: 90
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: v4-catalog
+          path: ${{ runner.temp }}/cases-v4.json.gz
+          if-no-files-found: error
+          retention-days: 90
+      - name: Print the corpus checksum and refuse a mode whose pinned checksum is absent or different
+        env:
+          MODE: ${{ steps.plan.outputs.mode }}
+          CANDIDATE: ${{ steps.plan.outputs.candidate }}
+        run: |
+          status=0
+          python3 scripts/benchmark_v4_plan.py corpus --mode "$MODE" --candidate "$CANDIDATE" \
+            --manifest "$RUNNER_TEMP/corpus/manifest.json" > "$RUNNER_TEMP/corpus.md" || status=$?
+          cat "$RUNNER_TEMP/corpus.md"
+          cat "$RUNNER_TEMP/corpus.md" >> "$GITHUB_STEP_SUMMARY"
+          exit "$status"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: v4-corpus
+          path: ${{ runner.temp }}/corpus/
+          if-no-files-found: error
+          retention-days: 7
+
+  candidate-build:
+    name: Build candidate once on native ${{ matrix.arch }}
+    needs: corpus
+    if: needs.corpus.outputs.candidate == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 120
+    env:
+      BENCHMARK_ARCH: ${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Build exact committed source with full application checks
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test -z "$(git status --porcelain)"
+          docker build --pull --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --iidfile "$RUNNER_TEMP/image-id.txt" -t pixstride:v4-candidate .
+          python3 scripts/benchmark_v2_candidate.py manifest \
+            --image "$(cat "$RUNNER_TEMP/image-id.txt")" --revision "$GITHUB_SHA" \
+            --architecture "$BENCHMARK_ARCH" --output "$RUNNER_TEMP/manifest.json"
+          docker save "$(cat "$RUNNER_TEMP/image-id.txt")" | gzip -1 > "$RUNNER_TEMP/image.tar.gz"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: v4-candidate-image-${{ matrix.arch }}
+          path: ${{ runner.temp }}/image.tar.gz
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: v4-candidate-manifest-${{ matrix.arch }}
+          path: |
+            ${{ runner.temp }}/manifest.json
+            ${{ runner.temp }}/image-id.txt
+          if-no-files-found: warn
+          retention-days: 90
+
+  candidate-pins:
+    name: Bind both native images to the clean harness source
+    needs: [corpus, candidate-build]
+    if: needs.corpus.outputs.mode != 'preflight'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          pattern: v4-candidate-manifest-*
+          path: ${{ runner.temp }}/manifests
+      - name: Generate explicit unreleased pins outside the source checkout
+        run: |
+          python3 scripts/benchmark_v4_candidate.py \
+            --manifests "$RUNNER_TEMP"/manifests/v4-candidate-manifest-*/manifest.json \
+            --revision "$GITHUB_SHA" --output "$RUNNER_TEMP/candidate-pins.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: v4-candidate-pins
+          path: ${{ runner.temp }}/candidate-pins.json
+          if-no-files-found: error
+          retention-days: 90
+
+  # Preflight mode: every request on warm servers, untimed, in ten groups of shards per architecture.
+  reference:
+    name: preflight ${{ matrix.arch }} shards ${{ matrix.shards }}
+    needs: [corpus, candidate-build]
+    if: ${{ !cancelled() && needs.corpus.result == 'success' && needs.corpus.outputs.mode == 'preflight' && (needs.corpus.outputs.candidate != 'true' || needs.candidate-build.result == 'success') }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.corpus.outputs.reference) }}
+    env:
+      ARCH: ${{ matrix.arch }}
+      SHARDS: ${{ matrix.shards }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: v4-corpus
+          path: ${{ runner.temp }}/corpus
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        if: needs.corpus.outputs.candidate == 'true'
+        with:
+          name: v4-candidate-image-${{ matrix.arch }}
+          path: ${{ runner.temp }}/image
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        if: needs.corpus.outputs.candidate == 'true'
+        with:
+          name: v4-candidate-manifest-${{ matrix.arch }}
+          path: ${{ runner.temp }}/manifest
+      - name: Load the candidate built for this architecture
+        if: needs.corpus.outputs.candidate == 'true'
+        run: |
+          gzip -dc "$RUNNER_TEMP/image/image.tar.gz" | docker load
+          image_id=$(cat "$RUNNER_TEMP/manifest/image-id.txt")
+          test "$(docker image inspect --format '{{.Id}}' "$image_id")" = "$image_id"
+          echo "CANDIDATE_IMAGE_ID=$image_id" >> "$GITHUB_ENV"
+          rm "$RUNNER_TEMP/image/image.tar.gz"
+      - name: Compare every response of these shards with the catalog
+        id: check
+        run: |
+          python3 -m venv "$RUNNER_TEMP/bench-env"
+          python="$RUNNER_TEMP/bench-env/bin/python"
+          "$python" -m pip install --disable-pip-version-check --only-binary=:all: Pillow==13.0.0
+          args=()
+          if [[ -n "${CANDIDATE_IMAGE_ID:-}" ]]; then
+            args+=(--pixstride-image "$CANDIDATE_IMAGE_ID" --candidate-revision "$GITHUB_SHA")
+          fi
+          "$python" scripts/benchmark_v4_reference.py run "${args[@]}" --fixtures "$RUNNER_TEMP/corpus" \
+            --shards "$SHARDS" --engine imgproxy --engine pixstride_default --engine pixstride_native \
+            --output "$RUNNER_TEMP/reference.json.gz"
+      - name: Check container cleanup
+        id: cleanup
+        if: always()
+        run: test -z "$(docker ps -aq --filter label=io.pixstride.benchmark.run)"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: v4-reference-${{ steps.check.outcome == 'success' && steps.cleanup.outcome == 'success' && 'ok' || 'interrupted' }}-${{ matrix.arch }}-c${{ matrix.chunk }}-a${{ github.run_attempt }}
+          path: ${{ runner.temp }}/reference.json.gz
+          if-no-files-found: warn
+          retention-days: 30
+
+  reference-summary:
+    name: List the workloads to correct
+    needs: [corpus, reference]
+    if: ${{ always() && needs.corpus.result == 'success' && needs.corpus.outputs.mode == 'preflight' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          pattern: v4-reference-ok-*
+          path: ${{ runner.temp }}/reports
+      - name: Join both architectures into one list of refused or mismatching workloads
+        run: |
+          python3 scripts/benchmark_v4_reference.py merge \
+            --reports "$RUNNER_TEMP"/reports/v4-reference-ok-*/reference.json.gz \
+            --output "$RUNNER_TEMP/v4-contracts.json" --markdown "$RUNNER_TEMP/v4-contracts.md"
+          head -c 32000 "$RUNNER_TEMP/v4-contracts.md" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: v4-reference-contracts
+          path: |
+            ${{ runner.temp }}/v4-contracts.json
+            ${{ runner.temp }}/v4-contracts.md
+          if-no-files-found: warn
+          retention-days: 90
+      - name: Fail while a workload is refused or differs from the catalog
+        run: test "$(jq -r '.failing_cases' "$RUNNER_TEMP/v4-contracts.json")" = 0
+
+  # Pilot and measure modes. One job matrix holds at most 256 jobs, so every architecture
+  # and repetition is its own job with one entry per shard. The six jobs share their steps.
+  collect-amd64-r1:
+    name: ${{ needs.corpus.outputs.mode }} amd64 r1 s${{ matrix.shard }}
+    needs: [corpus, candidate-build, candidate-pins]
+    if: ${{ !cancelled() && needs.corpus.result == 'success' && needs.corpus.outputs.mode != 'preflight' && (needs.corpus.outputs.candidate != 'true' || needs.candidate-pins.result == 'success') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    strategy: &collect-strategy
+      fail-fast: false
+      max-parallel: 3
+      matrix: ${{ fromJSON(needs.corpus.outputs.shards) }}
+    env:
+      ARCH: amd64
+      REPETITION: 1
+      BENCHMARK_RUNNER: ubuntu-24.04
+      BENCHMARK_CAMPAIGN_ID: ${{ github.run_id }}
+    steps: &collect-steps
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: v4-corpus
+          path: ${{ runner.temp }}/corpus
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069
+        with:
+          version: v0.38.1
+          driver: docker
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        if: needs.corpus.outputs.candidate == 'true'
+        with:
+          name: v4-candidate-pins
+          path: ${{ runner.temp }}/pins
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        if: needs.corpus.outputs.candidate == 'true'
+        with:
+          name: v4-candidate-image-${{ env.ARCH }}
+          path: ${{ runner.temp }}/image
+      - name: Load the candidate built for this architecture
+        if: needs.corpus.outputs.candidate == 'true'
+        run: |
+          gzip -dc "$RUNNER_TEMP/image/image.tar.gz" | docker load
+          image_id=$(jq -er --arg arch "$ARCH" '.pixstride.images[$arch]' "$RUNNER_TEMP/pins/candidate-pins.json")
+          test "$(docker image inspect --format '{{.Id}}' "$image_id")" = "$image_id"
+          echo "CANDIDATE_IMAGE_ID=$image_id" >> "$GITHUB_ENV"
+          rm "$RUNNER_TEMP/image/image.tar.gz"
+      - name: Provide the same swap allowance on native workers
+        run: |
+          if [[ $(awk '/^SwapTotal:/ {print $2}' /proc/meminfo) -lt 1048576 ]]; then
+            sudo install -m 600 /dev/null "$RUNNER_TEMP/v4-swap"
+            # mkswap reserves its first page for the header.
+            sudo dd if=/dev/zero of="$RUNNER_TEMP/v4-swap" bs=1M count=1025 status=none
+            sudo mkswap "$RUNNER_TEMP/v4-swap"
+            sudo swapon "$RUNNER_TEMP/v4-swap"
+          fi
+      - name: Keep the runner's own processes off the two measured processors
+        run: sudo --preserve-env=GITHUB_ENV python3 scripts/benchmark_v4_host.py
+      - name: Run the pinned images on the native host
+        id: collect
+        env:
+          MODE: ${{ needs.corpus.outputs.mode }}
+          SHARD: ${{ matrix.shard }}
+        run: |
+          python3 -m venv "$RUNNER_TEMP/bench-env"
+          python="$RUNNER_TEMP/bench-env/bin/python"
+          "$python" -m pip install --disable-pip-version-check --only-binary=:all: Pillow==13.0.0
+          args=()
+          if [[ -n "${CANDIDATE_IMAGE_ID:-}" ]]; then
+            args+=(--versions "$RUNNER_TEMP/pins/candidate-pins.json" --candidate-revision "$GITHUB_SHA" --pixstride-image "$CANDIDATE_IMAGE_ID")
+          fi
+          "$python" scripts/benchmark_v4.py "${args[@]}" --fixtures "$RUNNER_TEMP/corpus" \
+            --mode "$MODE" --architecture "$ARCH" --repetition "$REPETITION" \
+            --shard-index "$SHARD" --output "$RUNNER_TEMP/report.json"
+      - name: Retain raw observations and check container cleanup
+        id: cleanup
+        if: always()
+        run: |
+          if test -f "$RUNNER_TEMP/report.json"; then gzip -n "$RUNNER_TEMP/report.json"; fi
+          if [[ -f "$RUNNER_TEMP/v4-swap" ]]; then
+            if swapon --noheadings --show=NAME | grep -Fxq "$RUNNER_TEMP/v4-swap"; then
+              sudo swapoff "$RUNNER_TEMP/v4-swap"
+            fi
+            sudo rm "$RUNNER_TEMP/v4-swap"
+          fi
+          test -z "$(docker ps -aq --filter label=io.pixstride.benchmark.run)"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: v4-${{ steps.collect.outcome == 'success' && steps.cleanup.outcome == 'success' && 'raw' || 'interrupted' }}-${{ env.ARCH }}-r${{ env.REPETITION }}-s${{ matrix.shard }}-a${{ github.run_attempt }}
+          path: ${{ runner.temp }}/report.json.gz
+          if-no-files-found: warn
+          retention-days: 30
+  collect-arm64-r1:
+    name: ${{ needs.corpus.outputs.mode }} arm64 r1 s${{ matrix.shard }}
+    needs: [corpus, candidate-build, candidate-pins]
+    if: ${{ !cancelled() && needs.corpus.result == 'success' && needs.corpus.outputs.mode != 'preflight' && (needs.corpus.outputs.candidate != 'true' || needs.candidate-pins.result == 'success') }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 350
+    strategy: *collect-strategy
+    env:
+      ARCH: arm64
+      REPETITION: 1
+      BENCHMARK_RUNNER: ubuntu-24.04-arm
+      BENCHMARK_CAMPAIGN_ID: ${{ github.run_id }}
+    steps: *collect-steps
+  collect-amd64-r2:
+    name: ${{ needs.corpus.outputs.mode }} amd64 r2 s${{ matrix.shard }}
+    needs: [corpus, candidate-build, candidate-pins]
+    if: ${{ !cancelled() && needs.corpus.result == 'success' && needs.corpus.outputs.mode == 'measure' && (needs.corpus.outputs.candidate != 'true' || needs.candidate-pins.result == 'success') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    strategy: *collect-strategy
+    env:
+      ARCH: amd64
+      REPETITION: 2
+      BENCHMARK_RUNNER: ubuntu-24.04
+      BENCHMARK_CAMPAIGN_ID: ${{ github.run_id }}
+    steps: *collect-steps
+  collect-arm64-r2:
+    name: ${{ needs.corpus.outputs.mode }} arm64 r2 s${{ matrix.shard }}
+    needs: [corpus, candidate-build, candidate-pins]
+    if: ${{ !cancelled() && needs.corpus.result == 'success' && needs.corpus.outputs.mode == 'measure' && (needs.corpus.outputs.candidate != 'true' || needs.candidate-pins.result == 'success') }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 350
+    strategy: *collect-strategy
+    env:
+      ARCH: arm64
+      REPETITION: 2
+      BENCHMARK_RUNNER: ubuntu-24.04-arm
+      BENCHMARK_CAMPAIGN_ID: ${{ github.run_id }}
+    steps: *collect-steps
+  collect-amd64-r3:
+    name: ${{ needs.corpus.outputs.mode }} amd64 r3 s${{ matrix.shard }}
+    needs: [corpus, candidate-build, candidate-pins]
+    if: ${{ !cancelled() && needs.corpus.result == 'success' && needs.corpus.outputs.mode == 'measure' && (needs.corpus.outputs.candidate != 'true' || needs.candidate-pins.result == 'success') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    strategy: *collect-strategy
+    env:
+      ARCH: amd64
+      REPETITION: 3
+      BENCHMARK_RUNNER: ubuntu-24.04
+      BENCHMARK_CAMPAIGN_ID: ${{ github.run_id }}
+    steps: *collect-steps
+  collect-arm64-r3:
+    name: ${{ needs.corpus.outputs.mode }} arm64 r3 s${{ matrix.shard }}
+    needs: [corpus, candidate-build, candidate-pins]
+    if: ${{ !cancelled() && needs.corpus.result == 'success' && needs.corpus.outputs.mode == 'measure' && (needs.corpus.outputs.candidate != 'true' || needs.candidate-pins.result == 'success') }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 350
+    strategy: *collect-strategy
+    env:
+      ARCH: arm64
+      REPETITION: 3
+      BENCHMARK_RUNNER: ubuntu-24.04-arm
+      BENCHMARK_CAMPAIGN_ID: ${{ github.run_id }}
+    steps: *collect-steps
+
+  aggregate:
+    name: Score protocol 3.2 passes and strict wins
+    if: ${{ always() && needs.corpus.result == 'success' && needs.corpus.outputs.mode != 'preflight' }}
+    needs: [corpus, collect-amd64-r1, collect-arm64-r1, collect-amd64-r2, collect-arm64-r2, collect-amd64-r3, collect-arm64-r3]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          pattern: v4-raw-*
+          path: ${{ runner.temp }}/reports
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: v4-corpus-manifest
+          path: ${{ runner.temp }}/shared-manifest
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        if: needs.corpus.outputs.candidate == 'true'
+        with:
+          name: v4-candidate-pins
+          path: ${{ runner.temp }}/pins
+      - name: Recompute quality, performance and complete coverage under the three rules
+        env:
+          MODE: ${{ needs.corpus.outputs.mode }}
+          CANDIDATE: ${{ needs.corpus.outputs.candidate }}
+        run: |
+          args=(--minimum-pass-percent 95)
+          if [[ "$MODE" == pilot ]]; then args+=(--pilot); fi
+          if [[ "$CANDIDATE" == true ]]; then
+            args+=(--versions "$RUNNER_TEMP/pins/candidate-pins.json" --candidate-revision "$GITHUB_SHA")
+          fi
+          python3 scripts/benchmark_v4_report.py "${args[@]}" \
+            --fixtures-manifest "$RUNNER_TEMP/shared-manifest/manifest.json" \
+            --reports "$RUNNER_TEMP"/reports/v4-raw-*/report.json.gz \
+            --output "$RUNNER_TEMP/v4-result.json" --markdown "$RUNNER_TEMP/v4-result.md"
+          head -c 32000 "$RUNNER_TEMP/v4-result.md" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: v4-summary
+          overwrite: true
+          path: |
+            ${{ runner.temp }}/v4-result.json
+            ${{ runner.temp }}/v4-result.md
+          if-no-files-found: warn
+          retention-days: 90

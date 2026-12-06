@@ -34,6 +34,19 @@ pub(super) fn materialize(image: VipsImage) -> Result<VipsImage, Error> {
     Ok(owned)
 }
 
+/// Threads the decoder of one request may use. The server derives it from
+/// the processors it has and the requests it processes at once.
+pub(super) fn decode_threads() -> usize {
+    static THREADS: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+    *THREADS.get_or_init(|| {
+        std::env::var("PIXSTRIDE_DECODE_THREADS")
+            .ok()
+            .and_then(|value| value.parse().ok())
+            .filter(|threads| (1..=4).contains(threads))
+            .unwrap_or(1)
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use libvips::{

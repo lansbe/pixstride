@@ -162,6 +162,9 @@ pub(super) fn process(mut data: Vec<u8>, r: &Request, mark: &[u8]) -> Result<Nat
     if let Some(result) = super::rgb_png_bmp::try_process(&data, r, mark)? {
         return Ok(result);
     }
+    if let Some(result) = super::png_crop_bmp::try_process(&data, r, mark)? {
+        return Ok(result);
+    }
     if sniff(&data) == Some(OutputFormat::Svg) {
         if let Some(result) = super::fast_svg::try_process(&data, r)? {
             return Ok(result);
@@ -474,6 +477,9 @@ pub(super) fn process(mut data: Vec<u8>, r: &Request, mark: &[u8]) -> Result<Nat
 #[cfg(test)]
 #[path = "scaled_pipeline_tests.rs"]
 mod scaled_pipeline_tests;
+#[cfg(test)]
+#[path = "trim_tests.rs"]
+mod trim_tests;
 
 #[cfg(test)]
 #[path = "bmp_load_tests.rs"]

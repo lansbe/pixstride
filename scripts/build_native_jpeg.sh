@@ -16,7 +16,7 @@ version=$(dpkg-query -W -f='${source:Version}' libjpeg-turbo8)
 apt_source source --download-only --only-source "libjpeg-turbo=$version"
 dpkg-source -x ./*.dsc source
 (cd source && git apply "$script_dir/libjpeg-progressive-refinement.patch" "$script_dir/libjpeg-discarded-blocks.patch" &&
-    git apply "$script_dir/libjpeg-paired-coefficients.patch")
+    git apply "$script_dir/libjpeg-paired-coefficients.patch" "$script_dir/libjpeg-symbol-counts.patch")
 cp "$script_dir/jpeg_refinement_mask.h" source/
 compiler=cc
 lto=-flto=2
@@ -77,6 +77,25 @@ for tables in standard optimized restarted high_quality arithmetic progressive; 
         cmp original.ppm private.ppm
     done
 done
+# Fitted Huffman tables come from symbol counts. The private library counts
+# another way: every optimized file must equal the distribution's byte for byte.
+for image in source/testimages/testorig.ppm large.ppm; do
+    for quality in 1 5 25 50 75 83 94 100; do
+        for mode in plain full wide gray restarted single; do
+            case $mode in
+                plain) set -- ;;
+                full) set -- -sample 1x1 ;;
+                wide) set -- -sample 2x1 ;;
+                gray) set -- -grayscale ;;
+                restarted) set -- -restart 3B ;;
+                single) set -- -restart 1 ;;
+            esac
+            LD_PRELOAD="$system" build/cjpeg -optimize -quality "$quality" "$@" -outfile original.jpg "$image" 2>/dev/null
+            LD_PRELOAD="$work/build/libjpeg.so.8" build/cjpeg -optimize -quality "$quality" "$@" -outfile private.jpg "$image" 2>/dev/null
+            cmp original.jpg private.jpg
+        done
+    done
+done
 real=$(basename "$(readlink -f build/libjpeg.so.8)")
 install -m 755 "build/$real" "$prefix/lib/$real"
 ln -sf "$real" "$prefix/lib/libjpeg.so.8"
@@ -86,5 +105,6 @@ doc=/runtime/share/doc/pixstride/jpeg
 mkdir -p "$doc"
 cp ./*.dsc ./*.tar.* source/LICENSE.md source/README.ijg "$script_dir/jpeg_refinement_mask.h" \
     "$script_dir/libjpeg-progressive-refinement.patch" "$script_dir/libjpeg-discarded-blocks.patch" \
-    "$script_dir/libjpeg-paired-coefficients.patch" "$script_dir/jpeg_refinement_check.c" "$0" "$doc/"
-(cd "$doc" && sha256sum ./*.dsc ./*.tar.* libjpeg-progressive-refinement.patch libjpeg-discarded-blocks.patch libjpeg-paired-coefficients.patch jpeg_refinement_mask.h > SHA256SUMS)
+    "$script_dir/libjpeg-paired-coefficients.patch" "$script_dir/libjpeg-symbol-counts.patch" \
+    "$script_dir/jpeg_refinement_check.c" "$0" "$doc/"
+(cd "$doc" && sha256sum ./*.dsc ./*.tar.* libjpeg-progressive-refinement.patch libjpeg-discarded-blocks.patch libjpeg-paired-coefficients.patch libjpeg-symbol-counts.patch jpeg_refinement_mask.h > SHA256SUMS)

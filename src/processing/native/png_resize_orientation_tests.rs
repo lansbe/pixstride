@@ -47,7 +47,24 @@ fn owned_alpha_resize_matches_default_lanczos_including_rounded_identity() {
             .unwrap();
         let (dimensions, actual) = resize(data.clone(), source, &mut plan).unwrap();
         assert_eq!(dimensions, target);
-        assert_eq!(actual, baseline.into_vec(), "{target:?}");
+        let baseline = baseline.into_vec();
+        if block_factors(source, target) == [1; 2] {
+            assert_eq!(actual, baseline, "{target:?}");
+            continue;
+        }
+        // Block averaging before Lanczos stays close to direct Lanczos once
+        // both are flattened; hidden colour may differ.
+        let error: f64 = actual
+            .chunks_exact(4)
+            .zip(baseline.chunks_exact(4))
+            .flat_map(|(a, b)| {
+                (0..3).map(move |c| {
+                    (f64::from(a[c]) * f64::from(a[3]) - f64::from(b[c]) * f64::from(b[3])).abs()
+                        / 255.0
+                })
+            })
+            .sum();
+        assert!(error / (actual.len() as f64 * 0.75) < 6.0, "{target:?}");
     }
 }
 

@@ -116,10 +116,10 @@ pub(super) fn intrinsic_pixels(root: roxmltree::Node<'_, '_>) -> Option<[i32; 2]
         .then_some(dimensions)
 }
 
-/// The geometry subset only supports source-over painting. On the x86
-/// renderer an opaque backdrop stays opaque under every later shape.
-/// ARM's span blender can round alpha down even on an opaque destination.
-#[cfg(any(target_arch = "x86_64", test))]
+/// The geometry subset only supports source-over painting, and the renderer
+/// multiplies by alpha + 1: an opaque backdrop stays opaque under every later
+/// shape. The bundled NEON span blender is patched to the same product.
+#[cfg(any(target_arch = "x86_64", target_arch = "aarch64", test))]
 fn opaque_background(root: roxmltree::Node<'_, '_>, width: i32, height: i32) -> bool {
     fn plain(node: roxmltree::Node<'_, '_>) -> bool {
         ["opacity", "fill-opacity", "transform"]
@@ -221,6 +221,37 @@ fn opaque_background(root: roxmltree::Node<'_, '_>, width: i32, height: i32) -> 
         })
 }
 
+/// Rasters rendered below this many pixels are small enough for edge pixels
+/// to weigh on the whole image. Measured: outside the reference's tolerance
+/// up to 129x97, inside it from 201x151.
+const SMALL_RASTER: usize = 1 << 14;
+
+/// Whether the response depends on the exact antialiasing of librsvg.
+///
+/// This renderer and librsvg agree to about one level in 255 on average, and
+/// differ by more on shape edges. Two steps magnify that: an AVIF or WebP
+/// encoder at a low quality quantises so coarsely that a small change of
+/// input moves whole blocks, and a sharpen without a blur before it steepens
+/// every edge. On a small raster the result then leaves the reference's
+/// output by several levels, so librsvg renders those requests itself.
+fn needs_reference_edges(r: &Request, pixels: usize) -> bool {
+    use crate::request::OutputFormat::{Avif, Webp};
+    if pixels >= SMALL_RASTER {
+        return false;
+    }
+    let coarse = r
+        .format
+        .filter(|format| matches!(format, Avif | Webp))
+        .is_some_and(|format| super::encode::quality(r, format) <= 35);
+    coarse || (r.effects.sharpen_sigma > 0.0 && r.effects.blur_sigma <= 0.0)
+}
+
+/// Whether this renderer is installed and draws the whole document. It is
+/// several times faster than the general vector renderer on the same shapes.
+pub(super) fn draws(root: roxmltree::Node<'_, '_>) -> bool {
+    supported(root) && renderer().is_some()
+}
+
 pub(super) fn image(
     data: &[u8],
     original: &VipsImage,
@@ -235,10 +266,13 @@ pub(super) fn image(
     {
         return Ok(None);
     }
+    let (w, h) = (original.get_width(), original.get_height());
+    if needs_reference_edges(r, w as usize * h as usize) {
+        return Ok(None);
+    }
     let Some(render) = renderer() else {
         return Ok(None);
     };
-    let (w, h) = (original.get_width(), original.get_height());
     super::engine::checked(w, h)?;
     let size = (w as usize) * (h as usize) * 4;
     if size > crate::MAX_FILE {
@@ -308,7 +342,7 @@ pub(super) fn image(
         if !opaque || rect == full {
             break (pixels, opaque);
         }
-        #[cfg(target_arch = "x86_64")]
+        #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
         if opaque_background(doc.root_element(), w, h) {
             break (pixels, true);
         }
@@ -318,7 +352,7 @@ pub(super) fn image(
     };
     // Inspect the completed render in its owning allocation, before libvips
     // can materialize a second canvas to answer the same opacity question.
-    let bands = if opaque {
+    let bands = if opaque && !super::svg_alpha::opaque_alpha_matters(r) {
         let count = pixels.len() / 4;
         for i in 1..count {
             pixels.copy_within(i * 4..i * 4 + 3, i * 3);
