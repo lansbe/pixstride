@@ -125,10 +125,9 @@ pub(super) fn stream_crop(
     let bands = head.get_bands();
     let source_bytes = i64::from(source[0]) * i64::from(source[1]) * i64::from(bands);
     let selected_bytes = i64::from(selected[0]) * i64::from(selected[1]) * i64::from(bands);
-    // For a small source or near-full crop the ordinary materialization already
-    // costs little, and avoids the extra scanline-region calls.
-    if source_bytes < 1024 * 1024
-        || selected_bytes > source_bytes / 2
+    // A crop that keeps nearly everything saves less than its row copies cost.
+    if source_bytes < 64 * 1024
+        || selected_bytes > source_bytes / 8 * 7
         || selected_bytes > crate::MAX_FILE as i64
     {
         return Ok(None);
