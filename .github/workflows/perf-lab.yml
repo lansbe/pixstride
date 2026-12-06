@@ -1,0 +1,66 @@
+name: Perf lab (development only)
+run-name: Perf lab ${{ github.ref_name }}
+on:
+  push:
+    branches: ['perf-lab/**']
+permissions:
+  contents: read
+concurrency:
+  group: perf-lab-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  lab:
+    name: Probe on native ${{ matrix.arch }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 180
+    env:
+      IMGPROXY: docker.io/darthsim/imgproxy:v4.0.26@sha256:f7011ddaba504ef0db94c6c7259568c8b58ae1031405397838afd6be7f079164
+      BASELINE: ghcr.io/lansbe/pixstride:0.9.0
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Generate the frozen corpus
+        run: |
+          python3 -m venv "$RUNNER_TEMP/bench-env"
+          python="$RUNNER_TEMP/bench-env/bin/python"
+          "$python" -m pip install --disable-pip-version-check --only-binary=:all: Pillow==13.0.0
+          "$python" scripts/benchmark_v3_fixtures.py --output "$RUNNER_TEMP/corpus" --cache "$RUNNER_TEMP/source-cache"
+      - name: Build the candidate when requested
+        run: |
+          if [ -f .github/perf-lab/build ]; then
+            docker build --label "org.opencontainers.image.revision=$GITHUB_SHA" -t pixstride:lab . > "$RUNNER_TEMP/build.log" 2>&1 \
+              || { tail -n 200 "$RUNNER_TEMP/build.log"; exit 1; }
+            tail -n 5 "$RUNNER_TEMP/build.log"
+          fi
+      - name: Pull the reference images and install perf
+        run: |
+          docker pull -q "$IMGPROXY"
+          docker pull -q "$BASELINE"
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq strace linux-tools-common linux-tools-generic "linux-tools-$(uname -r)" || true
+          sudo sysctl -w kernel.perf_event_paranoid=-1 kernel.kptr_restrict=0
+          sudo perf --version || true
+      - name: Probe
+        run: |
+          engines="--engine imgproxy=imgproxy=$IMGPROXY --engine base=pixstride_native=$BASELINE"
+          if [ -f .github/perf-lab/build ]; then
+            engines="$engines --engine cand=pixstride_native=pixstride:lab --engine cand-default=pixstride_default=pixstride:lab"
+          fi
+          if [ -f .github/perf-lab/engines ]; then engines="$engines $(grep -v '^#' .github/perf-lab/engines | tr '\n' ' ')"; fi
+          "$RUNNER_TEMP/bench-env/bin/python" .github/perf-lab/lab.py --fixtures "$RUNNER_TEMP/corpus" --out "$RUNNER_TEMP/lab" \
+            --quality --batches 1 --cases .github/perf-lab/cases.txt --perf-seconds "$(cat .github/perf-lab/perf-seconds 2>/dev/null || echo 0)" $engines
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: perf-lab-${{ matrix.arch }}
+          path: ${{ runner.temp }}/lab/
+          retention-days: 7
