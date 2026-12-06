@@ -164,34 +164,3 @@ diff --git a/libheif/color-conversion/yuv2rgb.cc b/libheif/color-conversion/yuv2
    }
 
    return outimg;
---- a/libheif/plugins/encoder_aom.cc
-+++ b/libheif/plugins/encoder_aom.cc
-@@ -1189,6 +1189,28 @@
-   aom_error = aom_codec_control(&codec, AOME_SET_CPUUSED, encoder->cpu_used); CHECK_ERROR;
- 
-   aom_error = aom_codec_control(&codec, AOME_SET_CQ_LEVEL, cq_level); CHECK_ERROR;
-+
-+  // The fast still preset spends much of its time on palette search and on
-+  // the search over transform types. Palette coding stays off, and lossy
-+  // blocks use DCT only: the file grows by a few percent at the same quality.
-+  if (!image_sequence && encoder->cpu_used >= 8 && bpp_y == 8 &&
-+      input_class == heif_image_input_class_normal) {
-+    aom_error = aom_codec_control(&codec, AV1E_SET_ENABLE_PALETTE, 0); CHECK_ERROR;
-+    if (is_lossless || cq_level == 0) {
-+      // Quantizer 0 codes blocks losslessly, with many coefficients. Fixed entropy costs and a
-+      // smaller set of intra predictors cost a few percent of file size.
-+      aom_error = aom_codec_control(&codec, AV1E_SET_ENABLE_ANGLE_DELTA, 0); CHECK_ERROR;
-+      aom_error = aom_codec_control(&codec, AV1E_SET_ENABLE_SMOOTH_INTRA, 0); CHECK_ERROR;
-+      aom_error = aom_codec_control(&codec, AV1E_SET_COEFF_COST_UPD_FREQ, 3u); CHECK_ERROR;
-+      aom_error = aom_codec_control(&codec, AV1E_SET_MODE_COST_UPD_FREQ, 3u); CHECK_ERROR;
-+    }
-+    else if (cq_level <= 16) {
-+      // Quality 75 and above only: coarser quantizers move decoded pixels too far.
-+      // Plain quantization replaces trellis, on the same rate-distortion curve.
-+      aom_error = aom_codec_control(&codec, AV1E_SET_INTRA_DCT_ONLY, 1); CHECK_ERROR;
-+      aom_error = aom_codec_control(&codec, AV1E_SET_DISABLE_TRELLIS_QUANT, 1u); CHECK_ERROR;
-+    }
-+  }
- 
-   if (encoder->threads > 1) {
- #if defined(AOM_CTRL_AV1E_SET_ROW_MT)
