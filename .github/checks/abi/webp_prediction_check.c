@@ -1,5 +1,7 @@
-/* Compare encodings outside the fast prediction policy to the distribution
- * library. The caller runs this program once with each shared library. */
+/* Compare lossy encodings at every method and across the quality range, and
+ * lossless ones, to the distribution library: the private build may spend
+ * less work but must choose the same predictions and write the same bytes.
+ * The caller runs this program once with each shared library. */
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
@@ -62,7 +64,7 @@ int main(void) {
       rgba[y][x][3] = (uint8_t)(67 + (x + 2 * y) % 189);
     }
   }
-  for (int trial = 0; trial < 8; ++trial) {
+  for (int trial = 0; trial < 14; ++trial) {
     WebPConfig config;
     WebPPicture pic;
     WebPMemoryWriter writer;
@@ -77,6 +79,12 @@ int main(void) {
       case 5: config.target_size = 1200; config.pass = 4; break;
       case 6: config.target_PSNR = 39.f; config.pass = 4; break;
       case 7: config.lossless = 1; break;
+      case 8: break;
+      case 9: config.quality = 50.f; break;
+      case 10: config.quality = 61.f; break;
+      case 11: config.quality = 75.f; break;
+      case 12: config.quality = 94.f; break;
+      case 13: config.quality = 99.5f; break;
     }
     if (!WebPValidateConfig(&config)) return 1;
     pic.width = W;

@@ -150,7 +150,11 @@ fn attempt(
         options = options.set("Q", i32::from(quality));
     }
     if format == OutputFormat::Jpeg {
-        options = options.set("interlace", encoding.jpeg_progressive);
+        // Huffman tables fitted to the image, as imgproxy writes them: the
+        // same pixels in fewer bytes than the standard tables.
+        options = options
+            .set("interlace", encoding.jpeg_progressive)
+            .set("optimize_coding", true);
     }
     if format == OutputFormat::Jxl {
         options = options
