@@ -1313,7 +1313,7 @@ dependencies = [
  "md-5",
  "percent-encoding",
  "quick-xml",
- "reqsign-core",
+ "reqsign-core 3.3.4",
  "serde",
  "serde_json",
  "tokio",
@@ -1336,7 +1336,7 @@ dependencies = [
  "opendal-service-azure-common",
  "quick-xml",
  "reqsign-azure-storage",
- "reqsign-core",
+ "reqsign-core 3.3.4",
  "reqsign-file-read-tokio",
  "serde",
  "sha2 0.11.1",
@@ -1366,9 +1366,9 @@ dependencies = [
  "opendal-core",
  "percent-encoding",
  "quick-xml",
- "reqsign-core",
+ "reqsign-core 3.3.4",
  "reqsign-file-read-tokio",
- "reqsign-google",
+ "reqsign-google 3.4.0",
  "serde",
  "serde_json",
  "tokio",
@@ -1389,8 +1389,8 @@ dependencies = [
  "md-5",
  "opendal-core",
  "quick-xml",
- "reqsign-aws-v4",
- "reqsign-core",
+ "reqsign-aws-v4 3.5.0",
+ "reqsign-core 3.3.4",
  "reqsign-file-read-tokio",
  "serde",
  "url",
@@ -1542,9 +1542,9 @@ dependencies = [
  "png",
  "psl",
  "regex",
- "reqsign-aws-v4",
- "reqsign-core",
- "reqsign-google",
+ "reqsign-aws-v4 3.5.0",
+ "reqsign-core 3.3.4",
+ "reqsign-google 4.0.0",
  "reqwest",
  "resvg",
  "roxmltree",
@@ -1783,12 +1783,34 @@ dependencies = [
  "log",
  "percent-encoding",
  "quick-xml",
- "reqsign-core",
+ "reqsign-core 3.3.4",
  "rust-ini",
  "serde",
  "serde_json",
  "serde_urlencoded",
  "sha1",
+]
+
+[[package]]
+name = "reqsign-aws-core"
+version = "4.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "088172cee5d82bf47ea5b484c80fdb0826a27d434034d43369680235f06b72b6"
+dependencies = [
+ "asyncband 0.8.0",
+ "bytes",
+ "form_urlencoded",
+ "futures",
+ "futures-timer",
+ "http",
+ "log",
+ "percent-encoding",
+ "quick-xml",
+ "reqsign-core 4.0.0",
+ "rust-ini",
+ "serde",
+ "serde_json",
+ "serde_urlencoded",
 ]
 
 [[package]]
@@ -1801,8 +1823,23 @@ dependencies = [
  "http",
  "log",
  "quick-xml",
- "reqsign-aws-core",
- "reqsign-core",
+ "reqsign-aws-core 3.4.0",
+ "reqsign-core 3.3.4",
+ "serde",
+]
+
+[[package]]
+name = "reqsign-aws-v4"
+version = "4.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "35fec0b4efcf7863132c3834e751b83efc1c3c8cf4e5e8ed3afeea28c2315241"
+dependencies = [
+ "bytes",
+ "http",
+ "log",
+ "quick-xml",
+ "reqsign-aws-core 4.0.0",
+ "reqsign-core 4.0.0",
  "serde",
 ]
 
@@ -1821,7 +1858,7 @@ dependencies = [
  "log",
  "pem",
  "percent-encoding",
- "reqsign-core",
+ "reqsign-core 3.3.4",
  "rsa",
  "serde",
  "serde_json",
@@ -1853,13 +1890,31 @@ dependencies = [
 ]
 
 [[package]]
+name = "reqsign-core"
+version = "4.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1d935aaf17bab409aed00d26fc22db7cd6cd9573dc3beb4929a0aaf068176d4d"
+dependencies = [
+ "anyhow",
+ "asyncband 0.8.0",
+ "base64",
+ "bytes",
+ "hex",
+ "http",
+ "jiff 1.0.3",
+ "log",
+ "percent-encoding",
+ "windows-sys",
+]
+
+[[package]]
 name = "reqsign-file-read-tokio"
 version = "3.0.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "586a8e198057773f9616901fd723a4bc186812b9765bc0f20368661d6169d906"
 dependencies = [
  "anyhow",
- "reqsign-core",
+ "reqsign-core 3.3.4",
  "tokio",
 ]
 
@@ -1875,9 +1930,30 @@ dependencies = [
  "http",
  "log",
  "percent-encoding",
- "reqsign-aws-v4",
- "reqsign-core",
+ "reqsign-aws-v4 3.5.0",
+ "reqsign-core 3.3.4",
  "rsa",
+ "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
+name = "reqsign-google"
+version = "4.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "770d3f8627dfb8a5dc4f46711d48c3fb73fe099e0f48e8652cf450af0e7bf4e0"
+dependencies = [
+ "asyncband 0.8.0",
+ "base64",
+ "bytes",
+ "form_urlencoded",
+ "hex",
+ "http",
+ "log",
+ "percent-encoding",
+ "reqsign-aws-v4 4.0.0",
+ "reqsign-core 4.0.0",
  "serde",
  "serde_json",
  "tokio",
