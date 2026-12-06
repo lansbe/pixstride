@@ -432,7 +432,7 @@ jobs:
         with:
           name: v4-candidate-pins
           path: ${{ runner.temp }}/pins
-      - name: Recompute quality, performance and complete coverage under both rules
+      - name: Recompute quality, performance and complete coverage under the three rules
         env:
           MODE: ${{ needs.corpus.outputs.mode }}
           CANDIDATE: ${{ needs.corpus.outputs.candidate }}

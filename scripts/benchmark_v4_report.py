@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
-"""Score one complete V4 campaign under both V4 rules: protocol 3.2 margins and strict wins.
+"""Score one complete V4 campaign under the V4 rules: protocol 3.2 margins, strict wins, repeated wins.
 
 Raw shards are validated and scored by the V3 report code, bound to the V4 catalog, corpus
-and pins. This module adds the strict-win rule and the per-family, source-kind, output-format
-and scale breakdowns, from the same per-comparison evidence.
+and pins. This module adds the strict-win and repeated-win rules and the per-family,
+source-kind, output-format and scale breakdowns, from the same per-comparison evidence.
 """
 import argparse
 from collections import Counter
+import itertools
 import json
 import os
 from pathlib import Path
@@ -34,7 +35,10 @@ RULES = dict(
                  'strictly faster, peak swap, disk reads and disk writes each at least 25% lower or zero on both, '
                  'in every paired comparison, with pixels inside the budget.',
     strict='CPU time per request, peak RAM, HTTP p50 and HTTP p95 each strictly lower than imgproxy in every '
-           'paired comparison, with pixels inside the budget. A tie or a loss in one comparison loses the workload.')
+           'paired comparison, with pixels inside the budget. A tie or a loss in one comparison loses the workload.',
+    repeated='Pixels inside the budget in every paired comparison and, on each architecture in each Pixstride '
+             'mode, CPU time per request, peak RAM, HTTP p50 and HTTP p95 all strictly lower than imgproxy in '
+             'more than half of the repetitions. A loss that the other repetitions do not repeat is set aside.')
 
 
 def strict_verdict(score, mask):
@@ -53,6 +57,23 @@ def strict_verdict(score, mask):
     return reasons, bool(reasons) and not lost
 
 
+def repeated_verdict(score, mask, repetitions):
+    """Reasons a workload loses the repeated rule (none for a win)."""
+    reasons = list(v3.reason_names(mask & INVALID))
+    if reasons:
+        return reasons
+    lost = set()
+    for group in itertools.product(v3.ARCHES, v3.MODES):
+        # One (Pixstride, imgproxy) pair of raw metrics per repetition whose outputs were valid.
+        losses = [{name for name, own, ref in zip(STRICT_METRICS, *pair) if own is None or ref is None or own >= ref}
+                  for pair in score.metric_pairs.get(group, ())]
+        if 2 * sum(not names for names in losses) <= repetitions:
+            lost.update(*losses)
+            if len(losses) < repetitions:
+                lost.add('resource_unavailable')
+    return [name for name in STRICT_REASONS if name in lost]
+
+
 def breakdown_value(case, field):
     return case['source'].rsplit('.', 1)[1] if field == 'source_format' else case[field]
 
@@ -62,15 +83,18 @@ def summarize_cases(definitions, scores, mode, minimum_percent=None):
     outcome = _protocol_summary(definitions, scores, mode, minimum_percent)
     timed = mode != 'preflight'
     tables = {field: {} for field, _ in BREAKDOWNS}
-    wins = tie_only = 0
+    wins = tie_only = repeated_wins = 0
     reason_counts, losses = Counter(), []
+    repeated_counts, repeated_losses = Counter(), []
+    repetitions = 3 if mode == 'measure' else 1
     for case in definitions:
         score = scores[case['id']]
         mask = 0
         for trial in score.trials.values():
             mask |= trial
-        reasons = ()
+        reasons = repeated = ()
         if timed:
+            repeated = repeated_verdict(score, mask, repetitions)
             reasons, ties = strict_verdict(score, mask)
             if not mask and reasons:
                 raise ValueError(f'{case["id"]} passes protocol 3.2 but not the strict rule')
@@ -80,9 +104,17 @@ def summarize_cases(definitions, scores, mode, minimum_percent=None):
                 tie_only += ties
             else:
                 wins += 1
+                if repeated:
+                    raise ValueError(f'{case["id"]} is a strict win but not a repeated win')
+            if repeated:
+                repeated_losses.append(dict(id=case['id'], reasons=repeated))
+                repeated_counts.update(repeated)
+            else:
+                repeated_wins += 1
         for field, rows in tables.items():
             row = rows.setdefault(breakdown_value(case, field), dict(
                 total_cases=0, protocol_3_2_passes=0, strict_wins=0 if timed else None,
+                repeated_wins=0 if timed else None,
                 protocol_3_2_loss_reasons=Counter(), strict_loss_reasons=Counter()))
             row['total_cases'] += 1
             if mask:
@@ -93,14 +125,20 @@ def summarize_cases(definitions, scores, mode, minimum_percent=None):
                 row['strict_loss_reasons'].update(reasons)
             elif timed:
                 row['strict_wins'] += 1
+            if timed and not repeated:
+                row['repeated_wins'] += 1
     total = len(definitions)
-    comparisons = len(v3.ARCHES) * len(v3.MODES) * (3 if mode == 'measure' else 1)
+    comparisons = len(v3.ARCHES) * len(v3.MODES) * repetitions
     outcome.update(rules=RULES, comparisons_per_case=comparisons,
                    breakdowns={field: {str(value): rows[value] for value in sorted(rows)}
                                for field, rows in tables.items()},
                    strict_rule=dict(wins=wins, losses=total - wins, win_percent=100 * wins / total,
                                     loss_reasons={name: reason_counts.get(name, 0) for name in STRICT_REASONS},
-                                    tie_only_losses=tie_only, losses_detail=losses) if timed else None)
+                                    tie_only_losses=tie_only, losses_detail=losses) if timed else None,
+                   repeated_rule=dict(wins=repeated_wins, losses=total - repeated_wins,
+                                      win_percent=100 * repeated_wins / total,
+                                      loss_reasons={name: repeated_counts.get(name, 0) for name in STRICT_REASONS},
+                                      losses_detail=repeated_losses) if timed else None)
     return outcome
 
 
@@ -128,19 +166,19 @@ def breakdown_table(result, field, title, with_reasons=False):
     rows = result['breakdowns'][field]
     timed = result['strict_rule'] is not None
     lines = ['', f'### {title}', '',
-             '| ' + title.split(' (')[0] + ' | Workloads | Protocol 3.2 passes | Strict wins |'
+             '| ' + title.split(' (')[0] + ' | Workloads | Protocol 3.2 passes | Strict wins | Repeated wins |'
              + (' Strict-rule loss reasons |' if with_reasons else ''),
-             '|---|---:|---:|---:|' + ('---|' if with_reasons else '')]
+             '|---|---:|---:|---:|---:|' + ('---|' if with_reasons else '')]
     for value, row in rows.items():
-        strict = f'{row["strict_wins"]:,}' if timed else '—'
+        strict = f'{row["strict_wins"]:,} | {row["repeated_wins"]:,}' if timed else '— | —'
         lines.append(f'| {value} | {row["total_cases"]:,} | {row["protocol_3_2_passes"]:,} | {strict} |'
                      + (f' {reasons_text(row["strict_loss_reasons"])} |' if with_reasons else ''))
     return lines
 
 
 def rules_section(result):
-    total, strict = result['total_cases'], result['strict_rule']
-    lines = ['## Two rules, same measurements', '',
+    total, strict, repeated = result['total_cases'], result['strict_rule'], result['repeated_rule']
+    lines = ['## Three rules, same measurements', '',
              f'Each workload has {result["comparisons_per_case"]} paired comparisons: two architectures, two '
              'Pixstride modes and every repetition.', '', '| Rule | Workloads |', '|---|---:|']
     if strict is None:
@@ -148,21 +186,23 @@ def rules_section(result):
     else:
         lines.extend([f'| Protocol 3.2 margins. {RULES["protocol_3_2"]} | {share(result["passing_cases"], total)} |',
                       f'| Strict win. {RULES["strict"]} | {share(strict["wins"], total)} |',
+                      f'| Repeated win. {RULES["repeated"]} | {share(repeated["wins"], total)} |',
                       '', f'Workloads that lost the strict rule on ties alone: {strict["tie_only_losses"]:,}. '
-                      'Strict-rule losses by reason, in distinct workloads (a workload can have several):',
-                      '', '| Reason | Workloads |', '|---|---:|'])
-        lines.extend(f'| {name} | {count:,} |' for name, count in strict['loss_reasons'].items())
+                      'Losses by reason, in distinct workloads (a workload can have several):',
+                      '', '| Reason | Strict rule | Repeated rule |', '|---|---:|---:|'])
+        lines.extend(f'| {name} | {count:,} | {repeated["loss_reasons"][name]:,} |'
+                     for name, count in strict['loss_reasons'].items())
     for field, title in BREAKDOWNS[:4]:
         lines.extend(breakdown_table(result, field, title))
     return lines
 
 
 def markdown(result):
-    """The V3 protocol report, with both V4 rules first and the long breakdowns last."""
+    """The V3 protocol report, with the V4 rules first and the long breakdowns last."""
     text = v3.markdown(result).replace('# Pixstride benchmark V3 — ', '# Pixstride benchmark V4 — ', 1)
     head, separator, rest = text.partition('\n## ')
     lines = [head.rstrip('\n'), '', *rules_section(result), '', '## ' + rest.rstrip('\n') if separator else '']
-    lines.extend(['', '## Both rules by family and source kind'])
+    lines.extend(['', '## The rules by family and source kind'])
     for field, title in BREAKDOWNS[4:]:
         lines.extend(breakdown_table(result, field, title, with_reasons=result['strict_rule'] is not None))
     return '\n'.join(lines) + '\n'
@@ -203,8 +243,10 @@ def main():
         strict = result['strict_rule']
         qualification = (f'Unreleased candidate qualification: {result["candidate_qualified"]}'
                          if args.candidate_revision else f'Qualification: {result["qualified"]}')
+        repeated = result['repeated_rule']
         print(f'V4 {mode}: {result["passing_cases"]}/{result["total_cases"]} workloads pass protocol '
               f'{result["protocol_version"]}, {"unmeasured" if strict is None else strict["wins"]} strict wins, '
+              f'{"unmeasured" if repeated is None else repeated["wins"]} repeated wins, '
               f'{result["report_count"]} validated shards. {qualification}')
     except (ValueError, OSError, KeyError, EOFError) as error:
         parser.exit(1, f'V4 report validation failed (shared V3 scoring): {error}\n')

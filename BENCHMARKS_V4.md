@@ -12,7 +12,7 @@ What exists:
 - **Pins.** `benchmarks/versions-v4.json` pins imgproxy 4.0.26 and Pixstride 0.9.0 by image digest, Pillow 13.0.0, the catalog lock and the corpus checksum.
 - **Collector.** `scripts/benchmark_v4.py` runs the V3 protocol 3.2 collector on the V4 catalog. `scripts/benchmark_v4_binding.py` executes private copies of the V3 modules with the V4 catalog, pins and MIME tables, GIF and TIFF included. No V3 or V2 file is changed. `scripts/benchmark_v4_candidate.py` binds an unreleased build to the same pins.
 - **Reference preflight.** `scripts/benchmark_v4_reference.py` sends requests to warm servers, untimed, and lists every refused or mismatching workload.
-- **Report.** `scripts/benchmark_v4_report.py` scores both rules of [Qualification](#qualification).
+- **Report.** `scripts/benchmark_v4_report.py` scores the three rules of [Qualification](#qualification).
 - **Workflow.** `.github/workflows/benchmark-v4.yml`, planned by `scripts/benchmark_v4_plan.py`. See [Run](#run).
 
 What has run on GitHub Actions, on 6 December 2026:
@@ -25,6 +25,7 @@ What has run on GitHub Actions, on 6 December 2026:
 - **Second reference preflight** (run 47616502723), on the corrected catalog and a later unreleased build (commit `3c42f70`). All 25,000 requests were served on both architectures by imgproxy 4.0.26 and by both Pixstride modes, with the declared content type and size. The list of workloads to correct is empty.
 
 - **Pilot** (run 47619273961), on an unreleased build (commit `434d3c7`). One repetition of 12 workloads, timed in containers on both architectures: 1,728 retained requests, scored by the V4 report. Every workload was served within its deadline with pixels inside its budget. 11 of the 12 were strict wins and 10 passed the protocol 3.2 margins. The strict loss is a CMYK JPEG resized to 512×384 as AVIF at quality 1 (`v4-s4-jpeg-cmyk-avif-quality-2`): Pixstride used about twice the CPU and latency of imgproxy on both architectures (231 ms against 108 ms on amd64, 174 ms against 87 ms on arm64). The other protocol loss is an SVG extended to an aspect ratio (`v4-s3-svg-text-extend-aspect-1`): on arm64 its CPU was about a quarter lower than imgproxy's and the report scored it short of the 25% margin. Twelve workloads say nothing about the other 24,988.
+- **Second pilot** (run 47644750804), on a later unreleased build (commit `51b6562`). The same 12 workloads, one repetition, 1,728 retained requests. Every workload was served within its deadline with pixels inside its budget. All 12 were strict wins and 11 passed the protocol 3.2 margins. The protocol loss is the same CMYK JPEG as AVIF at quality 1: its CPU was lower than imgproxy's on both architectures in both modes, by 7% in the closest comparison (amd64, default routing), which is short of the 25% margin. This pilot was scored before the report had the repeated-win rule.
 
 What has not run:
 
@@ -111,12 +112,15 @@ Workloads are ranked by `input_pixels + output_pixels × (pipeline_passes + enco
 
 Pixel budgets follow the V3 rule: mean absolute error 6 and RMSE 12 for lossy outputs, 4 and 10 for filtered or SVG-derived lossless outputs, 2 and 5 for other lossless outputs, alpha 1 and 3, and zero for exact workloads. V3 never requests GIF or TIFF. V4 gives GIF the lossy budget, because it is palette-quantized, and TIFF the lossless one. Both are assumptions until a pilot confirms them.
 
-Two rules can be reported from the same measurements:
+Three rules are reported from the same measurements:
 
 - **Strict win.** Pixstride wins a workload when it is better than imgproxy on CPU time, peak RAM, HTTP p50 and HTTP p95 in every paired comparison, with pixels inside the budget. Any tie or loss in one comparison loses the workload.
 - **Protocol 3.2 margins.** The [V3 thresholds](BENCHMARKS_V3.md#resource-qualification-in-protocol-32) apply unchanged: CPU time and peak RAM each at least 25% lower, p50 and p95 strictly faster, swap and disk I/O at least 25% lower or zero on both.
+- **Repeated win.** Pixels are inside the budget in every paired comparison. On each architecture, in each Pixstride mode, the comparison is a strict win, on all four metrics at once, in more than half of the repetitions: two of three in a campaign. A loss that neither of the other two repetitions of the same architecture and mode repeats is set aside. Two such losses in one architecture and mode lose the workload, on any metrics.
 
-A paired comparison is one architecture, one Pixstride mode (default or forced-native routing) and one repetition: twelve per workload in a campaign, four in a pilot. A workload that passes protocol 3.2 is always a strict win. The report gives both counts, the loss reasons of each rule, and both rules by output format, scale, category, source container, family and source kind. The workflow asks for the V3 campaign target under protocol 3.2: 95%, which is 23,750 of 25,000 workloads, jointly and on each of the seven metrics. The strict rule is reported as a count, without a target.
+A paired comparison is one architecture, one Pixstride mode (default or forced-native routing) and one repetition: twelve per workload in a campaign, four in a pilot. A workload that passes protocol 3.2 is always a strict win, and a strict win is always a repeated win. In a pilot, which has one repetition, the strict and repeated rules are the same. The report gives the three counts, the loss reasons of each rule, and the rules by output format, scale, category, source container, family and source kind. The workflow asks for the V3 campaign target under protocol 3.2: 95%, which is 23,750 of 25,000 workloads, jointly and on each of the seven metrics. The strict and repeated rules are reported as counts, without a target.
+
+The repeated rule exists because of how p95 is taken. A comparison retains 24 requests for each engine, in six batches of four, and p95 is the second highest of the 24 latencies. One disturbed batch on the runner is enough to move it, whichever engine is being served at that moment. The strict rule counts that as a loss. The repeated rule asks whether the loss comes back when the same workload is measured again on another runner. The strict count stays in the report next to it, and the losses that the repeated rule sets aside are the difference between the two counts.
 
 ## Generate and validate
 
