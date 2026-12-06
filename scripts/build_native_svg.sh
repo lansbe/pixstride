@@ -24,6 +24,10 @@ c++ -shared -Wl,-z,defs,-z,relro,-z,now,--exclude-libs,ALL \
     -Wl,-soname,libpixstride-svg.so.1 -o "$out/lib/libpixstride-svg.so.1" \
     ../geometry.o ../build/src/libthorvg-1.a -lpthread -lm
 strip --strip-unneeded "$out/lib/libpixstride-svg.so.1"
+# The renderer draws in bands: every banded render must equal a single pass.
+cc -O2 -std=c11 -Wall -Wextra -Werror -I src/bindings/capi -c "$src/svg_bands_check.c" -o ../bands-check.o
+c++ ../bands-check.o ../geometry.o ../build/src/libthorvg-1.a -lpthread -lm -o ../bands-check
+../bands-check
 cp LICENSE "$out/share/doc/pixstride/svg/ThorVG-LICENSE"
-cp ../thorvg.tar.xz "$src"/build_native_svg.sh "$src"/svg_geometry.c \
+cp ../thorvg.tar.xz "$src"/build_native_svg.sh "$src"/svg_geometry.c "$src"/svg_bands_check.c \
     "$src"/thorvg-fractional-rectangle.patch "$out/share/doc/pixstride/svg/"

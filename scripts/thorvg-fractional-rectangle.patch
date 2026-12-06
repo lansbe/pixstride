@@ -64,3 +64,49 @@
  
              auto leftovers = (len - align) % 2;
              if (leftovers > 0) dst[len - 1] = src + ALPHA_BLEND(dst[len - 1], ialpha);
+--- a/src/renderer/cpu_engine/tvgSwCommon.h
++++ b/src/renderer/cpu_engine/tvgSwCommon.h
+@@ -546,7 +546,7 @@
+ bool rasterGradientShape(SwSurface* surface, SwShape* shape, const RenderRegion& bbox, const Fill* fdata, uint8_t opacity);
+ bool rasterGradientStroke(SwSurface* surface, SwShape* shape, const RenderRegion& bbox, const Fill* fdata, uint8_t opacity);
+ bool rasterClear(SwSurface* surface, uint32_t x, uint32_t y, uint32_t w, uint32_t h);
+-void rasterUnpremultiplySurface(RenderSurface* surface);
++void rasterUnpremultiplySurface(RenderSurface* surface, const RenderRegion& drawn);
+ void rasterPremultiplySurface(RenderSurface* surface);
+ bool rasterConvertCS(RenderSurface* surface, ColorSpace to);
+ 
+--- a/src/renderer/cpu_engine/tvgSwRaster.cpp
++++ b/src/renderer/cpu_engine/tvgSwRaster.cpp
+@@ -1300,15 +1300,17 @@
+     return true;
+ }
+ 
+-void rasterUnpremultiplySurface(RenderSurface* surface)
++// Only the viewport was drawn. Pixels drawn through an earlier viewport
++// already hold straight alpha: converting them again would change them.
++void rasterUnpremultiplySurface(RenderSurface* surface, const RenderRegion& drawn)
+ {
+     if (surface->channelSize != sizeof(uint32_t)) return;
+ 
+-    TVGLOG("SW_ENGINE", "Unpremultiply [Size: %d x %d]", surface->w, surface->h);
++    TVGLOG("SW_ENGINE", "Unpremultiply [Size: %d x %d]", drawn.w(), drawn.h());
+ 
+     #pragma omp parallel for
+-    for (int32_t y = 0; y < (int32_t)surface->h; y++) {
+-        rasterUnpremultiply(surface->buf32 + surface->stride * uint32_t(y), surface->w);
++    for (int32_t y = drawn.yMin; y < drawn.yMax; y++) {
++        rasterUnpremultiply(surface->buf32 + surface->stride * uint32_t(y) + drawn.xMin, uint32_t(drawn.w()));
+     }
+     surface->premultiplied = false;
+ }
+--- a/src/renderer/cpu_engine/tvgSwRenderer.cpp
++++ b/src/renderer/cpu_engine/tvgSwRenderer.cpp
+@@ -357,7 +357,7 @@
+ {
+     //Unmultiply alpha if needed
+     if (surface->cs == ColorSpace::ABGR8888S || surface->cs == ColorSpace::ARGB8888S) {
+-        rasterUnpremultiplySurface(surface);
++        rasterUnpremultiplySurface(surface, RenderRegion::intersect(vport, {0, 0, int32_t(surface->w), int32_t(surface->h)}));
+     }
+ 
+     rendered = true;

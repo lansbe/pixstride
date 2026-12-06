@@ -13,6 +13,20 @@ static void init_engine(void)
     initialized = tvg_engine_init(0) == TVG_RESULT_SUCCESS;
 }
 
+/* The canvas keeps the coverage spans of every shape until it is drawn:
+ * about 60 kB a shape on 1080 rows. Drawn as horizontal bands through the
+ * canvas viewport, only the spans of one band exist at a time. The transform
+ * is the same for every band, so the pixels are those of a single pass. */
+enum { BAND_ROWS = 128, MOST_BANDS = 8 };
+
+__attribute__((visibility("default")))
+int pixstride_svg_band_rows_v1(int height)
+{
+    int bands = (height + BAND_ROWS - 1) / BAND_ROWS;
+    if (bands > MOST_BANDS) bands = MOST_BANDS;
+    return bands > 1 ? (height + bands - 1) / bands : height;
+}
+
 __attribute__((visibility("default")))
 int pixstride_svg_render_window_v1(const char *svg, uint32_t size, uint32_t *rgba,
                             int width, int height, int x, int y, int target_width, int target_height)
@@ -26,9 +40,13 @@ int pixstride_svg_render_window_v1(const char *svg, uint32_t size, uint32_t *rgb
     Tvg_Paint picture = tvg_picture_new();
     int status = -1;
     float original_width = 0, original_height = 0;
+    const int rows = pixstride_svg_band_rows_v1(target_height);
+    /* The viewport of the first band is set before the canvas has a paint. */
     if (!canvas || !picture ||
         tvg_swcanvas_set_target(canvas, rgba, target_width, target_width, target_height,
                                 TVG_COLORSPACE_ABGR8888S) != TVG_RESULT_SUCCESS ||
+        (rows < target_height &&
+         tvg_canvas_set_viewport(canvas, 0, 0, target_width, rows) != TVG_RESULT_SUCCESS) ||
         tvg_picture_load_data(picture, svg, size, "svg", NULL, false) != TVG_RESULT_SUCCESS ||
         tvg_picture_get_size(picture, &original_width, &original_height) != TVG_RESULT_SUCCESS ||
         !(original_width > 0 && original_height > 0))
@@ -42,9 +60,15 @@ int pixstride_svg_render_window_v1(const char *svg, uint32_t size, uint32_t *rgb
         tvg_canvas_add(canvas, picture) != TVG_RESULT_SUCCESS)
         goto done;
     picture = NULL; /* the canvas owns the picture now */
-    if (tvg_canvas_draw(canvas, true) == TVG_RESULT_SUCCESS &&
-        tvg_canvas_sync(canvas) == TVG_RESULT_SUCCESS)
-        status = 0;
+    /* Only the first band clears the target: a later one would erase it. */
+    for (int top = 0; top < target_height; top += rows) {
+        const int band = target_height - top < rows ? target_height - top : rows;
+        if ((top && tvg_canvas_set_viewport(canvas, 0, top, target_width, band) != TVG_RESULT_SUCCESS) ||
+            tvg_canvas_draw(canvas, top == 0) != TVG_RESULT_SUCCESS ||
+            tvg_canvas_sync(canvas) != TVG_RESULT_SUCCESS)
+            goto done;
+    }
+    status = 0;
 done:
     if (picture) tvg_paint_unref(picture, true);
     if (canvas) tvg_canvas_destroy(canvas);
