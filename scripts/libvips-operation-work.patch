@@ -737,10 +737,11 @@ diff --git a/libvips/resample/resize.c b/libvips/resample/resize.c
 diff --git a/libvips/resample/shrinkv.c b/libvips/resample/shrinkv.c
 --- a/libvips/resample/shrinkv.c
 +++ b/libvips/resample/shrinkv.c
-@@ -463,6 +463,63 @@
+@@ -462,7 +462,142 @@
+ 	return 0;
  }
  #endif /*HAVE_HWY*/
- 
++
 +/* Combine the rows of a small integer shrink while each output block is in
 + * registers. The same reciprocal and rounding as UCHAR_AVG preserve pixels.
 + */
@@ -798,10 +799,88 @@ diff --git a/libvips/resample/shrinkv.c b/libvips/resample/shrinkv.c
 +	return 0;
 +}
 +
++#ifdef __aarch64__
++#include <arm_neon.h>
++
++/* A taller group spans several upstream strips. Its rows are added, two at
++ * a time, to a sixteen-bit line: 256 rows of 255 fit with the rounding term.
++ * The vector path above keeps 32-bit sums and takes eight samples a step.
++ */
++static void
++vips_shrinkv_uchar_add(unsigned short *restrict sum,
++	const VipsPel *restrict in, const VipsPel *restrict next, size_t elements)
++{
++	size_t x = 0;
++
++	if (next) {
++		for (; x + 16 <= elements; x += 16) {
++			const uint8x16_t a = vld1q_u8(in + x);
++			const uint8x16_t b = vld1q_u8(next + x);
++			vst1q_u16(sum + x, vaddq_u16(vld1q_u16(sum + x),
++				vaddl_u8(vget_low_u8(a), vget_low_u8(b))));
++			vst1q_u16(sum + x + 8, vaddq_u16(vld1q_u16(sum + x + 8),
++				vaddl_high_u8(a, b)));
++		}
++		for (; x < elements; x++)
++			sum[x] += in[x] + next[x];
++		return;
++	}
++	for (; x + 16 <= elements; x += 16) {
++		const uint8x16_t a = vld1q_u8(in + x);
++		vst1q_u16(sum + x, vaddw_u8(vld1q_u16(sum + x), vget_low_u8(a)));
++		vst1q_u16(sum + x + 8, vaddw_high_u8(vld1q_u16(sum + x + 8), a));
++	}
++	for (; x < elements; x++)
++		sum[x] += in[x];
++}
++
++static int
++vips_shrinkv_uchar_tall_gen(VipsRegion *out_region, void *vseq,
++	void *a, void *b, gboolean *stop)
++{
++	VipsShrinkvSequence *seq = (VipsShrinkvSequence *) vseq;
++	VipsShrinkv *shrink = (VipsShrinkv *) b;
++	VipsRegion *ir = seq->ir;
++	const int factor = shrink->vshrink;
++	const unsigned int multiplier = (1U << 24) / factor;
++	const unsigned int amend = factor / 2;
++	const VipsRect *r = &out_region->valid;
++	const size_t elements = (size_t) r->width * ir->im->Bands;
++	unsigned short *restrict sum = (unsigned short *) seq->sum;
++
++	for (int y = 0; y < r->height; y++) {
++		VipsPel *restrict q = VIPS_REGION_ADDR(out_region, r->left, r->top + y);
++
++		memset(sum, 0, elements * sizeof(unsigned short));
++		for (int done = 0; done < factor; done += vips__fatstrip_height) {
++			VipsRect s = { r->left, (r->top + y) * factor + done, r->width,
++				VIPS_MIN(vips__fatstrip_height, factor - done) };
++			if (vips_region_prepare(ir, &s))
++				return -1;
++			const VipsPel *p = VIPS_REGION_ADDR(ir, s.left, s.top);
++			const size_t stride = VIPS_REGION_LSKIP(ir);
++			int row = 0;
++			for (; row + 2 <= s.height; row += 2)
++				vips_shrinkv_uchar_add(sum, p + row * stride,
++					p + (row + 1) * stride, elements);
++			if (row < s.height)
++				vips_shrinkv_uchar_add(sum, p + row * stride, NULL, elements);
++		}
++		/* The same reciprocal and rounding as UCHAR_AVG. */
++		for (size_t x = 0; x < elements; x++)
++			q[x] = ((sum[x] + amend) * multiplier) >> 24;
++	}
+ 
++	VIPS_COUNT_PIXELS(out_region, "vips_shrinkv_uchar_tall_gen");
++
++	return 0;
++}
++#endif /*__aarch64__*/
++
  static int
  vips_shrinkv_build(VipsObject *object)
  {
-@@ -473,6 +530,8 @@
+@@ -473,6 +608,8 @@
  
  	VipsImage *in;
  	VipsGenerateFn generate;
@@ -810,11 +889,10 @@ diff --git a/libvips/resample/shrinkv.c b/libvips/resample/shrinkv.c
  	size_t acc_size;
  
  	if (VIPS_OBJECT_CLASS(vips_shrinkv_parent_class)->build(object))
-@@ -488,6 +547,19 @@
- 
+@@ -489,6 +626,19 @@
  	if (shrink->vshrink == 1)
  		return vips_image_write(in, resample->out);
-+
+ 
 +	/* Validated palette or RGBA run sources can accumulate colors before expanding
 +	 * the full RGB raster. The callback is private GObject data, attached to
 +	 * the source object and never propagated as image metadata.
@@ -827,10 +905,11 @@ diff --git a/libvips/resample/shrinkv.c b/libvips/resample/shrinkv.c
 +		if (palette_shrink)
 +			return palette_shrink(in, resample->out, shrink->vshrink);
 +	}
- 
++
  	/* Make the height a multiple of the shrink factor so we don't need to
  	 * average half pixels.
-@@ -540,6 +612,16 @@
+ 	 */
+@@ -540,6 +690,20 @@
  		 */
  		generate = vips_shrinkv_gen;
  
@@ -843,11 +922,15 @@ diff --git a/libvips/resample/shrinkv.c b/libvips/resample/shrinkv.c
 +		generate = vips_shrinkv_uchar_strips;
 +		stop = vips_stop_one;
 +	}
++#ifdef __aarch64__
++	else if (in->BandFmt == VIPS_FORMAT_UCHAR && shrink->vshrink <= 256)
++		generate = vips_shrinkv_uchar_tall_gen;
++#endif /*__aarch64__*/
 +
  	/* SMALLTILE or we'll need huge input areas for our output. In seq
  	 * mode, the linecache above will keep us sequential.
  	 */
-@@ -571,7 +653,7 @@
+@@ -571,7 +735,7 @@
  #endif /*DEBUG*/
  
  	if (vips_image_generate(t[2],
