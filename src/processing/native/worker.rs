@@ -68,6 +68,24 @@ fn required(input: &mut impl Read, limit: usize) -> Result<Vec<u8>, Error> {
     frame(input, limit)?.ok_or("truncated native request")
 }
 
+/// Give back the pages of a lent body that the parent has already copied
+/// and return the offset up to which they were. A pipe holds at most
+/// `capacity` unread bytes, so everything lent before that has been read:
+/// the body and the parent's copy are then never resident together.
+///
+/// # Safety
+/// `body` starts a live allocation this worker alone owns, at least `sent`
+/// bytes long, and nothing reads its first `sent - capacity` bytes again.
+#[cfg(target_os = "linux")]
+unsafe fn release_copied(body: *const u8, released: usize, sent: usize, capacity: usize) -> usize {
+    let copied = sent.saturating_sub(capacity);
+    if copied <= released {
+        return released;
+    }
+    // The pipe keeps its own reference to any page it still holds.
+    crate::png_encode::discard(body, released, copied)
+}
+
 #[cfg(target_os = "linux")]
 fn write_pages(
     input: &mut impl Read,
@@ -76,6 +94,10 @@ fn write_pages(
 ) -> Result<(), Error> {
     let bytes = std::mem::ManuallyDrop::new(bytes);
     let mut sent = 0;
+    let mut released = 0;
+    // SAFETY: querying the capacity of an open descriptor has no other effect.
+    let capacity = unsafe { libc::fcntl(out.as_raw_fd(), libc::F_GETPIPE_SZ) };
+    let capacity = usize::try_from(capacity).unwrap_or(usize::MAX);
     let result = (|| {
         out.flush().map_err(|_| "native output write failed")?;
         while sent < bytes.len() {
@@ -89,6 +111,9 @@ fn write_pages(
             let n = unsafe { libc::vmsplice(out.as_raw_fd(), &slice, 1, 0) };
             if n > 0 {
                 sent += n as usize;
+                // SAFETY: later loans start at `sent`; nothing reads the
+                // bytes before it again, and the body is dropped unread.
+                released = unsafe { release_copied(bytes.as_ptr(), released, sent, capacity) };
                 continue;
             }
             if n == 0 {
@@ -346,6 +371,44 @@ mod tests {
             drop(ack_out);
             producer.join().unwrap().unwrap();
         }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn pages_the_parent_has_copied_leave_memory_and_the_rest_stay() {
+        let page = usize::try_from(unsafe { libc::sysconf(libc::_SC_PAGESIZE) }).unwrap();
+        let body: Vec<u8> = (0..page * 64 + 123).map(|x| (x % 251) as u8).collect();
+        let base = body.as_ptr();
+        // Whole pages inside `from..to`: how many there are and how many are resident.
+        let pages = |from: usize, to: usize| {
+            let start = (base as usize + from).next_multiple_of(page);
+            let count = (base as usize + to).saturating_sub(start) / page;
+            let mut state = vec![0u8; count];
+            let status =
+                unsafe { libc::mincore(start as *mut _, count * page, state.as_mut_ptr()) };
+            assert!(count == 0 || status == 0);
+            (count, state.iter().filter(|&&s| s & 1 != 0).count())
+        };
+        let (all, resident) = pages(0, page * 64);
+        assert!(all >= 63 && resident == all);
+        // Nothing is given back while the pipe may still hold every lent byte.
+        assert_eq!(unsafe { release_copied(base, 0, page * 8, page * 8) }, 0);
+        assert_eq!(pages(0, page * 64), (all, all));
+        let released = unsafe { release_copied(base, 0, page * 40, page * 8) };
+        assert!(released > page * 31 && released <= page * 32);
+        let (gone, resident) = pages(0, released);
+        assert!(gone >= 31 && resident == 0);
+        let (kept, resident) = pages(released, page * 64);
+        assert!(kept >= 31 && resident == kept);
+        assert!(body[released..]
+            .iter()
+            .enumerate()
+            .all(|(i, &v)| v == ((released + i) % 251) as u8));
+        // An unknown capacity (not a pipe) gives nothing back.
+        assert_eq!(
+            unsafe { release_copied(base, released, body.len(), usize::MAX) },
+            released
+        );
     }
 
     #[test]

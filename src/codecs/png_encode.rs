@@ -283,7 +283,7 @@ pub(crate) fn encode_released(
 /// # Safety
 /// The range lies in one live allocation of ordinary process memory that its
 /// holder owns alone, and no reference covers it now or reads it later.
-unsafe fn discard(base: *const u8, from: usize, to: usize) -> usize {
+pub(crate) unsafe fn discard(base: *const u8, from: usize, to: usize) -> usize {
     #[cfg(target_os = "linux")]
     {
         let page = usize::try_from(libc::sysconf(libc::_SC_PAGESIZE)).unwrap_or(0);
