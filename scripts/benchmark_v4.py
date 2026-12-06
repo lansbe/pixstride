@@ -10,6 +10,7 @@ from pathlib import Path
 import subprocess
 
 import benchmark_v4_binding as binding
+import benchmark_v4_host as host
 
 runner = binding.runner
 PROTOCOL_VERSION = binding.PROTOCOL_VERSION
@@ -41,6 +42,9 @@ def run(args):
     runner.selected_cases, runner.ShardWriter, runner.write_report = _selected_cases, _shard_writer, _write_report
     if args.case:
         select_only(frozenset(args.case))
+    # The host preparation bound this process with the rest of the host. The collector
+    # splits the processors it is allowed: it needs all of them back first.
+    host.claim()
     runner.run(args)
 
 

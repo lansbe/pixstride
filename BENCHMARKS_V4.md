@@ -12,6 +12,7 @@ What exists:
 - **Pins.** `benchmarks/versions-v4.json` pins imgproxy 4.0.26 and Pixstride 0.9.0 by image digest, Pillow 13.0.0, the catalog lock and the corpus checksum.
 - **Collector.** `scripts/benchmark_v4.py` runs the V3 protocol 3.2 collector on the V4 catalog. `scripts/benchmark_v4_binding.py` executes private copies of the V3 modules with the V4 catalog, pins and MIME tables, GIF and TIFF included. No V3 or V2 file is changed. `scripts/benchmark_v4_candidate.py` binds an unreleased build to the same pins.
 - **Reference preflight.** `scripts/benchmark_v4_reference.py` sends requests to warm servers, untimed, and lists every refused or mismatching workload.
+- **Host preparation.** `scripts/benchmark_v4_host.py` binds the runner's own processes to the client processors before a timed shard. See [Host preparation](#host-preparation).
 - **Report.** `scripts/benchmark_v4_report.py` scores the three rules of [Qualification](#qualification).
 - **Workflow.** `.github/workflows/benchmark-v4.yml`, planned by `scripts/benchmark_v4_plan.py`. See [Run](#run).
 
@@ -44,6 +45,8 @@ What has not run:
 | Output containers | JPEG, PNG, WebP, BMP, AVIF | the same, plus GIF and TIFF |
 | Processing options | 14 | 28, under all 56 names the Pixstride parser accepts for them |
 | Boundary workloads | 16 | 1,000 |
+| Runner's own processes | on any processor, the two measured ones included | bound to the client processors before each timed shard |
+| Rules reported | protocol 3.2 margins | protocol 3.2 margins, strict wins, repeated wins |
 
 Measured by `scripts/benchmark_v4_check.py` against the expanded V3 catalog:
 
@@ -145,7 +148,7 @@ The fixture generator downloads nothing new. It reuses the two pinned photos tha
 | `pilot` | `benchmark-v4-pilot-*`, `benchmark-v4-candidate-pilot-*` | The twelve workloads of the lock's `pilot` list, as shard 0, once on each architecture, with the full timed protocol. Never qualifies. |
 | `measure` | `benchmark-v4-measure-*`, `benchmark-v4-candidate-measure-*` | 250 shards on 2 architectures, 3 repetitions: 1,500 jobs of 100 workloads, 10,800,000 timed responses when complete. |
 
-One job matrix holds at most 256 jobs, so each architecture and repetition is a job of its own with one entry per shard. The six jobs share their steps through a YAML anchor and run three shards at a time each. Runners, service limits, swap allowance, warmups, batches, engine order and the seven metrics are those of the V3 workflow.
+One job matrix holds at most 256 jobs, so each architecture and repetition is a job of its own with one entry per shard. The six jobs share their steps through a YAML anchor and run three shards at a time each. Runners, service limits, swap allowance, warmups, batches, engine order and the seven metrics are those of the V3 workflow. One step is added before each timed shard: [Host preparation](#host-preparation).
 
 The order of a first campaign:
 
@@ -172,6 +175,18 @@ python3 scripts/benchmark_v4_plan.py pin --manifest <corpus>/manifest.json
 ```
 
 The preflight records, for every response, the HTTP status, the content type and the decoded size next to the declared one. Its verdict is the collector's own response check. `merge` needs every shard of each architecture it is given, or `--allow-partial`. `--case <id>` restricts the preflight or the collector to named workloads. A collector report made that way is marked `partial-shard` and the report script refuses it. On a host without Linux cgroups the preflight still runs, as a contract check only.
+
+### Host preparation
+
+The collector serves the three engines on the first two processors of the runner and sends its requests from the others. On a GitHub-hosted runner nothing else is bound, so the runner's own services also run on the two measured processors.
+
+This was measured on six runners, three of each architecture, that replayed whole V3 shards through the shared collector while a sampler recorded the CPU time of every process ten times a second (run 47659194467). On each runner the agent of the runner service (`provjobd`) used 1.4 to 2.3 seconds of CPU on several threads, in one burst, between 190 and 670 seconds after the collection started. While it runs on the measured processors, an engine that decodes on two threads is left with one processor: its latency rises to its CPU time, and its CPU time does not change. On the one runner where the burst met a two-thread AVIF decode, four Pixstride requests and one imgproxy request took their full CPU time: 131 ms for Pixstride, against a median of 71 ms. The V3 campaign under way at that time (run 47646651122) lost the same workload in two of its three repetitions on amd64, at the same point of the shard.
+
+`scripts/benchmark_v4_host.py` runs as root before the collector of a timed shard. It binds every user-space thread of the host to the client processors, and what those threads start later inherits the binding. Kernel threads are left alone. So is the container runtime: a container inherits the binding of the process that starts it, which then disagrees with the cpuset that gives the container the two measured processors. A first version that also bound the runtime made 14 of 1,344 two-thread Pixstride AVIF requests on arm64 take their full CPU time, without any burst (run 47664177025). The collector is bound with the rest, so the step records the processors in `BENCHMARK_V4_PROCESSORS` and `scripts/benchmark_v4.py` takes them back before it splits them. The step fails if a process refuses the binding.
+
+With the step, on six other runners (run 47667104897), the burst happened on every runner and ran on the client processors. No two-thread AVIF request took its full CPU time: 0 of 2,688 for Pixstride and 0 of 1,224 for imgproxy. The slowest request measured during a burst was within 5% of its workload's median latency on four runners, 11% above it on a fifth and 24% above it on the sixth. The spread of the later requests of a batch was the same as without the step: at the 99th percentile, 0.2 to 0.9 ms above the batch median in both runs.
+
+The step applies to the three engines alike and changes nothing inside a container. It does not remove the other disturbance seen in the V3 campaign: single batches whose CPU time and latency both rise, for any of the three engines, on some runner models far more than on others. The repeated-win rule of [Qualification](#qualification) is the reading that sets those aside.
 
 ### Validation
 

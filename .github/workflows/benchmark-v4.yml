@@ -308,6 +308,8 @@ jobs:
             sudo mkswap "$RUNNER_TEMP/v4-swap"
             sudo swapon "$RUNNER_TEMP/v4-swap"
           fi
+      - name: Keep the runner's own processes off the two measured processors
+        run: sudo --preserve-env=GITHUB_ENV python3 scripts/benchmark_v4_host.py
       - name: Run the pinned images on the native host
         id: collect
         env:
