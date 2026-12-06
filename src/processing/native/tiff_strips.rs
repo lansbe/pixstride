@@ -382,77 +382,9 @@ fn import(raster: Vec<u8>, dimensions: [i32; 2], bands: usize) -> Result<VipsIma
         .map_err(|_| "native TIFF strip import failed")
 }
 
-/// Validate the sizes and compressed payloads of every strip. Horizontal
-/// prediction only needs reconstruction up to the right edge of visible rows.
-/// Strips outside the crop are inflated only to judge the file; when they
-/// hold at least an eighth of the rows and identical bytes passed before,
-/// they are left alone.
-fn cropped_strips(
-    data: &[u8],
-    t: &Raster,
-    left: usize,
-    top: usize,
-    width: usize,
-    height: usize,
-) -> Result<Vec<u8>, Error> {
-    let stride = t.width * t.bands;
-    let out_stride = width * t.bands;
-    let mut output = Vec::new();
-    output
-        .try_reserve_exact(out_stride * height)
-        .map_err(|_| "TIFF crop allocation failed")?;
-    let mut decoder = if t.deflate {
-        Some(Inflater::new()?)
-    } else {
-        None
-    };
-    let mut scratch = if t.deflate {
-        vec![0; t.rows * stride]
-    } else {
-        Vec::new()
-    };
-    let right = (left + width) * t.bands;
-    let total = t.strips.len();
-    let touched = (top + height).div_ceil(t.rows).min(total) - (top / t.rows).min(total);
-    let source_id =
-        (t.deflate && (total - touched) * 8 >= total).then(|| super::verified::fingerprint(data));
-    let verified = source_id.as_ref().is_some_and(super::verified::passed);
-    for (i, src) in t.strips.iter().enumerate() {
-        let start = i * t.rows;
-        let count = t.rows.min(t.height - start);
-        let len = count * stride;
-        let kept =
-            top.saturating_sub(start).min(count)..(top + height).saturating_sub(start).min(count);
-        if verified && kept.is_empty() {
-            continue;
-        }
-        let rows = if let Some(inflater) = &mut decoder {
-            inflater.bytes(&data[src.clone()], &mut scratch[..len])?;
-            if t.predictor {
-                for y in kept.clone() {
-                    crate::png::undo_horizontal_prediction(
-                        &mut scratch[y * stride..y * stride + right],
-                        t.bands,
-                    );
-                }
-            }
-            &scratch[..len]
-        } else {
-            if src.len() != len {
-                return Err("invalid TIFF uncompressed strip");
-            }
-            &data[src.clone()]
-        };
-        for y in kept {
-            let begin = y * stride;
-            output.extend_from_slice(&rows[begin + left * t.bands..begin + right]);
-        }
-    }
-    if let Some(source_id) = source_id.filter(|_| !verified) {
-        super::verified::record(source_id);
-    }
-    Ok(output)
-}
+#[path = "tiff_crop.rs"]
+mod crop;
+use crop::cropped_strips;
 
 #[cfg(test)]
 #[path = "tiff_strips_tests.rs"]

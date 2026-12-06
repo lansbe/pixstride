@@ -167,6 +167,33 @@ fn a_source_that_passed_skips_hidden_strips_and_a_damaged_one_is_always_refused(
 }
 
 #[test]
+fn a_window_cut_on_two_threads_matches_one_and_refuses_any_damaged_strip() {
+    for le in [true, false] {
+        let (bytes, _) = example(le, true);
+        let t = parse(&bytes).unwrap();
+        // Hidden strips are fingerprinted (rows 1..4 of 7), then all are in the window.
+        for area in [[3, 1, 7, 3], [0, 0, t.width, t.height], [5, 2, 1, 5]] {
+            let one = crop::window(&bytes, &t, area, false).unwrap();
+            for _ in 0..8 {
+                assert_eq!(
+                    crop::window(&bytes, &t, area, true).unwrap(),
+                    one,
+                    "{area:?}"
+                );
+            }
+            for at in 0..t.strips.len() {
+                let mut damaged = bytes.clone();
+                damaged[t.strips[at].end - 1] ^= 1;
+                assert!(
+                    crop::window(&damaged, &t, area, true).is_err(),
+                    "{area:?} {at}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
 fn paired_expansion_matches_the_pixels_whatever_the_batch_and_reports_a_damaged_strip() {
     for le in [true, false] {
         let (bytes, target) = example(le, true);
